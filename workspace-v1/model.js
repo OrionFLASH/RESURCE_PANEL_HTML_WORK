@@ -1,0 +1,188 @@
+(function (root) {
+  'use strict';
+  const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово' };
+  const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча' };
+  const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции' };
+  const DAY = 86400000;
+  const uid = () => globalThis.crypto.randomUUID();
+  const day = time => new Date(time).toISOString().slice(0, 10);
+  const validDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && day(Date.parse(v)) === v;
+  const clock = minute => `${String(Math.floor(minute / 60)).padStart(2,'0')}:${String(minute % 60).padStart(2,'0')}`;
+  const minuteOf = time => Number(time.slice(0,2)) * 60 + Number(time.slice(3));
+  function planError(p) {
+    if (!p || !validDay(p.date)) return 'Укажите корректную плановую дату.';
+    if (p.start === undefined && p.minutes === undefined) return '';
+    if (typeof p.start !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(p.start) || !Number.isInteger(p.minutes) || p.minutes < 1)
+      return 'Укажите время начала и целую положительную длительность в минутах.';
+    return minuteOf(p.start) + p.minutes > 1440 ? 'План должен закончиться не позже 24:00 выбранного дня.' : '';
+  }
+  function planLabel(p) {
+    if (!p) return 'Не запланировано';
+    const date = p.date.split('-').reverse().join('.');
+    return p.start ? `${date}, ${p.start}–${clock(minuteOf(p.start) + p.minutes)} (${p.minutes} мин)` : `${date}, без времени`;
+  }
+  function planLoad(plans) {
+    const points = [];
+    for (const p of plans) if (p?.start) {
+      const start = minuteOf(p.start);
+      points.push([start,1],[start+p.minutes,-1]);
+    }
+    points.sort((a,b)=>a[0]-b[0]);
+    let busy=0, overlap=0, active=0, prev=0;
+    for (const [minute,delta] of points) {
+      if(active) busy+=minute-prev;
+      if(active>1) overlap+=minute-prev;
+      prev=minute;
+      active+=delta;
+    }
+    return {busy,overlap};
+  }
+  function task(fields = {}, at = Date.now()) {
+    return { id: uid(), title: '', stage: 'inbox', source: 'manual', project: '', priority: 'normal', context: '', done: '', next: '', from: '', sent: '', waitFor: '', expect: '', due: '', follow: '', depends: '', notes: '', files: [], created: at, events: [{ at, kind: 'create', to: 'inbox' }], ...fields };
+  }
+  // Explicit arrays (even empty ones) override legacy fields; reading never rewrites the snapshot.
+  function senders(t) {
+    return Object.hasOwn(t, 'senders') ? t.senders : t.from ? [t.from] : [];
+  }
+  function assignments(t) {
+    if (Object.hasOwn(t, 'assignments')) return t.assignments;
+    const status = t.stage === 'done' ? 'done' : 'open';
+    const rows = [];
+    if (t.sent) rows.push({ person: t.sent, kind: 'sent', text: t.next, due: t.due, status });
+    if (t.waitFor) rows.push({ person: t.waitFor, kind: 'wait', text: t.expect, due: t.follow || t.due, status });
+    return rows;
+  }
+  function move(item, to, at = Date.now()) {
+    if (!Object.hasOwn(stages, to) || item.stage === to) return false;
+    item.events.push({ at, kind: 'move', from: item.stage, to });
+    item.stage = to;
+    return true;
+  }
+  function demo(now = Date.now()) {
+    const contacts = [['p1','Анна Морозова','Операции'],['p2','Илья Волков','Поддержка'],['p3','Мария Лебедева','Аналитика'],['p4','Денис Орлов','Согласование']].map(([id,name,team]) => ({id,name,team,sigma:`${id}@sigma.example`,alpha:`${id}@alpha.example`}));
+    const rows = [
+      ['Сверить список доступов','mail','Панель','inbox','p2','','','Уточнить перечень ролей',1],
+      ['Добавить ссылки для нового стенда','chat','Панель','ready','p1','','','Сравнить адреса с каталогом',3],
+      ['Обновить недельный отчёт','meeting','Отчётность','active','p3','','','Сверить итоги с выгрузкой',0],
+      ['Получить подтверждение от поддержки','mail','Доступы','waiting','p1','p2','Подтверждение заявки','Напомнить Илье',-1],
+      ['Проверить отображение каталога','manual','Панель','done','','','','',-3],
+      ['Согласовать шаблон рассылки','mail','Отчётность','waiting','p3','p4','Правки к шаблону','Подготовить письмо-напоминание',2],
+      ['Разобрать вопросы из рабочего чата','chat','Поддержка','inbox','p2','','','Выделить отдельные задачи',5],
+      ['Запросить выгрузку за месяц','meeting','Отчётность','ready','p3','','','Уточнить период',4],
+      ['Выпустить памятку по доступам','manual','Доступы','active','p1','','','Приложить ответы поддержки',6],
+      ['Убрать устаревшие ссылки','manual','Панель','done','','','','',-6],
+      ['Согласовать список наблюдателей','chat','Доступы','waiting','p2','p1','Список сотрудников','Сверить роли',8],
+      ['Передать итоги проверки','mail','Поддержка','done','p4','','','',-9],
+      ['Собрать вопросы к встрече','meeting','Отчётность','inbox','p1','','','Скопировать пункты из чата',7],
+      ['Проверить список упоминаний','chat','Поддержка','ready','p2','','','Выделить повторяющиеся запросы',9]
+    ];
+    // In row order: actual request, progress, hand-off notes, age in days, and elapsed stage changes in hours.
+    const stories = [
+      ['Письмо Ильи: «С понедельника к пилоту подключаются операторы. Проверь, кому нужна роль просмотра, и пришли замечания до 15:00».','Список из письма приложен к карточке.','Гостевые учётные записи не включать.',1,[]],
+      ['Анна в чате #панель: «После выкладки у тестового стенда новый адрес. Старый ведёт на страницу входа без объяснения».','Старые адреса отмечены в каталоге.','Проверять из тестового контура, не из продакшена.',3,[[6,'ready']]],
+      ['Мария на планёрке: «В недельной сводке 18 заявок, а в выгрузке 21. Нужна причина расхождения до отправки».','Найдены две повторные заявки; осталась одна строка без идентификатора.','До отправки приложить сверку по трём спорным строкам.',4,[[4,'ready'],[25,'active']]],
+      ['Анна попросила подтвердить права для группы «Пилот». Запрос отправлен Илье; без его ответа памятку публиковать нельзя.','Переданы список из 5 ролей и номер заявки DEMO-104.','Достаточно ответа «проверено» с перечнем исключений.',7,[[5,'ready'],[22,'active'],[45,'waiting']]],
+      ['Перед обновлением каталога нужно проверить: поиск, плотность карточек, видимость избранного.','Проверены настольный экран и окно шириной 390 px; найденный перенос заголовка исправлен.','После проверки можно добавлять ссылки нового стенда.',8,[[3,'ready'],[38,'active'],[107,'done']]],
+      ['Мария передала текст рассылки: предупреждаем, что ежемесячная выгрузка переезжает в новый раздел.','Черновик с таблицей «было / стало» отправлен Денису.','Нужны правки к формулировке про получателей и срок рассылки.',6,[[12,'ready'],[26,'active'],[80,'waiting']]],
+      ['Илья в чате #поддержка: «Три человека не видят вкладку отчётов после смены роли; ещё двое спрашивают про старую ссылку».','','Разделить проблемы с правами и навигацией, чтобы не потерять ни одну.',0.5,[]],
+      ['На встрече решили запросить выгрузку с разбивкой по источникам заявок. Пока не согласован шаблон рассылки, состав полей предварительный.','Собраны обязательные поля: дата, источник и признак дубля.','Для запроса нужны только обезличенные строки.',2,[[2,'ready']]],
+      ['Анна просит сделать памятку для пилотной группы: куда обращаться и как проверить две базовые роли.','Первую версию с четырьмя шагами передали Анне для предварительной проверки. Раздел про права не утверждён.','Публикация зависит от ответа по заявке DEMO-104.',10,[[17,'ready'],[51,'active'],[92,'waiting'],[190,'active']]],
+      ['При ревизии нашли три ссылки на отключённую документацию.','Две заменены актуальными, одна удалена. Фильтры и избранное перепроверены.','Каталог передан Анне на утреннем созвоне.',12,[[5,'ready'],[48,'active'],[148,'done']]],
+      ['Илья попросил уточнить, кто будет наблюдать за пилотом без прав на изменение.','Отправлен черновой список из шести ролей.','Анна подтвердит людей на своей стороне; срок напоминания пока не назначен.',3,[[4,'ready'],[14,'active'],[35,'waiting']]],
+      ['Денис попросил прислать краткий итог приёмки: что проверено, что осталось и кто ответственный.','Отправлен итог с тремя результатами. После уточнения по роли просмотра письмо дополнено.','Закрыто после второго подтверждения.',11,[[10,'ready'],[27,'active'],[84,'done'],[109,'active'],[142,'done']]],
+      ['Анна на встрече: «На следующем синке не возвращаемся к старому спору про колонки. Собери вопросы по выгрузке и ответственным».','','Проверить повестку с Марией перед встречей.',2,[]],
+      ['Илья попросил свести повторяющиеся упоминания о недоступных отчётах из двух рабочих чатов.','Собраны ссылки на шесть сообщений.','Без фиксированного срока: сделать после разбора обращений.',5,[[8,'ready']]]
+    ];
+    const localDay = at => day(at - new Date(at).getTimezoneOffset() * 60000);
+    const tasks = rows.map(([title,source,project,stage,from,waitFor,expect,next,due], i) => {
+      const [context,done,notes,age,history] = stories[i];
+      const created = now - age * DAY;
+      const depends = {1:'demo-5',7:'demo-6',8:'demo-4',10:'demo-8',12:'demo-4'}[i] || '';
+      const item = task({ id: `demo-${i + 1}`, title, source, project, priority: [0,2,3,8].includes(i) ? 'high' : [4,13].includes(i) ? 'low' : 'normal', from, sent: waitFor || (i === 11 ? 'p4' : i === 8 ? 'p1' : ''), waitFor, expect, next, due: i === 13 ? '' : localDay(now + due * DAY), follow: !waitFor || i === 10 ? '' : localDay(now + (i === 3 ? -1 : 2) * DAY), context, done, notes, depends }, created);
+      for (const [hour,to] of history) move(item, to, created + hour * DAY / 24);
+      if (item.stage !== stage) throw Error(`Некорректная стадия демозадачи: ${item.id}`);
+      if (i === 0) {
+        const bytes = [...new TextEncoder().encode('Role,Count\nViewer,5\nOperator,2\n')];
+        item.files.push({id:'demo-file-roles',name:'roster-pilot.csv',type:'text/csv',data:btoa(String.fromCharCode(...bytes)),at:created});
+        item.events.push({at:created,kind:'file',text:'Приложен roster-pilot.csv из письма Ильи'});
+      }
+      return item;
+    });
+    return { version: 1, sample: true, tasks, contacts };
+  }
+  const prefix = '/* Маршруты · Задачи — снимок данных v1 */\nconst TASKS_SNAPSHOT = ';
+  const encode = (s, js = false) => (js ? prefix : '') + JSON.stringify(s, null, 2) + (js ? ';\n' : '\n');
+  function decode(raw) {
+    if (typeof raw !== 'string' || raw.length > 48 * 1024 * 1024) throw Error('Снимок слишком большой.');
+    const s = JSON.parse(raw.startsWith(prefix) && raw.endsWith(';\n') ? raw.slice(prefix.length, -2) : raw);
+    const str = (value, max = 100000) => typeof value === 'string' && value.length <= max;
+    const array = (value, max) => Array.isArray(value) && value.length <= max;
+    const id = v => str(v, 80) && /^[\w-]+$/.test(v);
+    const date = v => v === '' || validDay(v);
+    const timestamp = v => Number.isSafeInteger(v) && v >= 0 && v <= 8640000000000000;
+    const fail = () => { throw Error('Снимок повреждён или использует неподдерживаемую схему.'); };
+    if (!s || s.version !== 1 || typeof s.sample !== 'boolean' || !array(s.tasks, 5000) || !array(s.contacts, 5000)) fail();
+    const contactIds = new Set(), taskIds = new Set(), fileIds = new Set();
+    for (const p of s.contacts) {
+      if (!p || !id(p.id) || contactIds.has(p.id) || !str(p.name, 150) || !p.name.trim() || !['team','sigma','alpha'].every(k => str(p[k], 254))) fail();
+      if ([['firstName',150],['lastName',150],['position',150],['comment',2000],['mobile',80],['sberChat',500]].some(([key,max])=>Object.hasOwn(p,key)&&!str(p[key],max))) fail();
+      contactIds.add(p.id);
+    }
+    for (const t of s.tasks) {
+      if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
+      if (Object.hasOwn(t,'plan') && planError(t.plan)) fail();
+      if (Object.hasOwn(t,'type') && !Object.hasOwn(types,t.type)) fail();
+      const hasSenders = Object.hasOwn(t, 'senders'), hasAssignments = Object.hasOwn(t, 'assignments');
+      const legacyContact = (field, replaced) => (replaced && !Object.hasOwn(t, field)) || t[field] === '' || contactIds.has(t[field]);
+      if (!legacyContact('from', hasSenders) || !['sent','waitFor'].every(k => legacyContact(k, hasAssignments)) ||
+          ((!hasAssignments || Object.hasOwn(t, 'expect')) && !str(t.expect))) fail();
+      if (hasSenders && (!array(t.senders, contactIds.size) || !t.senders.every(person => contactIds.has(person)) ||
+          new Set(t.senders).size !== t.senders.length)) fail();
+      if (hasAssignments && (!array(t.assignments, 1000) || !t.assignments.every(a =>
+        a && contactIds.has(a.person) && ['sent','wait'].includes(a.kind) && str(a.text) && date(a.due) && ['open','done'].includes(a.status)
+      ))) fail();
+      taskIds.add(t.id);
+      for (const e of t.events) {
+        if (!e || !timestamp(e.at) || !['create','move','edit','file','transfer'].includes(e.kind) || ![e.from,e.to].every(v => v === undefined || Object.hasOwn(stages, v)) || (e.kind === 'move' && (!e.from || !e.to || e.from === e.to)) || !(e.text === undefined || str(e.text))) fail();
+      }
+      for (const f of t.files) {
+        if (!f || !id(f.id) || fileIds.has(f.id) || !str(f.name, 512) || !str(f.type, 255) || !str(f.data, 10 * 1024 * 1024) || !/^[A-Za-z0-9+/]*={0,2}$/.test(f.data) || f.data.length % 4 || !timestamp(f.at) || ![undefined, 'mail', 'attachment'].includes(f.role) || !(f.mail === undefined || (f.mail && ['subject','sender','recipients','date','body','error'].every(k => str(f.mail[k]))))) fail();
+        fileIds.add(f.id);
+      }
+    }
+    const dependencies = new Map(s.tasks.map(t => [t.id, t.depends]));
+    const visited = new Set();
+    for (const t of s.tasks) {
+      const path = new Set();
+      for (let i = t.id; i && !visited.has(i); i = dependencies.get(i)) {
+        if (!taskIds.has(i) || path.has(i)) fail();
+        path.add(i);
+      }
+      for (const i of path) visited.add(i);
+    }
+    return s;
+  }
+  function stats(tasks, since, until = Date.now()) {
+    const transitions = new Map(), completed = new Map();
+    const series = new Map();
+    for (const t of tasks) for (const e of t.events) {
+      if (e.at < since || e.at > until || !['create','move'].includes(e.kind)) continue;
+      const label = day(e.at);
+      if (!series.has(label)) series.set(label, { in: new Set(), out: new Set() });
+      if (e.kind === 'create') series.get(label).in.add(t.id);
+      if (e.to === 'done' && e.kind === 'move') { completed.set(t.id, (e.at - t.created) / DAY); series.get(label).out.add(t.id); }
+      if (e.kind === 'move') {
+        const key = `${e.from}:${e.to}`;
+        if (!transitions.has(key)) transitions.set(key, { count: 0, ids: new Set() });
+        transitions.get(key).count++;
+        transitions.get(key).ids.add(t.id);
+      }
+    }
+    const lengths = [...completed.values()].sort((a,b) => a - b), middle = Math.floor(lengths.length / 2);
+    const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
+    return { transitions, completed, series, median };
+  }
+  const api = { stages, channels, types, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, minuteOf, planError, planLabel, planLoad };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.TaskModel = api;
+})(globalThis);

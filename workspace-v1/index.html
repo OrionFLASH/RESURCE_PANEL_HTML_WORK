@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ресурсная панель</title>
+<link rel="icon" href="data:,">
+<script>
+  window.addEventListener("error", function (event) {
+    if (!window.RP && event.target === window && (/links\.js$/.test(event.filename || "") || !event.filename)) {
+      window.RP_LOAD_ERROR = { message: event.message, line: event.lineno };
+    }
+  });
+</script>
+<link rel="stylesheet" href="catalog/panel.css">
+<link rel="stylesheet" href="catalog/concepts.css">
+<link rel="stylesheet" href="catalog/directions.css">
+<link rel="stylesheet" href="catalog/variations.css">
+<link rel="stylesheet" href="catalog/relief.css">
+<link rel="stylesheet" href="relief-workspace.css?v=5">
+<link rel="stylesheet" href="knowledge.css?v=3">
+<link rel="stylesheet" href="backup.css?v=3">
+<link rel="stylesheet" href="pencil/bug_reports.css">
+</head>
+<body data-edition="production" class="prototype" data-concept="relief" data-variation data-marks="glaze">
+<a class="skip-link" href="#catalog">К каталогу ссылок</a>
+<div class="workspace">
+  <header class="gallery">
+    <h1 class="relief-brand">Маршруты · Рельеф</h1>
+    <span id="subt" hidden></span>
+    <button id="relief-switch" class="control" type="button" data-menu="relief" aria-haspopup="dialog" aria-label="Оформление">
+      <span data-icon="layers"></span><span id="relief-name" class="wide-label">Стиль</span><span class="relief-chevron" aria-hidden="true">⌄</span>
+    </button>
+    <div class="omni" id="omni">
+      <span id="sIc"></span>
+      <label for="q" class="sr">Поиск по ссылкам</label>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Найти ссылку" aria-controls="catalog">
+      <span class="cnt" id="cnt"></span>
+      <kbd id="kbdK">Ctrl K</kbd>
+      <button class="clr" id="clr" type="button" aria-label="Очистить поиск"></button>
+    </div>
+    <div class="gallery-tools">
+      <span id="check-slot"><button id="refresh" class="control" type="button" aria-label="Проверить доступность ссылок"><span id="refIc"></span><span class="wide-label">Проверить</span><span class="prog"></span></button></span>
+      <button id="effects-button" class="control preview-only" type="button" data-menu="effects" aria-haspopup="dialog"
+        aria-label="Эффекты" title="Эффекты"><span data-icon="sparkle"></span><span class="wide-label">Эффекты</span></button>
+      <button id="filter-button" class="control" type="button" popovertarget="filter-panel" aria-controls="filter-panel" aria-expanded="false"
+        aria-label="Фильтры"><span data-icon="params"></span><span class="wide-label">Фильтры</span><span id="filter-count"></span></button>
+      <section id="filter-panel" popover aria-label="Фильтры">
+        <div class="filters">
+          <div class="fg" role="group" aria-label="Стенд" id="fEnv"><span>Стенд</span></div>
+          <div class="fg" role="group" aria-label="Сегмент" id="fSeg"><span>Сегмент</span></div>
+        </div>
+        <div class="fg" role="group" aria-label="Доступность" id="fAvailability">
+          <span>Доступность</span>
+          <button class="chip" type="button" data-action="availability" data-id="all" aria-pressed="true">Все</button>
+          <button class="chip" type="button" data-action="availability" data-id="up" aria-pressed="false">Доступные</button>
+          <button class="chip" type="button" data-action="availability" data-id="down" aria-pressed="false">Недоступные</button>
+        </div>
+        <button type="button" class="control" data-action="reset">Сбросить поиск и фильтры</button>
+      </section>
+      <button class="control icon-button preview-only" type="button" data-menu="settings" aria-haspopup="dialog"
+        aria-label="Настройки" title="Настройки"><span data-icon="gear"></span></button>
+    </div>
+    <div class="task-header-context" hidden><h2 id="task-header-title"></h2><span id="task-header-mode"></span></div>
+    <p id="task-header-hint" hidden></p>
+    <div class="task-header-tools" hidden><button class="control" type="button" data-task-command="quick">Быстрая задача</button><button class="control" type="button" data-task-command="help">Подсказки</button><button class="control" type="button" data-task-command="legend" aria-haspopup="dialog">Легенда</button><button class="control" type="button" data-task-command="contacts">Контакты</button><a class="control" id="task-demo-toggle" href="index.html?mode=demo#demo">Включить деморежим</a><output id="task-mode-status" class="sr" aria-live="polite">Рабочие данные</output></div>
+  </header>
+  <div class="catalog-bar">
+    <nav id="views" aria-label="Подборки"></nav>
+
+    <button id="sections-button" class="control" type="button" data-menu="sections" aria-haspopup="dialog" aria-label="Разделы">
+      <span data-icon="layers"></span><span id="section-label" class="wide-label">Разделы</span>
+    </button>
+    <button id="scope" class="control" type="button" data-menu="scope" aria-haspopup="dialog" hidden>
+      <span data-icon="panel"></span><span id="scope-label"></span><span aria-hidden="true">⌄</span>
+    </button>
+    <button id="health-view" class="control" type="button" data-action="view" data-id="health"
+      aria-label="Доступность ссылок"><span id="health-readout"><span id="sum" class="sum" aria-live="polite"></span></span><span id="check-mode"></span></button>
+    <div class="catalog-options">
+      <label id="availability-toggle" title="Показывать недоступные ссылки">
+        <input id="show-down" type="checkbox" checked aria-label="Показывать недоступные ссылки">
+        <span class="down-label">Недоступные</span><span class="down-icon" aria-hidden="true">×</span>
+      </label>
+      <button id="contour-guide" class="control" type="button" data-menu="legend" aria-haspopup="dialog"
+        aria-label="Цвета и маркировка" title="Цвета и маркировка">
+        <span data-icon="info"></span><span class="wide-label legend-label">Цвета</span><span id="inline-contours" aria-hidden="true"></span>
+      </button>
+    </div>
+    <nav class="catalog-pages" aria-label="Страницы каталога">
+      <button id="previous-page" class="control icon-button" type="button" data-action="page" data-id="-1" aria-label="Предыдущая страница">‹</button>
+      <output id="range" aria-live="polite"></output>
+      <button id="next-page" class="control icon-button" type="button" data-action="page" data-id="1" aria-label="Следующая страница">›</button>
+    </nav>
+  </div>
+  <div id="quick-shelf" class="quick-shelf" hidden aria-label="Быстрый доступ">
+    <nav id="quick-favorite" class="quick-group" aria-label="Избранное и часто используемое"></nav>
+    <nav id="quick-meetings" class="quick-group" aria-label="Встречи"></nav>
+  </div>
+  <aside id="backup-start-alert" hidden><span>При запуске приоритет у JS. В браузере есть отличающаяся версия.</span> <button id="backup-compare" class="control" type="button">Сравнить версии</button><button id="backup-dismiss" class="control" type="button" aria-label="Скрыть напоминание о версиях">×</button></aside>
+  <main id="catalog" tabindex="-1" aria-label="Каталог ссылок">
+    <nav id="section-rail" aria-label="Разделы рабочего пространства">
+      <details id="links-nav" open><summary class="control"><span data-icon="layers" aria-hidden="true"></span>Ссылки</summary><div id="link-sections"></div></details>
+      <details id="tasks-nav"><summary class="control"><span data-icon="panel" aria-hidden="true"></span>Задачи</summary><div id="task-sections"></div></details>
+      <button id="knowledge-nav" class="control" type="button" aria-controls="knowledge-pane" aria-pressed="false"><span data-icon="layers" aria-hidden="true"></span>Памятки</button>
+      <button id="backup-nav" class="control" type="button" aria-label="Резервные копии" aria-controls="backup-pane" aria-pressed="false" aria-describedby="backup-state">Резервные копии<small id="backup-badge" hidden>Есть изменения</small></button>
+    </nav>
+    <section id="board" aria-label="Ссылки и разделы">
+      <div id="board-mast" hidden></div>
+      <div id="board-body"><div id="board-grid"></div></div>
+    </section>
+    <p id="tasks-loading" role="status" hidden>Открываем задачи…</p>
+    <iframe id="tasks-pane" title="Рабочая область задач" hidden></iframe>
+    <section id="knowledge-pane" aria-label="Памятки" hidden>
+      <header class="knowledge-head"><div><h2>Памятки</h2><p id="knowledge-mode">Рабочий справочник · хранится в этом браузере</p></div><button class="control" type="button" data-knowledge="new">Новая запись</button></header>
+      <div id="knowledge-types" role="group" aria-label="Виды записей"></div>
+      <div class="knowledge-filters"><input id="knowledge-search" type="search" aria-label="Поиск по памяткам" placeholder="Поиск по памяткам"><select id="knowledge-topic" aria-label="Фильтр по теме"><option value="">Все темы</option></select><button class="control" type="button" data-knowledge="reset">Сбросить фильтры</button></div>
+      <div class="knowledge-columns"><div id="knowledge-list" aria-label="Список памяток"></div><article id="knowledge-reader" aria-label="Содержание памятки"></article></div>
+      <footer class="knowledge-data"><output id="knowledge-status" role="status"></output></footer>
+    </section>
+    <section id="backup-pane" aria-labelledby="backup-title" hidden>
+      <header><h2 id="backup-title">Резервные копии</h2><p>Перенос задач, контактов, памяток и вложенных файлов без сервера.</p></header>
+      <div class="backup-statebar"><strong id="backup-state" role="status"></strong><span id="backup-changed"></span><small id="backup-local"></small></div>
+      <section class="backup-card" aria-labelledby="backup-js-title">
+        <h3 id="backup-js-title">Рабочие файлы JS</h3>
+        <div class="backup-actions"><button class="control backup-primary" type="button" data-js="tasks">Скачать tasks-data.js</button><button class="control backup-primary" type="button" data-js="notes">Скачать notes-data.js</button><button class="control backup-primary" type="button" data-js="contacts">Скачать contacts-data.js</button></div>
+        <p id="backup-files-state" role="status"></p>
+        <div class="backup-actions" id="backup-recovery" hidden>
+          <button class="control" type="button" data-recover="tasks" hidden>Восстановить задачи из браузера</button><button class="control" type="button" data-discard="tasks" hidden>Оставить задачи из файла</button>
+          <button class="control" type="button" data-recover="notes" hidden>Восстановить памятки из браузера</button><button class="control" type="button" data-discard="notes" hidden>Оставить памятки из файла</button>
+          <button class="control" type="button" data-recover="contacts" hidden>Восстановить контакты из браузера</button><button class="control" type="button" data-discard="contacts" hidden>Оставить контакты из файла</button>
+        </div>
+        <ol><li>Сохраните правки в карточках и скачайте JS для изменённых разделов. Вложения уже внутри.</li><li>В «Загрузках» найдите файлы. Переместите их рядом с <code>index.html</code> и замените одноимённые файлы. Если браузер добавил «(1)», уберите суффикс. Не подменяйте другие JS-файлы.</li><li>Перезагрузите рабочую страницу. Она сама прочитает файлы. Копия в браузере — только для восстановления; если она отличается, выберите нужную версию здесь.</li></ol>
+        <p>Подменяйте рабочие JS только файлами, выгруженными из доверенного «Рельефа». Для обмена и архива используйте JSON.</p>
+      </section>
+      <div class="backup-grid">
+        <section class="backup-card" aria-labelledby="backup-export-title">
+          <h3 id="backup-export-title">Архив JSON</h3>
+          <p>Сначала сохраните карточку, памятку или черновики Ленты дня. Автосохранение в браузере не заменяет резервный файл. Настройки оформления и каталог рабочих ссылок в копию не входят.</p>
+          <button class="control backup-primary" type="button" data-copy="all">Скачать общую копию JSON</button>
+          <div class="backup-actions"><button class="control" type="button" data-copy="tasks">Только задачи · JSON</button><button class="control" type="button" data-copy="notes">Только памятки · JSON</button><button class="control" type="button" data-copy="contacts">Только контакты · JSON</button></div>
+          <ol><li>Найдите скачанный <code>.json</code> в «Загрузках» или в выбранной папке.</li><li>Перенесите файл в защищённую папку резервных копий, например <code>Документы/Рельеф/Резервные копии</code>. Храните несколько версий по датам.</li><li>Для переноса скопируйте JSON на новый компьютер. Не заменяйте им HTML или JS сайта и не храните рабочие копии в Git: файл не зашифрован и содержит рабочие данные.</li></ol>
+        </section>
+        <section class="backup-card" aria-labelledby="backup-import-title">
+          <h3 id="backup-import-title">Импорт архива</h3>
+          <ol><li>Откройте «Рельеф» в нужном браузере. Если там уже есть данные, сначала скачайте их копию.</li><li>Выберите общую или отдельную копию JSON либо рабочий JS. При переносе рабочих файлов вместе с задачами скопируйте <code>contacts-data.js</code>, чтобы сохранить связи с людьми.</li><li>Проверьте сравнение и подтвердите. Справочник можно заменить отдельно, если новый набор содержит всех людей, указанных в задачах. Памятки объединяются.</li></ol>
+          <label class="control backup-picker">Выбрать файл копии<input id="backup-file" type="file" accept=".json,.js" aria-label="Выбрать файл копии"></label>
+
+        </section>
+      </div>
+      <div id="backup-review" class="backup-review" hidden><strong id="backup-review-name"></strong><p id="backup-review-tasks"></p><p id="backup-review-notes"></p><div id="backup-diff"></div><div class="backup-actions"><button class="control" id="backup-cancel" type="button">Отмена</button><button class="control backup-primary" id="backup-confirm" type="button">Подтвердить восстановление</button></div></div>
+      <p id="backup-notice" role="status"></p>
+    </section>
+  </main>
+</div>
+<dialog id="knowledge-editor" aria-labelledby="knowledge-editor-title"><form>
+  <header><h2 id="knowledge-editor-title"></h2><button class="control" type="button" data-knowledge="cancel" aria-label="Закрыть редактор">×</button></header>
+  <div class="knowledge-form">
+    <div class="knowledge-writing">
+    <label>Название<input name="title" type="text" required maxlength="160"></label>
+    <div class="knowledge-form-pair"><label>Вид записи<select id="knowledge-kind" name="kind"></select></label><label>Тема<input name="topic" list="knowledge-topics" maxlength="80" placeholder="Выбрать или ввести свою"><datalist id="knowledge-topics"></datalist></label></div>
+    <label>Текст<textarea name="text" rows="4" maxlength="100000"></textarea></label>
+    <fieldset class="knowledge-structure"><legend>Пункты инструкции</legend><div id="knowledge-edit-steps"></div><button class="control" type="button" data-add-entry="steps">Добавить пункт</button></fieldset>
+    </div>
+    <div class="knowledge-materials">
+    <fieldset class="knowledge-structure"><legend>Ссылки</legend><div id="knowledge-edit-links"></div><button class="control" type="button" data-add-entry="links">Добавить ссылку</button></fieldset>
+    <div id="knowledge-drop"><label>Добавить файлы<input type="file" id="knowledge-add-files" multiple></label><small>Перетащите файлы сюда или вставьте скриншот через Ctrl/⌘+V. До 5 МБ на файл.</small></div>
+    <ul id="knowledge-draft-files"></ul>
+    </div>
+    <p id="knowledge-editor-status" role="status"></p>
+  </div>
+  <footer><button class="control" id="knowledge-delete" data-knowledge="delete" type="button" hidden>Удалить запись</button><button class="control" type="button" data-knowledge="cancel">Отмена</button><button class="control knowledge-primary" type="submit">Сохранить</button></footer>
+</form></dialog>
+<div id="menu" class="menu-sheet" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+  <header class="menu-header">
+    <button id="settings-back" class="control icon-button" type="button" data-menu="settings" aria-label="Назад к настройкам" hidden>‹</button>
+    <h2 id="menu-title"></h2>
+    <button id="menu-close" class="control icon-button" type="button" data-action="close-menu" aria-label="Закрыть меню">×</button>
+  </header>
+  <p id="legend-hint" hidden></p>
+  <div id="menu-main">
+    <div id="menu-grid"></div>
+    <section id="legend-panel" hidden aria-label="Цвета и маркировка">
+      <div id="legend-colors"></div>
+      <div class="marking-options">
+        <label class="control"><input id="contour-codes" type="checkbox"> Коды на кнопках</label>
+        <label class="control"><input id="contour-edges" type="checkbox"> Цветная кромка</label>
+      </div>
+      <p class="legend-status">✓ Доступна · × Недоступна · ◆ Инструмент · – Без проверки · ★ Закреплена</p>
+    </section>
+    <section id="effects-panel" hidden aria-label="Эффекты кнопок">
+      <div id="effect-options" class="effect-options" role="group" aria-label="Выбор эффекта"></div>
+      <div class="effect-stage">
+        <button id="effect-demo" class="choice" type="button" data-action="replay-effect" data-effect-target
+          aria-describedby="effect-hint">
+          <span class="choice-icon" data-icon="sparkle"></span><span class="choice-name">Попробовать эффект</span>
+        </button>
+        <p id="effect-hint" aria-live="polite"></p>
+      </div>
+    </section>
+    <section id="settings-panel" hidden aria-label="Настройки">
+      <div class="settings-buttons">
+        <button id="theme" class="control icon-button" type="button"></button>
+        <button id="lock" class="control icon-button" type="button" aria-label="Администрирование" aria-haspopup="dialog"></button>
+        <button id="resetUses" class="control icon-button" type="button" aria-label="Сбросить счётчики открытий"></button>
+      </div>
+      <label class="sort-control" for="sort">Порядок
+        <select id="sort">
+          <option value="source">Как в каталоге</option><option value="alpha">По названию</option><option value="usage">По частоте</option>
+        </select>
+      </label>
+      <div class="settings-buttons">
+        <button class="control" type="button" data-menu="groups">Видимые разделы</button>
+        <a class="control preview-only" href="index.html">Текущий релиз ↗</a>
+      </div>
+      <label class="preview-only"><input id="live" type="checkbox"> Проверять реальные адреса</label>
+      <span id="data-mode"></span><span id="ver" class="production-only"></span>
+    </section>
+  </div>
+  <nav class="menu-pages" aria-label="Страницы меню" hidden>
+    <button id="menu-previous" class="control icon-button" type="button" data-action="menu-page" data-id="-1" aria-label="Предыдущая страница меню">‹</button>
+    <output id="menu-range" aria-live="polite"></output>
+    <button id="menu-next" class="control icon-button" type="button" data-action="menu-page" data-id="1" aria-label="Следующая страница меню">›</button>
+  </nav>
+</div>
+<div class="release-engine" aria-hidden="true" inert>
+  <button id="gpBtn" type="button" aria-controls="gp"></button>
+  <aside class="gp" id="gp" aria-label="Группы ссылок">
+  <div class="gp-in">
+    <div class="gp-ttl"><h2 id="gpTtl">Группы</h2><button class="btn ic" type="button" id="gpX" aria-label="Закрыть список групп"></button></div>
+    <div class="gp-top">
+      <label class="gs"><span id="gsIc"></span><span class="sr">Найти группу</span><input id="gq" type="search" autocomplete="off" spellcheck="false" placeholder="Найти группу"></label>
+      <button class="gp-all" id="gpAll" type="button" hidden><span id="gaIc"></span><span>Показать все</span><em id="gaN"></em></button>
+    </div>
+    <ul class="gp-list" id="gpList"></ul>
+    <p class="gp-hint">Клик — перейти к группе<br><kbd>Alt</kbd>+клик — только эта группа</p>
+  </div>
+</aside>
+<section class="favs" aria-labelledby="favCap">
+  <h2 class="cap" id="favCap">Избранное</h2>
+  <nav class="dock" id="dock" aria-label="Часто открываемые"></nav>
+</section>
+
+<section class="meets" aria-labelledby="meetCap">
+  <h2 class="mcap" id="meetCap">Встречи</h2>
+  <nav class="mlist" id="meets" aria-label="Встречи Jazz"></nav>
+</section>
+
+<div class="idx" id="idx"></div>
+
+</div>
+<div class="gtip glass" id="gtip" aria-hidden="true"></div>
+
+<div class="tip glass" id="tip" role="tooltip" aria-hidden="true"></div>
+<div class="scrim" id="scrim"></div>
+<div class="modal glass" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"></div>
+<aside class="drawer glass" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle"></aside>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<section id="admin-settings" class="production-only" hidden aria-label="Настройки панели">
+  <nav class="preference-nav" aria-label="Подразделы настроек">
+    <button class="control" type="button" data-preference="appearance">Оформление</button>
+    <button class="control" type="button" data-preference="effects">Эффекты</button>
+    <button class="control" type="button" data-preference="markings">Маркировка</button>
+    <button class="control" type="button" data-preference="general">Тема и порядок</button>
+    <button class="control" type="button" data-preference="sections">Видимые разделы</button>
+  </nav>
+  <div data-preference-pane="appearance">
+    <div id="pref-palettes" class="preference-grid" role="group" aria-label="Цветовые палитры"></div>
+  </div>
+  <div data-preference-pane="effects" hidden></div>
+  <div data-preference-pane="markings" hidden>
+    <div id="pref-legend" aria-label="Цвета сегментов и стендов"></div>
+    <p class="preference-hint">Слева на карточке указан сегмент, справа — стенд.</p>
+  </div>
+  <div data-preference-pane="general" class="preference-general" hidden>
+    <div class="preference-theme" role="group" aria-label="Тема панели">
+      <span>Тема</span>
+      <button class="control" type="button" data-action="theme" data-id="light"><span data-icon="sun"></span> Светлая</button>
+      <button class="control" type="button" data-action="theme" data-id="dark"><span data-icon="moon"></span> Тёмная</button>
+    </div>
+    <div class="preference-meta"></div>
+  </div>
+  <div data-preference-pane="sections" hidden>
+    <p class="preference-hint">Отмеченные разделы видны в обзоре и меню разделов.</p>
+    <div id="pref-sections" class="preference-grid" role="group" aria-label="Видимость разделов"></div>
+  </div>
+</section>
+
+<!-- Экран ошибки загрузки данных (links.js не найден или содержит ошибку) -->
+<div class="rp-err" id="rp-error" role="alert" hidden></div>
+
+
+<script src="catalog/links.js" onerror="window.RP_LINKS_MISSING = true"></script>
+<script src="catalog/version.js"></script>
+<script src="catalog/panel.js"></script>
+<script src="catalog/concepts.js?v=2"></script>
+<script src="catalog/editor-pages.js"></script>
+<script src="notes-data.js"></script>
+<script src="contacts.js"></script>
+<script src="knowledge-store.js?v=3"></script>
+<script src="knowledge.js?v=5"></script>
+<script src="backup-diff.js"></script>
+<script src="backup.js?v=4"></script>
+<script src="relief-workspace.js?v=19"></script>
+<script src="pencil/context.js?v=7"></script>
+<script src="pencil/bug_annotations.js"></script>
+<script src="pencil/bug_report_zip.js"></script>
+<script src="pencil/bug_reports.js"></script>
+</body>
+</html>

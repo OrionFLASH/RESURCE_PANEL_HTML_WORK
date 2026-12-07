@@ -1,0 +1,29 @@
+/* Add two groups to the native Relief rail; leave the catalog grid and chrome intact. */
+.prototype[data-variation] #section-rail[aria-label="Разделы рабочего пространства"]{flex:0 0 clamp(166px,14vw,216px);display:flex;flex-direction:column;gap:7px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:5px;border-radius:10px}
+#section-rail details{min-width:0}#section-rail summary{display:flex;align-items:center;gap:6px;list-style:none;min-height:32px;padding:4px 7px;font-weight:750;cursor:pointer;color:var(--type);background:var(--paper);border-radius:8px}
+#section-rail summary::-webkit-details-marker{display:none}#section-rail summary::after{content:'›';margin-inline-start:auto;color:var(--accent);font-weight:700}#section-rail details[open] summary::after{content:'⌄'}#section-rail summary svg{width:16px;height:16px;color:var(--accent)}
+#link-sections,#task-sections{display:grid;gap:2px;padding:3px 1px 0 7px}#link-sections .choice,#task-sections .choice{min-height:28px}#task-sections .choice-name{overflow-wrap:anywhere}#task-sections [data-task-view=statistics]{border-top-color:var(--accent)}
+#tasks-pane{display:block;flex:1;min-width:0;min-height:0;width:100%;height:100%;border:0;background:transparent}#tasks-pane[hidden],#board[hidden],.task-header-tools[hidden]{display:none!important}
+#tasks-loading{flex:1;margin:0;padding:16px;color:var(--sub)}#tasks-loading[hidden]{display:none}
+.prototype[data-area=tasks] :is(#omni,.catalog-bar,#quick-shelf){display:none!important}.prototype[data-area=tasks] .gallery-tools{display:none}.prototype[data-area=tasks] .workspace{grid-template-rows:auto minmax(0,1fr);row-gap:7px}.prototype[data-area=tasks] #catalog{grid-row:2}.prototype[data-area=tasks] .gallery{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}.task-header-tools{display:flex;flex-wrap:wrap;align-items:center;gap:5px}.task-header-tools output{color:var(--sub);font-size:.76rem;padding-inline:4px}.task-header-tools a{text-decoration:none}
+@media(max-width:740px){.prototype[data-variation] #section-rail[aria-label="Разделы рабочего пространства"]{flex:0 0 min(29vw,115px);gap:4px;padding:3px;scrollbar-gutter:auto}#link-sections,#task-sections{padding-left:1px}#section-rail summary{padding:3px 4px;font-size:.72rem}#section-rail summary svg,#section-rail .choice-icon,#section-rail .count{display:none}#section-rail .choice .choice-name{font-size:.68rem;line-height:1.12;white-space:normal;overflow-wrap:anywhere}.task-header-tools output{display:none}.task-header-tools .control{min-height:30px}}
+
+/* Compact task chrome; the original catalog header keeps its own layout. */
+.task-header-context[hidden],#task-header-hint[hidden]{display:none}
+.prototype[data-area=tasks] .gallery{justify-content:flex-start;gap:5px 9px}
+.prototype[data-area=tasks] .gallery>.relief-brand{order:0;margin:0;flex:none}
+.task-header-context{order:1;display:flex;align-items:center;gap:7px;min-width:0;padding-inline-start:9px;border-inline-start:1px solid var(--stroke-soft,var(--stroke))}
+#task-header-title{font-size:.95rem;line-height:1.2;margin:0}
+#task-header-mode{flex:none;padding:2px 6px;border-radius:5px;background:var(--wash);color:var(--type);font-size:.69rem}
+#task-header-hint{order:2;flex:1 1 100px;min-width:0;margin:0;color:var(--sub);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-header-tools{order:3;flex:none;gap:4px}
+.prototype[data-area=tasks] .gallery :is(.task-header-tools .control,#relief-switch){min-height:29px;padding:3px 7px;font-size:.76rem}
+.prototype[data-area=tasks] .gallery>#relief-switch{order:4;margin-inline-start:auto;flex:none}
+@media(max-width:1060px){#task-header-hint{display:none}.task-header-tools{margin-inline-start:auto}.prototype[data-area=tasks] .gallery>#relief-switch{margin-inline-start:0}}
+@media(max-width:740px){
+  .prototype[data-area=tasks] .gallery>.relief-brand{font-size:.8rem}
+  .prototype[data-area=tasks] .gallery>#relief-switch{order:1;margin-inline-start:auto}
+  .task-header-context{order:2;flex:1 0 100%;border:0;padding:0}
+  .task-header-tools{order:3;flex:1 1 100%;margin:0}
+  .prototype[data-area=tasks] .gallery :is(.task-header-tools .control,#relief-switch){min-height:32px}
+}
