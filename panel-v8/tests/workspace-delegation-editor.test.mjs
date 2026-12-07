@@ -162,6 +162,37 @@ test('Outlook imports add unique matching senders without replacing a manual sel
   assert.match(await preview(app).innerText(),/Мария Лебедева, Анна Морозова, Илья Волков/);
 },{demo:true}));
 
+test('Outlook MSG reads Cyrillic ANSI names and text, with or without a declared code page',()=>withWorkspace(async({app,menu})=>{
+  await menu(editTitle);
+  const samples=await app.locator('body').evaluate(()=>{
+    const {burn,TypeEnum}=TaskMsg;
+    const cp=new TextDecoder('windows-1251').decode(Uint8Array.from({length:256},(_,i)=>i));
+    const ansi=s=>Array.from(s,c=>cp.indexOf(c));
+    const western=s=>Array.from(s,c=>c.charCodeAt(0));
+    const doc=(name,bytes)=>({name,type:TypeEnum.DOCUMENT,length:bytes.length,binaryProvider:()=>bytes});
+    return ['declared','legacy','html','utf8','western'].map(mode=>{
+      const encode=mode==='utf8'?s=>new TextEncoder().encode(s):mode==='western'?western:ansi;
+      const prop=(tag,s)=>doc('__substg1.0_'+tag,[...encode(s),0]);
+      const props=new Uint8Array(48),dv=new DataView(props.buffer);
+      dv.setUint32(32,mode==='html'?0x3fde0003:0x3ffd0003,true); dv.setUint32(40,1251,true);
+      const entries=[{name:'Root Entry',type:TypeEnum.ROOT,length:0,children:[1,2,3,4]},
+        prop('0037001E',mode==='western'?'Mon résumé':'Проверка отчёта'),mode==='html'?doc('__substg1.0_10130102',ansi('<p>Пожалуйста, пришлите отчёт.</p>')):prop('1000001E',mode==='western'?'Merci, André.':'Пожалуйста, пришлите отчёт.'),prop('0C1A001E',mode==='western'?'André':'Анна Морозова'),
+        {name:'__attach_version1.0_#00000000',type:TypeEnum.DIRECTORY,length:0,children:[5,6]},prop('3707001E',mode==='western'?'résumé.txt':'Отчёт.txt'),doc('__substg1.0_37010102',[65,66])];
+      if(['declared','html'].includes(mode)){entries[0].children.push(entries.length);entries.push(doc('__properties_version1.0',Array.from(props)));}
+      return Array.from(burn(entries));
+    });
+  });
+  await app.locator('#add-files').setInputFiles(samples.map((bytes,i)=>({name:`russian-${i}.msg`,mimeType:'application/vnd.ms-outlook',buffer:Buffer.from(bytes)})));
+  await app.getByText('russian-4.msg',{exact:true}).waitFor();
+  assert.equal(await app.getByLabel('Название',{exact:true}).inputValue(),'Проверка отчёта');
+  assert.equal(await app.getByText('Отчёт.txt',{exact:true}).count(),4);
+  assert.equal(await app.getByText('résumé.txt',{exact:true}).count(),1);
+  const previews=app.locator('#files details');
+  assert.deepEqual(await previews.locator('summary').allTextContents(),[...Array(4).fill('Проверка отчёта'),'Mon résumé']);
+  assert.deepEqual(await previews.locator('.mail-body').allTextContents(),[...Array(4).fill('Пожалуйста, пришлите отчёт.'),'Merci, André.']);
+  assert.equal(await previews.getByText('Анна Морозова',{exact:true}).count(),4);
+},{demo:true}));
+
 test('Task mail includes all roles from unsaved edits and supports an external CC',()=>withWorkspace(async({app,menu})=>{
   await menu(editTitle);
   await app.getByLabel('Название',{exact:true}).fill('Тема из редактора');

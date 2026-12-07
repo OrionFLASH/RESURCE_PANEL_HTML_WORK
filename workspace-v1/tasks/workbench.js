@@ -661,14 +661,15 @@
     const mail={subject:'',sender:'',recipients:'',date:'',body:'',error:''}, extracted=[];
     const tidy=(v,max=100000)=>String(v || '').slice(0,max);
     try {
-      const reader=new TaskMsg.MsgReader(bytes), data=reader.getFileData();
+      const {reader,data,html}=ReliefMsg.read(bytes);
       if(data.error) throw Error(data.error);
       mail.subject=tidy(data.subject,180); mail.sender=tidy([data.senderName,data.senderEmail].filter(Boolean).join(' · '),500);
       mail.recipients=tidy((data.recipients||[]).map(p=>p.email || p.name).filter(Boolean).join(', '),1000);
       mail.date=tidy(data.messageDeliveryTime || data.clientSubmitTime,200); mail.body=tidy(data.body);
-      if(!mail.body && typeof data.bodyHtml==='string') {
+      const markup=mail.body?'':html();
+      if(markup) {
         // Template contents never activate HTML or load its external images.
-        const tpl=document.createElement('template'); tpl.innerHTML=data.bodyHtml.slice(0,500000);
+        const tpl=document.createElement('template'); tpl.innerHTML=markup.slice(0,500000);
         tpl.content.querySelectorAll('script,style,template').forEach(x=>x.remove());
         tpl.content.querySelectorAll('br,p,li,div').forEach(x=>x.append('\n'));
         mail.body=tidy(tpl.content.textContent).trim();
