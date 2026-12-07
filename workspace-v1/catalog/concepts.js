@@ -657,9 +657,12 @@
 
   function paintMarkings() {
     const codes = appearance.get(codeSetting(), production || !!state.style.codes);
+    const icons = appearance.get("relief_icons", true) !== false;
     document.body.toggleAttribute("data-relief-codes", codes);
+    document.body.toggleAttribute("data-relief-no-icons", !icons);
     document.body.toggleAttribute("data-relief-edges", state.edges);
     $("#contour-codes").checked = codes;
+    $("#contour-icons").checked = icons;
     $("#contour-edges").checked = state.edges;
   }
 
@@ -979,6 +982,10 @@
     setContent($("#legend-colors"), contourLegend());
     $("#contour-codes").addEventListener("change", (event) => {
       appearance.set(codeSetting(), event.target.checked);
+      paintMarkings();
+    });
+    $("#contour-icons").addEventListener("change", (event) => {
+      appearance.set("relief_icons", event.target.checked);
       paintMarkings();
     });
     $("#contour-edges").addEventListener("change", (event) => {

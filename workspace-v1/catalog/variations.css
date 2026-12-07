@@ -368,12 +368,12 @@ html[data-theme="dark"] body.prototype[data-variation]:is([data-concept="pearl"]
 .prototype[data-concept="pearl"] #board-grid .resource:not([aria-disabled]) {
   border-inline-start-color: color-mix(in srgb, var(--section) 31%, var(--stroke-soft));
 }
-.prototype[data-variation] #board-grid .resource.long-title .item-icon { display: none; }
+.prototype[data-variation]:not([data-concept="relief"]) #board-grid .resource.long-title .item-icon { display: none; }
 .prototype[data-variation] #board-grid .resource.long-title .item-name {
   font-size: clamp(11px, .9vw, 12px);
 }
 @media (max-width: 620px) {
-  .prototype[data-variation] .pane-links .resource .item-icon { display: none; }
+  .prototype[data-variation]:not([data-concept="relief"]) .pane-links .resource .item-icon { display: none; }
   .prototype[data-variation] .pane-links .resource .item-name { font-size: 11px; }
 }
 @media (max-width: 390px) {
