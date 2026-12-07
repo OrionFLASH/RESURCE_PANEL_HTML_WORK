@@ -31,6 +31,14 @@ test('FHD uses lighter type and tighter controls without scaling the workspace',
     const input=app.locator('#task-form input[name=title]');
     await input.waitFor();
     assert.ok((await metrics(input)).height<=32,'Editor controls should be compact');
+    const fieldRow=app.locator('#editor-basics .fields');
+    const fields=await fieldRow.locator('select, input').evaluateAll(nodes=>nodes.map(node=>({name:node.name,height:node.offsetHeight,top:node.getBoundingClientRect().top})));
+    assert.ok(fields.every(field=>field.height<=29&&Math.abs(field.top-fields[0].top)<=1),JSON.stringify(fields));
+    for(const [key,label] of [['type','Добавить тип'],['project','Добавить проект']]){
+      const add=fieldRow.getByRole('button',{name:label,exact:true});
+      assert.ok((await metrics(add)).height<=24);
+      assert.ok(await add.evaluate((el,key)=>{const control=el.closest('.directory-field').querySelector(`[name=${key}]`);return el.getBoundingClientRect().bottom<=control.getBoundingClientRect().top;},key));
+    }
     assert.ok((await metrics(app.locator('#editor-body>.form-block').first())).padding<=9);
     await capture('editor');
     await page.locator('[data-task-view=calendar]').click();
