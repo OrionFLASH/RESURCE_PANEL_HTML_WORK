@@ -37,7 +37,7 @@ test('Downloaded JS files are the startup source in a clean browser',async()=>{
   const clean=await browser.newContext();await clean.route(/^https?:\/\//,r=>r.abort());
   const fresh=await clean.newPage(); fresh.setDefaultTimeout(6000);await fresh.goto(entry+'#tasks');
   await fresh.getByRole('button',{name:'Резервные копии',exact:true}).click();
-  await fresh.locator('#backup-files-state').getByText(/Задачи: загружены из JS/).waitFor();
+  await fresh.locator('#backup-source-tasks').filter({hasText:'загружены из JS'}).waitFor();
   assert.equal(await marker(fresh,'tasks').isVisible(),false);
   assert.equal(await marker(fresh,'notes').isVisible(),false);
   await fresh.getByRole('button',{name:'Канбан',exact:true}).click();
@@ -66,7 +66,7 @@ test('Downloaded JS files are the startup source in a clean browser',async()=>{
   await fresh.getByRole('button',{name:'Подтвердить восстановление'}).click();await fresh.getByText(/Восстановление завершено/).waitFor();
   await fresh.getByRole('button',{name:'Восстановить задачи из браузера'}).click();
   await fresh.getByRole('button',{name:'Подтвердить восстановление'}).click();await fresh.getByText(/Восстановление завершено/).waitFor();
-  await fresh.locator('#backup-files-state').getByText(/есть правки, которых нет в JS/i).waitFor();
+  for(const key of ['tasks','notes'])await fresh.locator(`#backup-source-${key}`).filter({hasText:'есть правки, которых нет в JS'}).waitFor();
   await marker(fresh,'tasks').waitFor();
   if(!await fresh.locator('#tasks-nav').evaluate(el=>el.open)) await fresh.locator('#tasks-nav summary').click();
   await fresh.getByRole('button',{name:'Канбан',exact:true}).click();
