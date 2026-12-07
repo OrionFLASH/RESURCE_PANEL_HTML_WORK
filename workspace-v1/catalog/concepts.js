@@ -74,7 +74,7 @@
   const params = new URLSearchParams(location.search);
   const demoCatalog = params.get("demo") === "1" || params.get("mode") === "demo";
   const appearanceCache = new Map();
-  const appearance = production ? {
+  const appearance = window.ReliefDisplaySettings || (production ? {
     get(key, fallback) {
       if (demoCatalog) return appearanceCache.has(key) ? appearanceCache.get(key) : fallback;
       try {
@@ -89,7 +89,7 @@
       try { sessionStorage.setItem("workspace-v1.catalog.relief." + key, JSON.stringify(value)); }
       catch (_) { /* The current page still uses the selected value. */ }
     }
-  } : store;
+  } : store);
   const live = !demoCatalog && (production || store.get("live", false));
   const state = {
     style: resolveStyle(),
