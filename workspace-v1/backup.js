@@ -22,12 +22,18 @@
     function paint(){
       $('backup-start-alert').hidden=demo||dismissed||!pane.hidden||!recoveryFlags.size;
       const diskChanges=keys.filter(k=>sources[k]?.different);
+      for(const k of keys){
+        const marker=$(`backup-update-${k}`);
+        const update=!demo&&Boolean(sources[k]?.different);
+        marker.hidden=!update;
+        marker.parentElement.toggleAttribute('data-needs-update',update);
+      }
       const warning=dirty.size>0||diskChanges.length>0||recoveryFlags.size>0||notesVolatile||taskText.includes('Только в памяти')||Object.values(sources).some(s=>s.file==='invalid');
       $('backup-nav').classList.toggle('backup-warning',warning);
       $('backup-badge').hidden=!warning;
       $('backup-state').textContent=dirty.size?'Есть изменения после последней выгрузки':keys.every(k=>stored[k]===false)?'Копия выгружена':exported?'Выгружен один набор':'В этом браузере ещё не отмечена выгрузка';
       $('backup-state').classList.toggle('backup-warning',warning);
-      $('backup-changed').textContent=[dirty.size?`Требуется копия: ${[...dirty].map(k=>labels[k]).join(', ')}.`:'',diskChanges.length?`Рабочий JS не обновлён: ${diskChanges.map(k=>labels[k]).join(', ')}.`:''].filter(Boolean).join(' ');
+      $('backup-changed').textContent=[dirty.size?`Требуется копия: ${[...dirty].map(k=>labels[k]).join(', ')}.`:'',diskChanges.length?`Рабочий JS не обновлён: ${diskChanges.map(k=>labels[k]).join(', ')}. Скачать и заменить: ${diskChanges.map(k=>names[k]).join(', ')}.`:''].filter(Boolean).join(' ');
       $('backup-local').textContent=[demo?'Деморежим: изменения исчезнут при обновлении.':taskText?`Задачи: ${taskText}.`:'',notesVolatile?'Памятки только в памяти: скачайте копию до закрытия страницы.':''].filter(Boolean).join(' ');
       $('backup-files-state').textContent=demo?'В деморежиме рабочие JS не выгружаются.':' '+keys.map(k=>{
         const s=sources[k];
@@ -47,7 +53,7 @@
       }));paint();
     }
     function remember(){try{if(!demo)localStorage.setItem(key,JSON.stringify(stored));}catch{}}
-    function changed(k){revisions[k]++;dirty.add(k);stored[k]=true;remember();paint();}
+    function changed(k){revisions[k]++;dirty.add(k);stored[k]=true;remember();paint();if(!pane.hidden)refresh();}
     function clearReview(){pending=null;details.hidden=true;$('backup-diff').replaceChildren();}
     function showDiff(summary,knowledge,fromBrowser){
       const D=ReliefBackupDiff, groups=[];

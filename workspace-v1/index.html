@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="catalog/relief.css">
 <link rel="stylesheet" href="relief-workspace.css?v=5">
 <link rel="stylesheet" href="knowledge.css?v=3">
-<link rel="stylesheet" href="backup.css?v=3">
+<link rel="stylesheet" href="backup.css?v=4">
 <link rel="stylesheet" href="pencil/bug_reports.css">
 </head>
 <body data-edition="production" class="prototype" data-concept="relief" data-variation data-marks="glaze">
@@ -122,7 +122,11 @@
       <div class="backup-statebar"><strong id="backup-state" role="status"></strong><span id="backup-changed"></span><small id="backup-local"></small></div>
       <section class="backup-card" aria-labelledby="backup-js-title">
         <h3 id="backup-js-title">Рабочие файлы JS</h3>
-        <div class="backup-actions"><button class="control backup-primary" type="button" data-js="tasks">Скачать tasks-data.js</button><button class="control backup-primary" type="button" data-js="notes">Скачать notes-data.js</button><button class="control backup-primary" type="button" data-js="contacts">Скачать contacts-data.js</button></div>
+        <div class="backup-actions">
+          <div class="backup-file"><button class="control backup-primary" type="button" data-js="tasks" aria-describedby="backup-update-tasks">Скачать tasks-data.js</button><span class="backup-file-update" id="backup-update-tasks" data-file-update="tasks" hidden>Скачать и заменить</span></div>
+          <div class="backup-file"><button class="control backup-primary" type="button" data-js="notes" aria-describedby="backup-update-notes">Скачать notes-data.js</button><span class="backup-file-update" id="backup-update-notes" data-file-update="notes" hidden>Скачать и заменить</span></div>
+          <div class="backup-file"><button class="control backup-primary" type="button" data-js="contacts" aria-describedby="backup-update-contacts">Скачать contacts-data.js</button><span class="backup-file-update" id="backup-update-contacts" data-file-update="contacts" hidden>Скачать и заменить</span></div>
+        </div>
         <p id="backup-files-state" role="status"></p>
         <div class="backup-actions" id="backup-recovery" hidden>
           <button class="control" type="button" data-recover="tasks" hidden>Восстановить задачи из браузера</button><button class="control" type="button" data-discard="tasks" hidden>Оставить задачи из файла</button>
@@ -135,7 +139,7 @@
       <section class="backup-card" aria-labelledby="backup-links-title">
         <h3 id="backup-links-title">Каталог ссылок</h3>
         <p id="backup-links-state" role="status"></p>
-        <div class="backup-actions"><button id="backup-links-download" class="control backup-primary" type="button" disabled>Скачать links.js</button></div>
+        <div class="backup-actions"><div class="backup-file"><button id="backup-links-download" class="control backup-primary" type="button" aria-describedby="backup-update-links" disabled>Скачать links.js</button><span class="backup-file-update" id="backup-update-links" data-file-update="links" hidden>Скачать и заменить</span></div></div>
         <p>Сначала сохраните ссылку в редакторе. Затем скачайте <code>links.js</code>, замените <code>workspace-v1/catalog/links.js</code> и обновите страницу. Не кладите файл рядом с <code>index.html</code>.</p>
       </section>
       <div class="backup-grid">
@@ -306,8 +310,8 @@
 <script src="knowledge-store.js?v=3"></script>
 <script src="knowledge.js?v=5"></script>
 <script src="backup-diff.js?v=2"></script>
-<script src="backup.js?v=4"></script>
-<script src="relief-workspace.js?v=21"></script>
+<script src="backup.js?v=5"></script>
+<script src="relief-workspace.js?v=22"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
 <script src="pencil/bug_report_zip.js"></script>

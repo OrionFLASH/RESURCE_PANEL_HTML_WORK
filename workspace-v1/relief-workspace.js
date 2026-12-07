@@ -35,6 +35,9 @@
   function syncLinksBackup(){
     const ok=document.body.dataset.ready==='1'&&Boolean(window.RP?.admin);
     const changed=ok&&RP.admin.linksChanged();
+    const marker=$('backup-update-links');
+    marker.hidden=!changed;
+    marker.parentElement.toggleAttribute('data-needs-update',changed);
     linksDownload.disabled=!ok;
     linksState.textContent=changed?'Есть правки: скачайте links.js и замените файл в папке catalog.':ok?'Каталог совпадает с файлом на диске. При необходимости можно скачать его копию.':'Каталог не загружен.';
     $('backup-nav').toggleAttribute('data-links-changed',changed);
