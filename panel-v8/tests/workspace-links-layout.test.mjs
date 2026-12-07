@@ -15,6 +15,10 @@ test('All sections shows every visible group and fits their links on one desktop
   const displayed=()=>board.locator('[data-catalog-link]').evaluateAll(els=>els.map(e=>e.dataset.catalogLink).sort());
   assert.deepEqual(await displayed(),expected);
   await board.getByRole('heading',{name:/Коммуникации/}).waitFor();
+  const groups=board.locator('.catalog-group');
+  assert.deepEqual(await groups.evaluateAll(nodes=>nodes.map(node=>({section:node.querySelector('h2').dataset.section,links:[...node.querySelectorAll('[data-catalog-link]')].map(link=>link.dataset.catalogLink).sort()}))),
+    await page.evaluate(ids=>RP_LINKS.sections.filter(s=>ids.includes(s.id)).map(s=>({section:s.id,links:RP_LINKS.links.filter(l=>l.section===s.id).map(l=>l.id).sort()})),defaults));
+  assert.ok(await groups.evaluateAll(nodes=>nodes.every((node,i)=>getComputedStyle(node).borderTopWidth!=='0px'&&(!i||node.getBoundingClientRect().top>nodes[i-1].getBoundingClientRect().bottom))));
   assert.equal(await page.locator('#catalog').getAttribute('data-pages'),'1');
   assert.ok(await board.evaluate(el=>el.scrollHeight<=el.parentElement.clientHeight+1),'All cards should fit at 1280×720');
   await page.locator('#lock').click();
