@@ -1797,7 +1797,7 @@
   // ---------- Администрирование (§8): шторка за замком — редактор ссылок и площадка скриптов ----------
   var linksCacheKey = 'relief-catalog-links-v1:' + location.pathname;
   var loadedLinks, restoredLinks;
-  function linksPath() { return document.body.hasAttribute('data-area') ? 'catalog/links.js' : 'links.js'; }
+  function linksPath() { return document.body.hasAttribute('data-area') ? 'data/links.js' : '../data/links.js'; }
   (function () {
     var A = {
       base: null,     // версия из файла, с которой открыта страница
@@ -2412,7 +2412,7 @@
     var box = $("#rp-error");
     box.innerHTML = '<div class="rp-err-box">' + I("alert") + "<h1>" + esc(title) + "</h1>" + (text ? "<p>" + esc(text) + "</p>" : "") +
       (items && items.length ? "<ul>" + items.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : "") +
-      "<p>Исправьте файл <code>links.js</code> рядом с <code>index.html</code> и обновите страницу.</p></div>";
+      "<p>Исправьте файл <code>" + linksPath() + "</code> и обновите страницу.</p></div>";
     box.hidden = false; document.body.classList.add("rp-failed");
   }
 
@@ -2421,7 +2421,7 @@
     RP.icons.inject();
     var D = window.RP_LINKS, err = window.RP_LOAD_ERROR;
     if (!D) {
-      if (window.RP_LINKS_MISSING) return fail("Не найден links.js рядом с index.html", "Страница берёт ссылки из файла links.js в той же папке.");
+      if (window.RP_LINKS_MISSING) return fail("Не найден " + linksPath(), "Проверьте рабочий файл links.js в папке data/.");
       if (err) {
         // С диска (file://) браузер обычно скрывает текст и строку ошибки чужого файла — «Script error.»
         var known = err.line && err.message && !/^Script error\.?$/i.test(err.message);

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cp,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {cp,mkdtemp,readFile,writeFile,rm,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
@@ -10,6 +10,9 @@ test('Downloaded JS files are the startup source in a clean browser',async()=>{
  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
  try{
   await cp(fileURLToPath(new URL('../../workspace-v1/',import.meta.url)),parent,{recursive:true});
+  const rootFiles=(await readdir(parent,{withFileTypes:true})).filter(item=>item.isFile()&&!item.name.startsWith('.')).map(item=>item.name);
+  assert.deepEqual(rootFiles,['index.html']);
+  assert.deepEqual((await readdir(join(parent,'data'))).sort(),['contacts-data.js','links.js','notes-data.js','tasks-data.js']);
   const entry=pathToFileURL(join(parent,'index.html')).href;
   const first=await browser.newContext(); await first.route(/^https?:\/\//,r=>r.abort());
   const page=await first.newPage(); page.setDefaultTimeout(6000);
@@ -29,7 +32,7 @@ test('Downloaded JS files are the startup source in a clean browser',async()=>{
   const json=await download(page,'Скачать общую копию JSON');assert.match(json.bytes.toString(),/\n  "tasks": \{\n    "version"/);
   assert.equal(await marker(page,'tasks').isVisible(),true);
   assert.equal(await marker(page,'notes').isVisible(),true);
-  await writeFile(join(parent,t.name),t.bytes);await writeFile(join(parent,n.name),n.bytes);
+  await writeFile(join(parent,'data',t.name),t.bytes);await writeFile(join(parent,'data',n.name),n.bytes);
   await first.close();
   const clean=await browser.newContext();await clean.route(/^https?:\/\//,r=>r.abort());
   const fresh=await clean.newPage(); fresh.setDefaultTimeout(6000);await fresh.goto(entry+'#tasks');

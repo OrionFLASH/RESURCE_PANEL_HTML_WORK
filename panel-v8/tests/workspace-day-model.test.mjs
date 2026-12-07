@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import M from '../../workspace-v1/model.js';
+import M from '../../workspace-v1/tasks/model.js';
 
 const date='2024-02-29', plan=(start,minutes)=>({date,start,minutes});
 const task=M.task({id:'one',title:'Тест',due:'2024-03-15'});

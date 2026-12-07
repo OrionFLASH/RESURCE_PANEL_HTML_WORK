@@ -4,6 +4,11 @@
   const format='relief-contacts-v1';
   const fields={firstName:150,lastName:150,position:150,comment:2000,mobile:80,sberChat:500,middleName:150};
   const email=s=>typeof s==='string'&&/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(s);
+  function formatMobile(value){
+    if(!/^[+0-9\s().-]*$/.test(value))return value;
+    const number=value.replace(/[^0-9]/g,'').replace(/^[78](?=9[0-9]{9}$)/,'');
+    return /^9[0-9]{9}$/.test(number)?`+7 (${number.slice(0,3)}) ${number.slice(3,6)}-${number.slice(6,8)}-${number.slice(8)}`:value;
+  }
   const personnelNumber=value=>value===''?'':typeof value==='string'&&/^[0-9]{1,20}$/.test(value)?value.padStart(20,'0'):null;
   const displayPersonnelNumber=value=>value?value.replace(/^0+(?=\d)/,'').padStart(8,'0'):'';
   function normalize(p){
@@ -32,5 +37,5 @@
     if(!recipients.length||!recipients.every(email))return '';
     return `mailto:${recipients.map(a=>encodeURIComponent(a).replace('%40','@')).join(',')}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g,' '))}&body=${encodeURIComponent(body.replace(/\r\n|\r|\n/g,'\r\n'))}`;
   }
-  window.ReliefContacts={normalize,decode,archive,addresses,mailto,fields,personnelNumber,displayPersonnelNumber};
+  window.ReliefContacts={normalize,decode,archive,addresses,mailto,fields,personnelNumber,displayPersonnelNumber,formatMobile};
 })();

@@ -30,7 +30,14 @@ async function addRow(app,{kind,person,text,due,status='open'}) {
 }
 
 const editTitle='Создание и редактирование задач';
-const senders=app=>app.getByLabel('Кто прислал',{exact:true});
+const senderGroup=app=>app.locator('[data-sender-group]');
+const senderValues=app=>senderGroup(app).locator('select').evaluateAll(rows=>rows.map(row=>row.value));
+async function setSenders(app, ids){
+  const group=senderGroup(app), rows=group.locator('select');
+  while(await rows.count()>ids.length) await group.getByRole('button',{name:'Убрать строку'}).last().click();
+  while(await rows.count()<ids.length) await group.getByRole('button',{name:'Добавить строку'}).click();
+  for(const [i,id] of ids.entries())await rows.nth(i).selectOption(id);
+}
 const save=app=>app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
 const preview=app=>app.getByRole('dialog',{name:'Просмотр задачи',exact:true});
 const edit=app=>preview(app).getByRole('button',{name:'Редактировать задачу',exact:true}).click();
@@ -51,11 +58,11 @@ test('Editor persists repeated assignments and legacy data; preview and search u
   await open(app);
   await preview(app).getByText('Подтверждение заявки',{exact:true}).waitFor();
   await edit(app);
-  assert.deepEqual(await senders(app).evaluate(s=>Array.from(s.selectedOptions,o=>o.value)),['p1']);
+  assert.deepEqual(await senderValues(app),['p1']);
   const rows=app.locator('.assignment-editor');
   assert.equal(await rows.count(),2);
   assert.equal(await rows.first().getByLabel('Что нужно сделать',{exact:true}).inputValue(),'Напомнить Илье');
-  await senders(app).selectOption(['p1','p3']);
+  await setSenders(app,['p1','p3']);
   const incomplete=await addRow(app,{kind:'sent',text:'Подготовить macromarker',due:'2027-01-19',status:'done'});
   await save(app);
   assert.equal(await incomplete.getByLabel('Ответственный',{exact:true}).evaluate(s=>s.validity.valueMissing),true);
@@ -80,11 +87,11 @@ test('Editor persists repeated assignments and legacy data; preview and search u
   await app.getByText('Сохранено локально',{exact:true}).waitFor({state:'attached'});
   await page.reload();
   await open(app); await edit(app);
-  assert.deepEqual(await senders(app).evaluate(s=>Array.from(s.selectedOptions,o=>o.value)),['p1','p3']);
+  assert.deepEqual(await senderValues(app),['p1','p3']);
   assert.equal(await rows.count(),4);
   assert.equal(await incomplete.getByLabel('Статус',{exact:true}).inputValue(),'done');
   assert.equal(await app.getByLabel('Следующий шаг',{exact:true}).inputValue(),'Напомнить Илье');
-  await senders(app).selectOption([]);
+  await setSenders(app,[]);
   for(let i=0;i<4;i++) await rows.first().getByRole('button',{name:'Убрать строку',exact:true}).click();
   await save(app); await open(app);
   assert.equal(await dialog.getByText('Кто прислал',{exact:true}).count(),0);
@@ -102,9 +109,9 @@ test('Editor protects unsaved sender and row edits on navigation and unload',()=
   await menu(editTitle);
   const shouldWarn=()=>app.locator('body').evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
   assert.equal(await shouldWarn(),false);
-  await senders(app).selectOption(['p1','p2']);
+  await setSenders(app,['p1','p2']);
   assert.equal(await shouldWarn(),true);
-  await senders(app).selectOption([]);
+  await setSenders(app,[]);
   assert.equal(await shouldWarn(),false);
   const row=await addRow(app,{kind:'wait',person:'p3',text:'Не терять строку',due:'2027-01-25'});
   await menu('Календарь');
@@ -112,12 +119,12 @@ test('Editor protects unsaved sender and row edits on navigation and unload',()=
   await menu(editTitle);
   assert.equal(await row.getByLabel('Срок',{exact:true}).inputValue(),'2027-01-25');
   assert.equal(await shouldWarn(),true);
-  await senders(app).selectOption(['p1','p2']);
+  await setSenders(app,['p1','p2']);
   await app.getByRole('button',{name:'Добавить или изменить контакт',exact:true}).click();
   await app.getByLabel('Имя',{exact:true}).fill('Новый контакт для поручения');
   await app.getByRole('button',{name:'Сохранить контакт',exact:true}).click();
   await app.getByRole('button',{name:'Закрыть данные',exact:true}).click();
-  assert.deepEqual(await senders(app).evaluate(s=>Array.from(s.selectedOptions,o=>o.value)),['p1','p2']);
+  assert.deepEqual(await senderValues(app),['p1','p2']);
   assert.equal(await row.getByLabel('Ответственный',{exact:true}).inputValue(),'p3');
   assert.equal(await row.getByLabel('Ответственный',{exact:true}).getByRole('option',{name:'Новый контакт для поручения'}).count(),1);
   const dialogs=[];
@@ -132,7 +139,7 @@ test('Editor protects unsaved sender and row edits on navigation and unload',()=
 
 test('Outlook imports add unique matching senders without replacing a manual selection',()=>withWorkspace(async({app,menu})=>{
   await menu(editTitle);
-  await senders(app).selectOption(['p3']);
+  await setSenders(app,['p3']);
   const mail=await app.locator('body').evaluate(()=>{
     const {burn,TypeEnum}=TaskMsg;
     const doc=(tag,value)=>{
@@ -146,19 +153,19 @@ test('Outlook imports add unique matching senders without replacing a manual sel
   });
   await app.locator('#add-files').setInputFiles(mail.map((bytes,i)=>({name:`sample-${i}.msg`,mimeType:'application/vnd.ms-outlook',buffer:Buffer.from(bytes)})));
   await app.getByText('sample-3.msg',{exact:true}).waitFor();
-  assert.deepEqual(await senders(app).evaluate(s=>Array.from(s.selectedOptions,o=>o.value)),['p1','p2','p3']);
+  assert.deepEqual(await senderValues(app),['p3','p1','p2']);
   assert.equal(await app.getByLabel('Название',{exact:true}).inputValue(),'Проверка импорта Outlook');
   assert.equal(await app.locator('#task-form [name=source]').inputValue(),'mail');
   assert.equal(await app.getByText('details.txt',{exact:true}).count(),4);
   await save(app);
   await app.getByRole('button',{name:'Проверка импорта Outlook',exact:true}).click();
-  assert.match(await preview(app).innerText(),/Анна Морозова, Илья Волков, Мария Лебедева/);
+  assert.match(await preview(app).innerText(),/Мария Лебедева, Анна Морозова, Илья Волков/);
 },{demo:true}));
 
 test('Mail draft uses the selected open assignment from unsaved edits, then falls back to senders',()=>withWorkspace(async({app,menu})=>{
   await menu(editTitle);
   await app.getByLabel('Название',{exact:true}).fill('Тема из редактора');
-  await senders(app).selectOption(['p1','p2']);
+  await setSenders(app,['p1','p2']);
   await addRow(app,{kind:'sent',person:'p4',text:'Отдельное действие для Дениса',due:''});
   await addRow(app,{kind:'wait',person:'p1',text:'Уже получено',due:'',status:'done'});
   const openWait=await addRow(app,{kind:'wait',person:'p3',text:'Ожидаемый результат для Марии',due:''});

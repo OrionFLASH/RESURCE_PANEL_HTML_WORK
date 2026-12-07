@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
-const require=createRequire(import.meta.url), M=require('../../workspace-v1/model.js');
+const require=createRequire(import.meta.url), M=require('../../workspace-v1/tasks/model.js');
 const {chromium,webkit}=require('../../node_modules/playwright');
 test('Legacy participants remain visible and invalid delegation contacts are rejected',()=>{
  const s=M.demo(), t=s.tasks.find(x=>x.waitFor&&x.sent);
@@ -61,7 +61,7 @@ test('Legacy v1 format rejects invalid references and malformed new fields',()=>
 });
 test('Legacy demo fixtures remain unchanged alongside examples of multiple participants',()=>{
  const now=Date.UTC(2027,0,6,12), sandbox={TaskModel:M};
- runInNewContext(readFileSync(new URL('../../workspace-v1/demo-data.js',import.meta.url),'utf8'),sandbox);
+ runInNewContext(readFileSync(new URL('../../workspace-v1/tasks/demo-data.js',import.meta.url),'utf8'),sandbox);
  const demo=M.decode(M.encode(sandbox.WorkspaceDemo.create(now)));
  assert.equal(demo.tasks.length,110);
  assert.equal(demo.contacts.length,8);
@@ -91,7 +91,11 @@ test('Saved delegations appear in every workspace view without becoming parent t
  await nav.getByRole('button',{name:'Создание и редактирование задач'}).click();
  await a.getByLabel('Название',{exact:true}).fill(title);
  await a.getByLabel('Зависит от задачи').selectOption('demo-1');
- await a.getByLabel('Кто прислал').selectOption(['p1','p2']);
+ const senders=a.locator('[data-sender-group]');
+ for(const [i,id] of ['p1','p2'].entries()){
+   await senders.getByRole('button',{name:'Добавить строку'}).click();
+   await senders.locator('select').nth(i).selectOption(id);
+ }
  for(const [kind,person,text] of [['sent','p1','Сверить роли'],['wait','p2','Прислать отчёт']]){
    await a.locator(`[data-add-assignment=${kind}]`).click();
    const row=a.locator('.assignment-editor').last();

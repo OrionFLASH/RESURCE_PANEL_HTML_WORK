@@ -89,7 +89,7 @@
       const payload=pretty(data), limit=k==='tasks'?taskLimit:ReliefKnowledgeStore.backupLimit;
       if(new Blob([payload]).size>limit) throw Error('Снимок слишком велик. Уменьшите объём вложений.');
       saveFile(`window.${globals[k]} = ${payload};\n`,names[k],'text/javascript');
-      notice.textContent=`Загрузка начата: ${names[k]}. Замените одноимённый файл рядом с index.html и перезагрузите страницу. Скачивание само по себе файл сайта не обновляет.`;
+      notice.textContent=`Загрузка начата: ${names[k]}. Замените одноимённый файл в папке data/ рядом с index.html и перезагрузите страницу. Скачивание само по себе файл сайта не обновляет.`;
     }
     async function inspect(file){
       if(file.size>taskLimit+ReliefKnowledgeStore.backupLimit+1024)throw Error('Файл слишком велик.');

@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   if(window.parent===window) {
-    location.replace(location.hash.startsWith('#demo')?'index.html?mode=demo'+location.hash:'index.html#tasks');
+    location.replace(location.hash.startsWith('#demo')?'../index.html?mode=demo'+location.hash:'../index.html#tasks');
     return;
   }
   const M = TaskModel, V = TaskViews, S = TaskStatistics, C = TaskMixed, K = WorkspaceCalendar, T = WorkspaceTimeline, { esc, opt } = V;
@@ -357,6 +357,14 @@
           } catch(error) {send({backupReply:request,error:error.message});}
         })();
       }
+      else if(command==='note-to-task') {
+        const {title,context}=e.data.note||{};
+        if(dirtyEditor()||planDrafts.size||typeof title!=='string'||typeof context!=='string'){send({noteTask:'blocked'});return;}
+        openTask(undefined,undefined,false);
+        $('#task-form [name=title]').value=title.slice(0,180);
+        $('#task-form [name=context]').value=context.slice(0,100000);
+        send({noteTask:'opened'});
+      }
       else if(command==='hide-hover') { hideHover(); boardFilters.close(false,{focus:false}); }
       else if(command==='close-board-filters') boardFilters.close(false,{focus:false});
       else if(command==='open-board-filters'&&view==='board'&&!$('#task-filters').open) boardFilters.open();
@@ -458,14 +466,24 @@
   window.addEventListener('blur',endBoardDrag);
   document.addEventListener('keydown',e=>{if(e.key==='Escape')endBoardDrag();});
   document.addEventListener('click',e=>{if(blockBoardClick){e.preventDefault();e.stopImmediatePropagation();}},true);
-  function contactOptions(selected, multiple=false) {
-    const ids=new Set(selected), contacts=new Map(state.contacts.map(p=>[p.id,p]));
-    const ordered=multiple?[...ids,...[...contacts.keys()].filter(id=>!ids.has(id))]:[...contacts.keys()];
-    return (multiple?'':opt('','Не выбрано',selected[0]))+ordered.map(id=>opt(id,contacts.get(id).name,ids.has(id)?id:undefined)).join('');
+  function contactOptions(selected) {
+    return opt('','Не выбрано',selected)+state.contacts.map(p=>opt(p.id,p.name,selected)).join('');
+  }
+  function senderRow(person=''){
+    return `<div class="sender-row"><label>Отправитель<select data-contact-picker aria-label="Отправитель">${contactOptions(person)}</select></label><button type="button" data-person-create>Новый отправитель</button><button type="button" data-remove-sender>Убрать строку</button></div>`;
+  }
+  const senderFields=()=>[...document.querySelectorAll('#task-senders select')];
+  function addSender(person=''){
+    const fields=senderFields();
+    if(person&&fields.some(field=>field.value===person))return;
+    const empty=person&&fields.find(field=>!field.value);
+    if(empty){empty.value=person;return empty;}
+    $('#task-senders').insertAdjacentHTML('beforeend',senderRow(person));
+    return $('#task-senders').lastElementChild.querySelector('select');
   }
   function assignmentRow({person='',text='',due='',status='open'}={}) {
     return `<div class="assignment-editor">
-      <label>Ответственный<select data-contact-picker data-assignment-field="person" aria-label="Ответственный" required>${contactOptions([person])}</select></label>
+      <label>Ответственный<select data-contact-picker data-assignment-field="person" aria-label="Ответственный" required>${contactOptions(person)}</select></label>
       <button type="button" data-person-create>Новый сотрудник</button>
       <label class="assignment-text">Что нужно сделать<textarea data-assignment-field="text" aria-label="Что нужно сделать" maxlength="100000" rows="2">\n${esc(text)}</textarea></label>
       <label>Срок<input data-assignment-field="due" type="date" value="${esc(due)}"></label>
@@ -501,21 +519,19 @@
       <div class="form-block" id="editor-plan"><h3>План работы · отдельно от срока</h3>${T.fields(draft.plan)}</div>
       <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
       <div class="form-block assignment-block"><h3>Кто за что отвечает</h3>
-        <label for="task-senders">Кто прислал</label><select id="task-senders" data-contact-picker multiple size="4" aria-describedby="sender-help">${contactOptions(M.senders(draft),true)}</select>
-        <small id="sender-help">Можно выбрать нескольких: Ctrl или ⌘ при щелчке.</small>
-        <button type="button" data-person-create>Новый отправитель</button>
+        <fieldset data-sender-group><legend>Кто прислал</legend><div id="task-senders">${M.senders(draft).map(senderRow).join('')}</div><button type="button" data-add-sender>Добавить строку</button></fieldset>
         ${Object.entries(assignmentKinds).map(([kind,label])=>`<fieldset data-assignment-kind="${kind}"><legend>${label}</legend><div class="assignment-rows">${rows.filter(a=>a.kind===kind).map(assignmentRow).join('')}</div><button type="button" data-add-assignment="${kind}">Добавить строку</button></fieldset>`).join('')}
         ${select('depends','Зависит от задачи',[['','Нет зависимости'],...state.tasks.filter(t=>t.id!==draft.id).map(t=>[t.id,t.title])])}<button type="button" data-action="contacts">Добавить или изменить контакт</button>
       </div>
       <div class="form-block"><h3>Материалы</h3><label class="file-zone" id="file-zone">Прикрепить файлы / перетащить сюда<input id="add-files" type="file" multiple></label><small>Скриншоты вставляются и через Ctrl/⌘+V. Outlook .msg: оригинал, доступный текст и извлечённые вложения. До 5 МБ на файл.</small><div id="files"></div></div>
       <details class="form-block"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
-    savedForm=JSON.stringify(formValues()); savedFiles=fileSignature();
+    savedForm=editorSignature(); savedFiles=fileSignature();
     showFiles(); render(); window.scrollTo(0,0); $('#editor [name="title"]').focus({preventScroll:true});
     if(navigate) { awaitingView='editor'; send({navigate:'editor'}); }
   }
   function formValues() {
     const values=Object.fromEntries(new FormData($('#task-form')));
-    values.senders=[...$('#task-senders').selectedOptions].map(o=>o.value);
+    values.senders=[...new Set(senderFields().map(field=>field.value).filter(Boolean))];
     values.assignments=[...document.querySelectorAll('#editor .assignment-editor')].map(row=>({
       kind:row.closest('fieldset').dataset.assignmentKind,
       ...Object.fromEntries([...row.querySelectorAll('[data-assignment-field]')].map(el=>[el.dataset.assignmentField,el.value]))
@@ -523,9 +539,10 @@
     return values;
   }
   function fileSignature() { return draft.files.map(f=>f.id).join('|'); }
+  function editorSignature(){return JSON.stringify([formValues(),senderFields().map(field=>field.value)]);}
   let editorScroll=0;
   function dirtyEditor() {
-    return draft && (pendingFiles || JSON.stringify(formValues())!==savedForm || fileSignature()!==savedFiles);
+    return draft && (pendingFiles || editorSignature()!==savedForm || fileSignature()!==savedFiles);
   }
   function leaveEditor(destination=origin.view,section,saved=false,suspend=false) {
     if((!suspend||destination==='mode')&&!saved&&dirtyEditor()&&!confirm('Выйти без сохранения изменений?')) return;
@@ -628,10 +645,7 @@
             const title=$('#task-form [name="title"]');
             if(!title.value) title.value=item.mail.subject || (quickImport?f.name.replace(/\.msg$/i,'').slice(0,180):'');
             const matches=state.contacts.filter(p=>[p.sigma,p.alpha].some(a=>a && item.mail.sender.toLowerCase().split(' · ').includes(a.toLowerCase())));
-            if(matches.length===1) {
-              const option=[...$('#task-senders').options].find(o=>o.value===matches[0].id);
-              if(option) option.selected=true;
-            }
+            if(matches.length===1)addSender(matches[0].id);
             const available=Math.max(0,119-draft.files.length);
             draft.files.push(item,...imported.extracted.slice(0,available));
             if(imported.extracted.length>available) item.mail.error+= ' Достигнут лимит числа вложений.';
@@ -717,6 +731,17 @@
     const mail=[['Сигма',p.sigma],['Альфа',p.alpha]].flatMap(([label,address])=>People.addresses({sigma:address}).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
     openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">Сохранить контакт</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
     const form=$('#contact-form');
+    const mobile=form.elements.mobile;
+    mobile.placeholder='9107100456';
+    mobile.value=People.formatMobile(mobile.value);
+    mobile.addEventListener('input',e=>{
+      if(e.inputType?.startsWith('delete')||e.isComposing)return;
+      if(mobile.selectionEnd===mobile.value.length){
+        const formatted=People.formatMobile(mobile.value);
+        if(formatted!==mobile.value)mobile.value=formatted;
+      }
+    });
+    mobile.addEventListener('blur',()=>{mobile.value=People.formatMobile(mobile.value);});
     form.elements.lastName.closest('label').insertAdjacentHTML('afterend',field('middleName','Отчество','maxlength="150"'));
   }
   function draftMail(t,{assignment,person,sendersOnly=false}={}) {
@@ -823,8 +848,10 @@
     else if(d.drill) drill(d.drill,b);
 
 
+    else if(d.addSender!==undefined){addSender()?.focus();}
+    else if(d.removeSender!==undefined){b.closest('.sender-row').remove();$('[data-add-sender]').focus();}
     else if(d.personCreate!==undefined) {
-      newPersonPicker=b.closest('.assignment-editor')?.querySelector('[data-contact-picker]')||$('#task-senders');
+      newPersonPicker=b.closest('.assignment-editor,.sender-row').querySelector('[data-contact-picker]');
       contacts(); $('#contact-form [name=firstName]').focus();
     }
     else if(d.contactEdit) contacts(d.contactEdit);
@@ -904,6 +931,7 @@
     } else if(e.target.id==='contact-form') {
       e.preventDefault(); const values=Object.fromEntries(new FormData(e.target)), id=e.target.dataset.edit || M.uid();
       for(const key of Object.keys(values))values[key]=values[key].trim();
+      values.mobile=People.formatMobile(values.mobile);
       values.name=[values.firstName,values.middleName,values.lastName].filter(Boolean).join(' ');
       if(!values.firstName||values.name.length>150) { alert('Введите имя. Имя, отчество и фамилия вместе — до 150 символов.'); return; }
       const next=structuredClone(state), p=next.contacts.find(p=>p.id===id);
@@ -920,11 +948,11 @@
       if(number)entry.personnelNumber=number;else delete entry.personnelNumber;
       if(commit(next)) {
         for(const field of document.querySelectorAll('#task-form [data-contact-picker]')) {
-          field.innerHTML=contactOptions([...field.selectedOptions].map(o=>o.value),field.multiple);
+          field.innerHTML=contactOptions(field.value);
         }
         if(newPersonPicker?.isConnected){
           const picker=newPersonPicker;newPersonPicker=null;
-          if(picker.multiple)[...picker.options].find(o=>o.value===id).selected=true;else picker.value=id;
+          picker.value=id;
           $('#utility').close();picker.focus();
         }else contacts(id);
         alert('Контакт сохранён.');

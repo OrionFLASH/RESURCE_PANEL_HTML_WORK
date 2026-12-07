@@ -13,13 +13,13 @@
   });
 </script>
 <link rel="stylesheet" href="catalog/panel.css">
-<link rel="stylesheet" href="catalog/concepts.css">
+<link rel="stylesheet" href="catalog/concepts.css?v=2">
 <link rel="stylesheet" href="catalog/directions.css">
 <link rel="stylesheet" href="catalog/variations.css">
 <link rel="stylesheet" href="catalog/relief.css">
-<link rel="stylesheet" href="relief-workspace.css?v=5">
-<link rel="stylesheet" href="knowledge.css?v=3">
-<link rel="stylesheet" href="backup.css?v=4">
+<link rel="stylesheet" href="shell/relief-workspace.css?v=5">
+<link rel="stylesheet" href="knowledge/knowledge.css?v=3">
+<link rel="stylesheet" href="backup/backup.css?v=4">
 <link rel="stylesheet" href="pencil/bug_reports.css">
 </head>
 <body data-edition="production" class="prototype" data-concept="relief" data-variation data-marks="glaze">
@@ -133,14 +133,14 @@
           <button class="control" type="button" data-recover="notes" hidden>Восстановить памятки из браузера</button><button class="control" type="button" data-discard="notes" hidden>Оставить памятки из файла</button>
           <button class="control" type="button" data-recover="contacts" hidden>Восстановить контакты из браузера</button><button class="control" type="button" data-discard="contacts" hidden>Оставить контакты из файла</button>
         </div>
-        <ol><li>Сохраните правки в карточках и скачайте JS для изменённых разделов. Вложения уже внутри.</li><li>В «Загрузках» найдите файлы. Переместите их рядом с <code>index.html</code> и замените одноимённые файлы. Если браузер добавил «(1)», уберите суффикс. Не подменяйте другие JS-файлы.</li><li>Перезагрузите рабочую страницу. Она сама прочитает файлы. Копия в браузере — только для восстановления; если она отличается, выберите нужную версию здесь.</li></ol>
+        <ol><li>Сохраните правки в карточках и скачайте JS для изменённых разделов. Вложения уже внутри.</li><li>В «Загрузках» найдите файлы. Переместите их в папку <code>data/</code> рядом с <code>index.html</code> и замените одноимённые файлы. Если браузер добавил «(1)», уберите суффикс. Не подменяйте другие JS-файлы.</li><li>Перезагрузите рабочую страницу. Она сама прочитает файлы. Копия в браузере — только для восстановления; если она отличается, выберите нужную версию здесь.</li></ol>
         <p>Подменяйте рабочие JS только файлами, выгруженными из доверенного «Рельефа». Для обмена и архива используйте JSON.</p>
       </section>
       <section class="backup-card" aria-labelledby="backup-links-title">
         <h3 id="backup-links-title">Каталог ссылок</h3>
         <p id="backup-links-state" role="status"></p>
         <div class="backup-actions"><div class="backup-file"><button id="backup-links-download" class="control backup-primary" type="button" aria-describedby="backup-update-links" disabled>Скачать links.js</button><span class="backup-file-update" id="backup-update-links" data-file-update="links" hidden>Скачать и заменить</span></div></div>
-        <p>Сначала сохраните ссылку в редакторе. Затем скачайте <code>links.js</code>, замените <code>workspace-v1/catalog/links.js</code> и обновите страницу. Не кладите файл рядом с <code>index.html</code>.</p>
+        <p>Сначала сохраните ссылку в редакторе. Затем скачайте <code>links.js</code>, замените <code>workspace-v1/data/links.js</code> и обновите страницу. Не кладите файл рядом с <code>index.html</code>.</p>
       </section>
       <div class="backup-grid">
         <section class="backup-card" aria-labelledby="backup-export-title">
@@ -300,18 +300,18 @@
 <div class="rp-err" id="rp-error" role="alert" hidden></div>
 
 
-<script src="catalog/links.js" onerror="window.RP_LINKS_MISSING = true"></script>
+<script src="data/links.js" onerror="window.RP_LINKS_MISSING = true"></script>
 <script src="catalog/version.js"></script>
 <script src="catalog/panel.js?v=2"></script>
-<script src="catalog/concepts.js?v=3"></script>
+<script src="catalog/concepts.js?v=4"></script>
 <script src="catalog/editor-pages.js"></script>
-<script src="notes-data.js"></script>
-<script src="contacts.js?v=2"></script>
-<script src="knowledge-store.js?v=3"></script>
-<script src="knowledge.js?v=5"></script>
-<script src="backup-diff.js?v=2"></script>
-<script src="backup.js?v=5"></script>
-<script src="relief-workspace.js?v=22"></script>
+<script src="data/notes-data.js"></script>
+<script src="contacts/contacts.js?v=3"></script>
+<script src="knowledge/knowledge-store.js?v=3"></script>
+<script src="knowledge/knowledge.js?v=5"></script>
+<script src="backup/backup-diff.js?v=2"></script>
+<script src="backup/backup.js?v=6"></script>
+<script src="shell/relief-workspace.js?v=23"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
 <script src="pencil/bug_report_zip.js"></script>

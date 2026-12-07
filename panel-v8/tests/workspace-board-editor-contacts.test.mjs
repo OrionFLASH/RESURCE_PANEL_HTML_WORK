@@ -55,6 +55,9 @@ test('Add an employee from an assignment, preselect them, and keep a unique padd
   await row.getByRole('button',{name:'Новый сотрудник'}).click();
   await app.getByLabel('Имя',{exact:true}).fill('Тестовый');
   await app.getByLabel('Отчество',{exact:true}).fill('Иванович');
+  const mobile=app.getByLabel('Мобильный телефон',{exact:true});
+  await mobile.pressSequentially('9107100456');
+  assert.equal(await mobile.inputValue(),'+7 (910) 710-04-56');
   await app.getByLabel('Табельный номер',{exact:true}).fill('123');
   await app.getByRole('button',{name:'Сохранить контакт'}).click();
   assert.equal(await row.locator('[data-contact-picker] option:checked').textContent(),'Тестовый Иванович');
@@ -73,10 +76,15 @@ test('Add an employee from an assignment, preselect them, and keep a unique padd
     return [decode(contact)[0].personnelNumber,P.displayPersonnelNumber('00000000000000000123'),P.displayPersonnelNumber('00000000123456789012'),P.personnelNumber(''),P.personnelNumber('1e3'),rejected];
   }),['00000000000000000123','00000123','123456789012','',null,true]);
   await app.getByRole('button',{name:'Закрыть данные',exact:true}).click();
-  await app.getByRole('button',{name:'Новый отправитель'}).click();
+  const senders=app.locator('[data-sender-group]');
+  await senders.getByRole('button',{name:'Добавить строку'}).click();
+  await senders.getByLabel('Отправитель',{exact:true}).first().selectOption('p1');
+  await senders.getByRole('button',{name:'Добавить строку'}).click();
+  await senders.getByRole('button',{name:'Новый отправитель'}).last().click();
   await app.getByLabel('Имя',{exact:true}).fill('Отправитель');
   await app.getByLabel('Табельный номер',{exact:true}).fill('123456789012');
   await app.getByRole('button',{name:'Сохранить контакт'}).click();
-  assert.equal(await app.locator('#task-senders option:checked').textContent(),'Отправитель');
+  assert.equal(await senders.locator('select option:checked').last().textContent(),'Отправитель');
+  assert.equal(await senders.getByLabel('Отправитель',{exact:true}).first().inputValue(),'p1');
   assert.equal(await app.getByLabel('Название',{exact:true}).inputValue(),'Новая задача');
 }));
