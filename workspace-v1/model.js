@@ -122,11 +122,16 @@
     const timestamp = v => Number.isSafeInteger(v) && v >= 0 && v <= 8640000000000000;
     const fail = () => { throw Error('Снимок повреждён или использует неподдерживаемую схему.'); };
     if (!s || s.version !== 1 || typeof s.sample !== 'boolean' || !array(s.tasks, 5000) || !array(s.contacts, 5000)) fail();
-    const contactIds = new Set(), taskIds = new Set(), fileIds = new Set();
+    const contactIds = new Set(), personnelNumbers = new Set(), taskIds = new Set(), fileIds = new Set();
     for (const p of s.contacts) {
       if (!p || !id(p.id) || contactIds.has(p.id) || !str(p.name, 150) || !p.name.trim() || !['team','sigma','alpha'].every(k => str(p[k], 254))) fail();
       if ([['firstName',150],['lastName',150],['position',150],['comment',2000],['mobile',80],['sberChat',500]].some(([key,max])=>Object.hasOwn(p,key)&&!str(p[key],max))) fail();
       contactIds.add(p.id);
+      if(Object.hasOwn(p,'middleName')&&!str(p.middleName,150))fail();
+      if(Object.hasOwn(p,'personnelNumber')) {
+        if(typeof p.personnelNumber!=='string'||!/^[0-9]{20}$/.test(p.personnelNumber)||personnelNumbers.has(p.personnelNumber))fail();
+        personnelNumbers.add(p.personnelNumber);
+      }
     }
     for (const t of s.tasks) {
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();

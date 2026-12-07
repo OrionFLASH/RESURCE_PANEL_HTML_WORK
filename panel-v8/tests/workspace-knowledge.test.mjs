@@ -118,13 +118,12 @@ test('Local knowledge library is a peer of Tasks and preserves illustrated notes
     const tasks=page.frameLocator('#tasks-pane');
     const title=tasks.getByLabel('Название',{exact:true});
     await title.fill('Несохранённая задача');
-    const dismissed=page.waitForEvent('dialog').then(prompt=>prompt.dismiss());
-    await open.click(); await dismissed;
-    assert.equal(await title.inputValue(),'Несохранённая задача');
-    const accepted=page.waitForEvent('dialog').then(prompt=>prompt.accept());
-    await open.click(); await accepted;
+    await open.click();
     await pane.getByText('Данные для примера',{exact:false}).waitFor();
     assert.equal(await pane.getByText('Проверка формы продаж',{exact:true}).count(),0);
+    await rail.locator('#tasks-nav > summary').click();
+    await title.waitFor();
+    assert.equal(await title.inputValue(),'Несохранённая задача');
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 });

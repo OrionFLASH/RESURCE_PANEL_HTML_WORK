@@ -2,6 +2,8 @@
 (() => {
   'use strict';
   const names={title:'Название',name:'Имя',stage:'Стадия',priority:'Приоритет',project:'Проект',type:'Тип',due:'Срок',follow:'Напоминание',plan:'План',context:'Контекст',done:'Что сделано',next:'Следующий шаг',notes:'Заметки',files:'Вложения',events:'История',text:'Текст',topic:'Тема',kind:'Вид',links:'Ссылки',steps:'Пункты инструкции',assignments:'Поручения',senders:'Отправители',updated:'Дата изменения',created:'Дата создания',source:'Источник',from:'От кого',sent:'Кому отправлено',waitFor:'От кого ждём',expect:'Что ждём',depends:'Зависимость',sigma:'Сигма',alpha:'Альфа',team:'Команда'};
+  names.personnelNumber='Табельный номер';
+  names.middleName='Отчество';
   const own=(x,k)=>Object.hasOwn(x,k);
   Object.assign(names,{name:'Полное имя',firstName:'Имя',lastName:'Фамилия',position:'Должность',comment:'По каким вопросам обращаться',mobile:'Мобильный телефон',sberChat:'СберЧат',sigma:'Сигма-адрес',alpha:'Альфа-адрес'});
   function equal(a,b){
@@ -25,6 +27,7 @@
   const title=x=>x.title||x.name||x.id;
   function describe(field,value){
     if(value===undefined||value===null||value==='')return '—';
+    if(field==='personnelNumber')return ReliefContacts.displayPersonnelNumber(value);
     if(field==='files')return value.map(f=>f.name).join(', ')||'Нет файлов';
     if(field==='events')return `Записей: ${value.length}`;
     if(['updated','created'].includes(field))return new Date(value).toLocaleString('ru-RU');

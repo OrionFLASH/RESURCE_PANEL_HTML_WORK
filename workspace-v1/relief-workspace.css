@@ -27,3 +27,4 @@
   .task-header-tools{order:3;flex:1 1 100%;margin:0}
   .prototype[data-area=tasks] .gallery :is(.task-header-tools .control,#relief-switch){min-height:32px}
 }
+[data-links-changed] .choice-name::after { content:' · Ссылки изменены'; font-size:.78em; color:var(--accent); }

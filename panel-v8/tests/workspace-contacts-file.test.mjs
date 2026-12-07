@@ -13,6 +13,8 @@ test('Contacts have an independent startup file and delegation composes a two-ad
   let page=await browser.newPage();page.setDefaultTimeout(6000);await page.goto(entry+'#backup');
   assert.equal(await page.getByRole('button',{name:'Скачать contacts-data.js',exact:true}).count(),1);
   const person={id:'p_new',name:'Иван Иванов',firstName:'Иван',lastName:'Иванов',position:'Аналитик',comment:'По отчётам',team:'',sigma:'sigma@example.com',alpha:'alpha@example.com',mobile:'+70000000000',sberChat:'@ivan'};
+  person.middleName='Петрович';
+  person.personnelNumber='00000000000000000042';
   const raw=JSON.stringify({format:'relief-contacts-v1',contacts:[person]});
   await page.locator('#backup-file').setInputFiles({name:'contacts.json',mimeType:'application/json',buffer:Buffer.from(raw)});
   await page.locator('#backup-diff').getByText(person.name,{exact:true}).waitFor();
@@ -47,6 +49,8 @@ test('Contacts have an independent startup file and delegation composes a two-ad
   assert.equal(await app.getByLabel('Должность').inputValue(),'Аналитик');
   assert.equal(await app.getByLabel('Имя',{exact:true}).inputValue(),'Иван');
   assert.equal(await app.getByLabel('Фамилия',{exact:true}).inputValue(),'Иванов');
+  assert.equal(await app.getByLabel('Отчество',{exact:true}).inputValue(),'Петрович');
+  assert.equal(await app.getByLabel('Табельный номер',{exact:true}).inputValue(),'00000042');
   assert.equal(await app.getByLabel('СберЧат').inputValue(),'@ivan');
   assert.match(await app.getByRole('link',{name:'Сигма: sigma@example.com'}).getAttribute('href'),/^mailto:sigma@example\.com\?/);
   await app.getByRole('dialog').press('Escape');

@@ -51,9 +51,9 @@
     const rest=rows.slice(3);
     return `<div class="ticket-assignments"><strong aria-label="Поручения: ${assignmentCount(rows)}">${assignmentCount(rows)}</strong>${list(rows.slice(0,3))}${rest.length?`<details><summary>Ещё поручений: ${rest.length}</summary>${list(rest)}</details>`:''}</div>`;
   }
-  const card=(t,ctx)=>{
+  const card=(t,ctx,actions='')=>{
     const s=signals(t,ctx);
-    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"><div class="ticket-meta"><span>${esc(t.project || 'Без проекта')}</span>${source(t)}</div>${open(t)}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t)}${dueMark(t,s)}${ageMark(s)}</div>${planMark(t)}${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}</article>`;
+    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"><div class="ticket-meta"><span>${esc(t.project || 'Без проекта')}</span>${source(t)}</div>${open(t)}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t)}${dueMark(t,s)}${ageMark(s)}</div>${planMark(t)}${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}${actions}</article>`;
   };
   const compact=(t,ctx)=>{
     const s=signals(t,ctx), labels=[channels[t.source],t.priority==='high'?'срочная':'',s.deadline==='overdue'?`просрочено ${s.late} дн.`:'',`возраст ${s.age} дн.`].filter(Boolean).join(' · ');
@@ -83,7 +83,8 @@
         const set=tasks.filter(t=>t.stage===id), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||'manual';
         if(orders[order]) set.sort(orders[order]);
         const chunk=set.slice(0,limit);
-        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span><button data-add-stage="${id}" aria-label="Добавить: ${label}">+</button></div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select>${chunk.map(t=>card(t,cardContext)).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}</section>`;
+        const movable=t=>card(t,cardContext,`<select data-ticket-stage aria-label="Переместить задачу"><option value="">Переместить…</option>${entries.filter(([key])=>key!==t.stage).map(([key,name])=>opt(key,name)).join('')}</select>`);
+        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span><button data-add-stage="${id}" aria-label="Добавить: ${label}">+</button></div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select>${chunk.map(movable).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}</section>`;
       }).join('')}</div>`;
     },
 
