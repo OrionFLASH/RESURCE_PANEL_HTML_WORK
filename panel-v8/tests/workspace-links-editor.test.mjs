@@ -32,9 +32,11 @@ test('A new meeting and its icon survive reload and installation in catalog/link
     await page.locator('#drawer .x').click();
     await page.getByRole('button',{name:'Резервные копии',exact:true}).click();
     await page.locator('#backup-links-state').getByText(/Есть правки/).waitFor();
+    await page.locator('[data-file-update=links]').waitFor();
     const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#backup-links-download').click()]);
     assert.equal(download.suggestedFilename(),'links.js');
     assert.match(await page.locator('#backup-links-state').textContent(),/Есть правки/);
+    assert.equal(await page.locator('[data-file-update=links]').isVisible(),true);
     await page.reload();
     const findMeeting=async p=>{
       await p.locator('#quick-meetings .quick-view[data-id=meetings]').click();
@@ -47,5 +49,6 @@ test('A new meeting and its icon survive reload and installation in catalog/link
     await findMeeting(fresh);
     await fresh.getByRole('button',{name:'Резервные копии',exact:true}).click();
     await fresh.locator('#backup-links-state').getByText(/совпадает с файлом/).waitFor();
+    assert.equal(await fresh.locator('[data-file-update=links]').isVisible(),false);
   }finally{await browser.close();await rm(dir,{recursive:true,force:true});}
 });

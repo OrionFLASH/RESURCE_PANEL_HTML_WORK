@@ -19,6 +19,8 @@ test('Contacts have an independent startup file and delegation composes a two-ad
   await page.locator('#backup-file').setInputFiles({name:'contacts.json',mimeType:'application/json',buffer:Buffer.from(raw)});
   await page.locator('#backup-diff').getByText(person.name,{exact:true}).waitFor();
   await page.locator('#backup-confirm').click();await page.getByText(/Восстановление завершено/).waitFor();
+  await page.locator('[data-file-update=contacts]').waitFor();
+  assert.equal(await page.locator('[data-file-update=tasks]').isVisible(),false);
   const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Скачать contacts-data.js',exact:true}).click()]);
   const snapshot=await readFile(await download.path());
   assert.equal(download.suggestedFilename(),'contacts-data.js');
