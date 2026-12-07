@@ -22,6 +22,8 @@ test('A new meeting and its icon survive reload and installation in data/links.j
       for(const [selector,value] of [['#eTitle','Проверочная встреча'],['#eUrl','https://example.com/meeting']]) {
         const input=form.querySelector(selector);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
       }
+      const section=form.querySelector('#eSec');
+      section.value='comms';section.dispatchEvent(new Event('change',{bubbles:true}));
       for(const selector of ['#eMeet','#eNoCheck'])form.querySelector(selector).click();
       form.querySelector('#eIcon [data-icon=star]').click();
     });

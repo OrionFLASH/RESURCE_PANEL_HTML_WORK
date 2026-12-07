@@ -1123,12 +1123,18 @@
   }
   S.renderSum = renderSum;
 
+  var defaultVisibleSections = new Set(["comms", "heroes", "kap", "sup", "access", "itsm"]);
   // Полная перерисовка из данных (повторно — после правок в админке)
   function render(data) {
     var D = S.data = data || S.data;
     S.byId = {}; S.secById = {};
     D.sections.forEach(function (s) { S.secById[s.id] = s; });
-    if (!S.off) { S.off = RP.store.get("rp_groups", []); if (!Array.isArray(S.off)) S.off = []; }
+    if (!S.off) {
+      var savedGroups = RP.store.get("rp_groups", null);
+      S.off = Array.isArray(savedGroups) ? savedGroups : D.sections.filter(function (s) {
+        return !defaultVisibleSections.has(s.id);
+      }).map(function (s) { return s.id; });
+    }
     S.off = S.off.filter(function (id, i, a) { return S.secById[id] && a.indexOf(id) === i; });
     D.links.forEach(function (l) { S.byId[l.id] = l; if (!S.st[l.id] || S.st[l.id] === "local" || S.st[l.id] === "skip") S.st[l.id] = initialSt(l); });
     $("#subt").textContent = D.links.length + " рабочих ссылок · " + D.sections.length + " разделов";
