@@ -4,12 +4,20 @@
   const items=t=>t.workStages||[{id:'main',title:'Работа по задаче',status:'ready',sessions:[]}];
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
   const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||items(t).some(s=>s.sessions.length);
+  const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||items(t).some(s=>s.sessions.length||s.plan!==undefined);
+  const boardStages=t=>items(t).filter(s=>!(t.workStages?.length>1&&s.id==='main'&&s.title==='Работа по задаче'&&s.status==='ready'&&s.plan===undefined&&s.due===undefined));
+  function stageLane(t,s,today,started=items(t).some(x=>x.sessions.length)){
+    if(s.status==='running')return 'active';
+    if(s.status==='paused')return 'waiting';
+    if(s.status!=='ready')return 'done';
+    const day=s.plan===undefined?t.startDate:dateKey(new Date(s.plan));
+    return (day?day<=today:started)?'ready':'inbox';
+  }
   function lanes(t,today){
     if(!managed(t))return [t.stage];
-    const stages=items(t), result=[];
-    if(stages.some(s=>s.status==='running'))result.push('active');
-    if(stages.some(s=>s.status==='paused'))result.push('waiting');
+    const stages=boardStages(t), started=stages.some(s=>s.sessions.length);
+    const visible=new Set(stages.filter(s=>s.status!=='done'&&s.status!=='cancelled').map(s=>stageLane(t,s,today,started)));
+    const result=['active','waiting','ready','inbox'].filter(lane=>visible.has(lane));
     if(result.length)return result;
     if(stages.some(s=>s.status==='done'&&s.sessions.length))return ['done'];
     if(stages.some(s=>s.sessions.length))return ['ready'];
@@ -62,8 +70,8 @@
   function add(t,title,plan,due){
     const stages=items(t);title=title.trim();
     if(!title||title.length>150||stages.length>=100)return null;
-    const stage={id:root.crypto.randomUUID(),title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
-    t.workStages=[...stages,stage];return stage;
+    const stage={id:t.workStages?root.crypto.randomUUID():'main',title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
+    t.workStages=t.workStages?[...stages,stage]:[stage];return stage;
   }
   function correct(tasks,t,id,index,start,end,now=Date.now()){
     const p=items(t).find(s=>s.id===id)?.sessions[index];
@@ -104,7 +112,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes};
+  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,boardStages};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

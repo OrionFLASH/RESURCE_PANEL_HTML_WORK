@@ -445,31 +445,24 @@ test('Whole-card moves and both edges accumulate until explicitly saved',()=>run
   assert.deepEqual(saved.tasks[1].plan,plan('09:30',45));
 }));
 
-test('Full editor validates, reviews and saves a plan; quick capture does not ask for review',()=>run(async(page,app)=>{
+test('New task saves planned stages without starting work; quick capture stays unscheduled',()=>run(async(page,app)=>{
   await nav(page,'editor').click();
   const form=app.locator('#task-form');
   await form.getByLabel('Название').fill('Из редактора');
   await form.getByLabel('Срок',{exact:true}).fill(deadline);
-  await form.getByLabel('Плановая дата').fill(today);
-  await form.getByLabel('Начало',{exact:true}).fill('23:45');
-  await form.getByLabel('Длительность, мин').fill('30');
-  const save=form.getByRole('button',{name:'Сохранить и вернуться'});
-  await save.click();
-  await form.getByText(/не позже 24:00/).waitFor();
-  assert.equal(await confirmation(app).count(),0);
-  await form.getByLabel('Длительность, мин').fill('15');
-  await save.click();
-  await confirmation(app).getByRole('button',{name:'Отмена'}).click();
-  assert.equal(await form.getByLabel('Название').inputValue(),'Из редактора');
-  await save.click();
-  await confirmation(app).getByRole('button',{name:'Подтвердить'}).click();
-  const ticket=app.locator('.ticket').filter({hasText:'Из редактора'});
-  await ticket.getByText(/План:.*23:45–24:00/).waitFor();
-  await ticket.getByRole('button',{name:'Из редактора'}).click();
-  const preview=app.getByRole('dialog',{name:'Просмотр задачи'});
-  await preview.getByText('План',{exact:true}).waitFor();
-  await preview.getByText('Срок',{exact:true}).waitFor();
-  await preview.getByRole('button',{name:'Закрыть данные'}).click();
+  assert.equal(await form.locator('#editor-plan').count(),0);
+  await form.getByRole('button',{name:'Добавить этап',exact:true}).click();
+  const work=app.locator('#work-stage-form');
+  await work.getByLabel('Название этапа').fill('Подготовить материалы');
+  await work.getByLabel('План начала этапа').fill(`${today}T09:00`);
+  await work.getByLabel('Срок этапа').fill(`${today}T11:00`);
+  await work.getByRole('button',{name:'Добавить этап',exact:true}).click();
+  await form.getByText('Подготовить материалы',{exact:true}).waitFor();
+  assert.equal(await form.locator('[data-work-op=start]').count(),0);
+  await form.getByRole('button',{name:'Сохранить и вернуться'}).click();
+  const ready=app.locator('.lane[data-stage=ready] .ticket').filter({hasText:'Из редактора'});
+  await ready.getByText('Подготовить материалы',{exact:true}).waitFor();
+  assert.equal(await app.locator('.lane[data-stage=active] .ticket').filter({hasText:'Из редактора'}).count(),0);
   await page.locator('[data-task-command=quick]').click();
   const quick=app.getByRole('dialog',{name:'Быстрая задача'});
   await quick.getByLabel('Что нужно сделать?').fill('Быстрый ввод');
@@ -477,7 +470,11 @@ test('Full editor validates, reviews and saves a plan; quick capture does not as
   await app.locator('#notice').getByText('Задача добавлена во входящие.').waitFor();
   assert.equal(await confirmation(app).count(),0);
   const tasks=M.decode(await exported(page,app)).tasks;
-  assert.equal(tasks.find(t=>t.title==='Из редактора').due,deadline);
+  const planned=tasks.find(t=>t.title==='Из редактора');
+  assert.equal(planned.due,deadline);
+  assert.equal(planned.workStages.length,1);
+  assert.equal(planned.workStages[0].status,'ready');
+  assert.deepEqual(planned.workStages[0].sessions,[]);
   assert.equal(Object.hasOwn(tasks.find(t=>t.title==='Быстрый ввод'),'plan'),false);
 }));
 
