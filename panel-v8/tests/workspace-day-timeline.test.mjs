@@ -58,6 +58,11 @@ test('The shared header opens the card legend and timeline icons explain the cur
   const legend=app.getByRole('dialog',{name:'Легенда карточек'});
   await legend.getByRole('heading',{name:'Срок и срочность'}).waitFor();
   await legend.getByRole('heading',{name:'Расписание'}).waitFor();
+  await page.setViewportSize({width:1280,height:720});
+  const dimensions=await legend.evaluate(el=>({scroll:el.scrollHeight,height:el.clientHeight,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight,width:el.clientWidth,columns:getComputedStyle(el.querySelector('.card-legend')).gridTemplateColumns}));
+  assert.ok(dimensions.scroll<=dimensions.height+1&&dimensions.bottom<=dimensions.viewport,JSON.stringify(dimensions));
+  await legend.getByRole('heading',{name:'Источник и возраст'}).waitFor();
+  await page.setViewportSize({width:1440,height:900});
   await legend.press('Escape');
   await slot(app).getByRole('button',{name:'Стадия: Входящие'}).click();
   const stage=app.getByRole('dialog',{name:'Стадия задачи'});
