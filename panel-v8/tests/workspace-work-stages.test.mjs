@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {chromium,webkit} from 'playwright';
+
+test('Quick work stages start on click and show the same actual time across views',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950},timezoneId:'Europe/Moscow'});
+    page.setDefaultTimeout(4000);
+    await page.clock.install({time:new Date('2026-12-07T12:00:00+03:00')});
+    const entry=process.env.WORKSPACE_ROOT?pathToFileURL(join(process.env.WORKSPACE_ROOT,'index.html')):new URL('../../workspace-v1/index.html',import.meta.url);
+    entry.search='mode=demo';entry.hash='demo';
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(entry.href);
+    const app=page.frameLocator('#tasks-pane');
+    const card=app.locator('.lane[data-stage=inbox] .ticket').first();
+    const id=await card.getAttribute('data-task-key');
+    await card.getByText('Этапы работ',{exact:true}).click();
+    await card.getByRole('button',{name:'Добавить этап',exact:true}).click();
+    await page.clock.fastForward(120000);
+    await app.getByLabel('Название этапа').fill('Проверить расчёт');
+    await app.getByRole('button',{name:'Добавить и начать'}).click();
+    const row=app.locator(`[data-task-key="${id}"] .work-stage`).filter({hasText:'Проверить расчёт'});
+    assert.match(await row.locator('[data-work-clock]').textContent(),/^00:02:/);
+    await row.getByRole('button',{name:'Пауза',exact:true}).click();
+    await row.getByRole('button',{name:'Продолжить',exact:true}).waitFor();
+    await row.getByRole('button',{name:'Продолжить',exact:true}).click();
+    await page.clock.fastForward(180000);
+    await app.locator('#work-active').getByRole('button',{name:'Пауза'}).click();
+    await app.locator(`[data-task-key="${id}"] .task-title`).click();
+    const detail=app.getByRole('dialog',{name:'Просмотр задачи'});
+    await detail.getByText('Проверить расчёт',{exact:true}).waitFor();
+    await detail.locator('.work-stage').filter({hasText:'Проверить расчёт'}).getByRole('button',{name:'Завершить'}).click();
+    await detail.getByText('Завершён',{exact:true}).waitFor();
+    const finished=detail.locator('.work-stage').filter({hasText:'Проверить расчёт'});
+    await finished.getByText('Интервалы · 2').click();
+    await finished.getByRole('button',{name:'Изменить время'}).first().click();
+    await app.getByLabel('Фактическое начало').fill('2026-12-07T11:59');
+    await app.getByRole('button',{name:'Сохранить время'}).click();
+    assert.match(await finished.locator('[data-work-clock]').textContent(),/^00:06:/);
+    await finished.getByRole('button',{name:'Настроить этап: Проверить расчёт'}).click();
+    await app.getByLabel('План начала этапа').fill('2026-12-07T11:50');
+    await app.getByLabel('Срок этапа').fill('2026-12-07T14:00');
+    await app.getByRole('button',{name:'Сохранить этап'}).click();
+    await detail.getByRole('button',{name:'Закрыть данные'}).click();
+    await page.getByRole('button',{name:'Лента дня',exact:true}).click();
+    await app.locator('[data-work-session]').filter({hasText:'Проверить расчёт'}).first().waitFor();
+    await app.getByText('План и сроки этапов · 2',{exact:true}).first().waitFor();
+    await page.getByRole('button',{name:'Статистика',exact:true}).click();
+    await app.getByText('Учёт рабочего времени',{exact:true}).click();
+    await app.locator('#work-report').getByText(/Фактическая работа/).waitFor();
+    await app.locator('[data-work-bucket=all]').click();
+    await app.locator('#work-report tbody tr').filter({hasText:'00:06:'}).waitFor();
+  }finally{await browser.close();}
+});

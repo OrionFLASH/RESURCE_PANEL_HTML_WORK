@@ -1,5 +1,6 @@
 (function (root) {
   'use strict';
+  const work=typeof module!=='undefined'&&module.exports?require('./work-model.js'):root.ReliefWorkModel;
   const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово' };
   const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча' };
   const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции' };
@@ -155,6 +156,7 @@
         fileIds.add(f.id);
       }
     }
+    if (!work.valid(s.tasks)) fail();
     const dependencies = new Map(s.tasks.map(t => [t.id, t.depends]));
     const visited = new Set();
     for (const t of s.tasks) {
@@ -187,7 +189,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, minuteOf, planError, planLabel, planLoad };
+  const api = { stages, channels, types, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, minuteOf, planError, planLabel, planLoad, work };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

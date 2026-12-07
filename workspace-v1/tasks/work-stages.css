@@ -1,0 +1,42 @@
+#work-active:empty{display:none}
+.work-running{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem .75rem;margin:0 0 .45rem;padding:.4rem .6rem;border:1px solid var(--accent);border-radius:8px;background:var(--mint)}
+#work-active{position:sticky;top:0;z-index:5}
+.work-running>span{min-width:0;overflow-wrap:anywhere}
+.work-running time,.work-stage time,[data-work-session] time{font-variant-numeric:tabular-nums;white-space:nowrap}
+.work-disclosure{margin-top:.45rem;border-top:1px solid var(--line);padding-top:.35rem;font-size:.84rem}
+.work-disclosure summary,.work-day summary,#work-report summary{cursor:pointer}
+.work-disclosure small,.work-hint,.work-stage small,.work-stage header>span{color:var(--muted)}
+.work-panel{display:grid;gap:.45rem;min-width:0}
+.work-panel h3,.work-hint{margin:.15rem 0}
+.work-stage-list{display:grid;gap:.4rem}
+.work-stage{padding:.42rem .55rem;border:1px solid var(--line);border-inline-start:3px solid var(--line);border-radius:8px;background:var(--sheet);min-width:0}
+.work-stage[data-work-status=running]{border-inline-start-color:var(--accent);background:var(--mint)}
+.work-stage[data-work-status=paused]{border-inline-start-color:#ad8031}
+.work-stage header,.work-actions,.work-sessions li{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .45rem;min-width:0}
+.work-stage header strong{overflow-wrap:anywhere;min-width:0;flex:1 0 100%}
+.work-stage header time{margin-inline-start:auto}
+.work-actions{margin-top:.35rem}
+.work-actions button,.work-panel>button,.work-sessions button,.work-running button{padding:3px 6px;min-height:26px;font-size:.8rem}
+.work-primary{border-color:var(--accent);color:var(--accent)}
+.work-panel>button{justify-self:start}
+.work-sessions{margin-top:.4rem}
+.work-sessions ol,.work-day ol{margin:.35rem 0;padding-left:1.4rem}
+.work-sessions li+li,.work-day li+li{margin-top:.25rem}
+#editor-body>#editor-work{grid-column:1/-1}
+#editor-work .work-stage-list{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+#work-dialog{width:min(480px,calc(100vw - 24px))}
+#work-stage-form{display:grid;gap:.6rem;padding:.75rem}
+#work-stage-form button{justify-self:start}
+#work-error{color:var(--danger);padding:0 .75rem}
+.work-day{padding:.4rem .55rem;border:1px solid var(--line);border-radius:7px;background:var(--mint);font-size:.8rem;overflow-wrap:anywhere}
+.work-day-planned{background:var(--sheet)}
+#work-report{min-width:0}
+#work-report summary{font-weight:600}
+.work-report-tools,.work-buckets{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.65rem 0}
+.work-report-tools label{display:flex;align-items:center;gap:.4rem}
+.work-buckets button{display:grid;gap:.25rem;text-align:left}
+.work-buckets button[aria-pressed=true]{border-color:var(--accent);background:var(--mint)}
+.work-buckets meter{width:100%}
+.work-report-table{overflow:auto}
+.work-report-table table{width:100%;border-collapse:collapse;text-align:left}
+.work-report-table :is(td,th){padding:.35rem;border-bottom:1px solid var(--line)}

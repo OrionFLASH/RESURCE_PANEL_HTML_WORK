@@ -1,0 +1,96 @@
+(function(root){
+  'use strict';
+  const statuses={ready:'Не начат',running:'В работе',paused:'На паузе',done:'Завершён',cancelled:'Отменён'};
+  const items=t=>t.workStages||[{id:'main',title:'Работа по задаче',status:'ready',sessions:[]}];
+  const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
+  const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const current=tasks=>{
+    for(const t of tasks){const stage=items(t).find(s=>s.status==='running');if(stage)return {t,stage};}
+  };
+  const stamp=v=>Number.isSafeInteger(v)&&v>=0&&v<=8640000000000000;
+  function valid(tasks){
+    const periods=[];
+    for(const t of tasks){
+      if(t.workStages===undefined)continue;
+      const stages=t.workStages;
+      if(!Array.isArray(stages)||!stages.length||stages.length>100||stages[0]?.id!=='main')return false;
+      const seen=new Set();
+      for(const s of stages){
+        if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||[s.plan,s.due].some(v=>v!==undefined&&!stamp(v))||(s.plan!==undefined&&s.due!==undefined&&s.due<s.plan))return false;
+        seen.add(s.id);
+        const open=s.status==='running';
+        if(open!==(s.sessions.at(-1)?.end===null)||((open||s.status==='paused')&&!s.sessions.length)||(s.status==='ready'&&s.sessions.length))return false;
+        let previous=0;
+        for(const [i,p] of s.sessions.entries()){
+          if(!p||!stamp(p.start)||p.start<previous||(p.end===null?i!==s.sessions.length-1||!open:!stamp(p.end)||p.end<p.start))return false;
+          previous=p.end??Infinity;
+          if(previous>p.start)periods.push([p.start,previous]);
+        }
+      }
+    }
+    periods.sort((a,b)=>a[0]-b[0]);
+    return periods.every(([start],i)=>!i||start>=periods[i-1][1]);
+  }
+  function action(tasks,t,id,op,now=Date.now()){
+    const stages=items(t), s=stages.find(stage=>stage.id===id);
+    if(!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:[],cancelled:[]}[s.status]?.includes(op)))return false;
+    const active=current(tasks);
+    if((active&&now<active.stage.sessions.at(-1).start)||s.sessions.some(p=>(p.end??p.start)>now))return false;
+    if(op==='start'){
+      if(s.sessions.length>=2000||tasks.some(task=>items(task).some(stage=>stage.sessions.some(p=>p.end!==null&&p.end>now&&p.end>p.start))))return false;
+      if(active){active.stage.sessions.at(-1).end=now;active.stage.status='paused';}
+      s.sessions.push({start:now,end:null});s.status='running';
+    }else{
+      if(s.status==='running')s.sessions.at(-1).end=now;
+      s.status={pause:'paused',finish:'done',cancel:'cancelled'}[op];
+    }
+    t.workStages=stages;return true;
+  }
+  function add(t,title,plan,due){
+    const stages=items(t);title=title.trim();
+    if(!title||title.length>150||stages.length>=100)return null;
+    const stage={id:root.crypto.randomUUID(),title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
+    t.workStages=[...stages,stage];return stage;
+  }
+  function correct(tasks,t,id,index,start,end,now=Date.now()){
+    const p=items(t).find(s=>s.id===id)?.sessions[index];
+    if(!p||!stamp(start)||start>now||(p.end===null?end!==null:!stamp(end)||end>now||end<start))return false;
+    const before={...p};Object.assign(p,{start,end});
+    if(valid(tasks))return true;
+    Object.assign(p,before);return false;
+  }
+  function byDay(tasks,now=Date.now(),from=-Infinity,to=Infinity){
+    const days=new Map();
+    for(const t of tasks)for(const stage of items(t))for(const p of stage.sessions){
+      const end=Math.min(p.end??now,to);
+      let start=Math.max(p.start,from);
+      while(start<end){
+        const date=new Date(start),key=dateKey(date);
+        const boundary=new Date(date.getFullYear(),date.getMonth(),date.getDate()+1).getTime();
+        if(!(boundary>start))break;
+        const stop=Math.min(end,boundary);
+        if(!days.has(key))days.set(key,[]);
+        days.get(key).push({t,stage,start,end:stop,running:p.end===null&&stop===now});start=stop;
+      }
+    }
+    for(const day of days.values())day.sort((a,b)=>a.start-b.start);
+    return days;
+  }
+  function stats(tasks,now=Date.now(),since=-Infinity){
+    const rows=[];let total=0;
+    for(const t of tasks){
+      const periods=items(t).flatMap(s=>s.sessions);
+      for(const p of periods)total+=Math.max(0,Math.min(p.end??now,now)-Math.max(p.start,since));
+      if(!periods.length)continue;
+      const first=periods.reduce((a,p)=>Math.min(a,p.start),Infinity);
+      if(first<since||first>now)continue;
+      const plan=t.plan?new Date(`${t.plan.date}T${t.plan.start||'00:00'}`).getTime():null;
+      const delta=plan===null?null:t.plan.start?Math.floor(first/60000)-Math.floor(plan/60000):Math.round((Date.parse(dateKey(new Date(first)))-Date.parse(t.plan.date))/86400000)*1440;
+      rows.push({t,first,plan,delta});
+    }
+    return {rows,elapsed:total};
+  }
+  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey};
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  else root.ReliefWorkModel=api;
+})(globalThis);

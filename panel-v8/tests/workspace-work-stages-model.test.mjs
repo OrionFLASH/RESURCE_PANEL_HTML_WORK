@@ -1,0 +1,38 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import M from '../../workspace-v1/tasks/model.js';
+
+const at=(hour,minute=0)=>new Date(2026,11,7,hour,minute).getTime();
+const snapshot=tasks=>({...M.demo(at(9)),tasks});
+
+test('Stage sessions pause, resume and switch without double-counting or moving the task deadline',()=>{
+  const a=M.task({title:'First',due:'2026-12-09',plan:{date:'2026-12-07',start:'09:00',minutes:60}},at(8));
+  const b=M.task({title:'Second'},at(8));
+  const W=M.work;
+  assert.equal(W.items(a)[0].title,'Работа по задаче');
+  W.action([a,b],a,'main','start',at(9));
+  W.action([a,b],a,'main','pause',at(9,20));
+  W.action([a,b],a,'main','start',at(9,40));
+  W.action([a,b],b,'main','start',at(10));
+  assert.equal(W.items(a)[0].status,'paused');
+  assert.equal(W.elapsed(W.items(a)[0],at(11)),40*60000);
+  assert.equal(a.due,'2026-12-09');
+  assert.equal(a.stage,'inbox');
+  W.action([a,b],b,'main','cancel',at(10,10));
+  assert.equal(W.elapsed(W.items(b)[0],at(11)),10*60000);
+  const data=M.decode(M.encode(snapshot([a,b])));
+  assert.deepEqual(data.tasks,[a,b]);
+  assert.deepEqual(W.stats(data.tasks,at(11)).rows.map(r=>r.delta),[0,null]);
+});
+
+test('Sessions split at local midnight and overlapping timers are rejected',()=>{
+  const W=M.work, a=M.task({title:'A'},at(8)), b=M.task({title:'B'},at(8));
+  W.action([a],a,'main','start',at(23,50));
+  const end=new Date(2026,11,8,0,10).getTime();
+  W.action([a],a,'main','finish',end);
+  assert.deepEqual([...W.byDay([a],end)].map(([date,rows])=>[date,rows[0].end-rows[0].start]),[['2026-12-07',600000],['2026-12-08',600000]]);
+  W.action([b],b,'main','start',at(23,59));
+  assert.throws(()=>M.decode(M.encode(snapshot([a,b]))));
+  assert.equal(W.correct([a],a,'main',0,at(23,45),end,end),true);
+  assert.equal(W.elapsed(W.items(a)[0],end),25*60000);
+});
