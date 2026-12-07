@@ -23,7 +23,18 @@ test('Kanban moves cards by mouse without native drag events and by a stage cont
   await page.mouse.up();
   const moved=app.locator(`[data-stage=active] [data-task-key="${id}"]`);
   await moved.waitFor();
-  await moved.getByRole('combobox',{name:'Переместить задачу'}).selectOption('waiting');
+  assert.equal(await moved.getByRole('combobox',{name:'Переместить задачу'}).count(),0);
+  await moved.locator('.task-title').click();
+  const dialog=app.getByRole('dialog');
+  const stages=dialog.getByRole('group',{name:'Стадия задачи'});
+  assert.equal(await stages.getByRole('button').count(),5);
+  assert.equal(await stages.getByRole('button',{name:'В работе'}).getAttribute('aria-pressed'),'true');
+  const unexpected=[];
+  page.on('dialog',async prompt=>{unexpected.push(prompt.type());await prompt.dismiss();});
+  await stages.getByRole('button',{name:'Ожидание'}).click();
+  assert.equal(await stages.getByRole('button',{name:'Ожидание'}).getAttribute('aria-pressed'),'true');
+  assert.deepEqual(unexpected,[]);
+  await dialog.getByRole('button',{name:'Закрыть данные',exact:true}).click();
   await app.locator(`[data-stage=waiting] [data-task-key="${id}"]`).waitFor();
 }));
 
