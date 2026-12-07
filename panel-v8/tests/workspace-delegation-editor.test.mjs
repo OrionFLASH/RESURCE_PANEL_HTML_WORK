@@ -107,8 +107,9 @@ test('Editor protects unsaved sender and row edits on navigation and unload',()=
   await senders(app).selectOption([]);
   assert.equal(await shouldWarn(),false);
   const row=await addRow(app,{kind:'wait',person:'p3',text:'Не терять строку',due:'2027-01-25'});
-  const canceled=page.waitForEvent('dialog').then(async d=>{await d.dismiss();assert.match(d.message(),/без сохранения/);});
-  await menu('Календарь'); await canceled;
+  await menu('Календарь');
+  await app.locator('body[data-view=calendar]').waitFor();
+  await menu(editTitle);
   assert.equal(await row.getByLabel('Срок',{exact:true}).inputValue(),'2027-01-25');
   assert.equal(await shouldWarn(),true);
   await senders(app).selectOption(['p1','p2']);

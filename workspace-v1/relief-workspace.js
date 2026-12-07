@@ -13,11 +13,11 @@
   const previewFilters=mode==='demo'&&new URLSearchParams(location.search).get('preview')==='filters';
   const demo=mode==='demo'||['#demo','#demo-statistics','#demo-calendar','#demo-editor','#demo-timeline','#demo-notes'].includes(location.hash);
   let area='links', view='board', ready=false, loadTimer;
-  let frameReady=false, request=0;
+  let frameReady=false, request=0, editorDraft=false;
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='task-view.html?embed=1&v=20'+(demo?'#demo':'');
+    frame.src='task-view.html?embed=1&v=21'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   function rpc(operation,raw,contactsRaw){
@@ -31,6 +31,17 @@
     });
   }
   const backup=ReliefBackup.mount({demo,rpc});
+  const linksDownload=$('backup-links-download'), linksState=$('backup-links-state');
+  function syncLinksBackup(){
+    const ok=document.body.dataset.ready==='1'&&Boolean(window.RP?.admin);
+    const changed=ok&&RP.admin.linksChanged();
+    linksDownload.disabled=!ok;
+    linksState.textContent=changed?'Есть правки: скачайте links.js и замените файл в папке catalog.':ok?'Каталог совпадает с файлом на диске. При необходимости можно скачать его копию.':'Каталог не загружен.';
+    $('backup-nav').toggleAttribute('data-links-changed',changed);
+  }
+  linksDownload.addEventListener('click',()=>RP.admin.downloadLinks());
+  document.addEventListener('relief-links-state',syncLinksBackup);
+  document.addEventListener('DOMContentLoaded',syncLinksBackup);
   let showFiltersOnReady=previewFilters;
   for(const [key,icon,title] of sections) {
     const button=document.createElement('button');
@@ -69,7 +80,7 @@
     $('knowledge-pane').hidden=!knowledgeMode;
     $('backup-pane').hidden=area!=='backup';
     $('backup-nav').setAttribute('aria-pressed',String(area==='backup'));
-    if(area==='backup')backup.open();
+    if(area==='backup'){backup.open();syncLinksBackup();}
     else backup.close();
     $('knowledge-nav').setAttribute('aria-pressed',String(knowledgeMode));
     if(knowledgeMode) ReliefKnowledge.open();
@@ -92,6 +103,13 @@
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&area==='tasks') post({command:'hide-hover'});},true);
   window.addEventListener('message',e=>{
     if(e.source!==frame.contentWindow||e.data?.channel!==channel) return;
+    if(typeof e.data.editorDraft==='boolean') {
+      editorDraft=e.data.editorDraft;
+      const editor=$('task-sections').querySelector('[data-task-view=editor]');
+      editor.toggleAttribute('data-has-draft',editorDraft);
+      editor.querySelector('.choice-name').textContent=byId.get('editor').title+(editorDraft?' · Черновик':'');
+      editor.setAttribute('aria-label',byId.get('editor').title);
+    }
     if(typeof e.data.boardFiltersOpen==='boolean') document.body.toggleAttribute('data-board-filters-open',area==='tasks'&&view==='board'&&e.data.boardFiltersOpen);
     if(typeof e.data.status==='string') $('task-mode-status').textContent=e.data.status.slice(0,100);
     if(typeof e.data.status==='string') backup.taskStatus(e.data.status);
@@ -157,7 +175,7 @@
       if(area==='tasks'&&guarded) post({command:'leave',destination:'links'}); else choose('links');
     }
     if(e.target.closest('#tasks-nav > summary') && area!=='tasks') {
-      e.preventDefault(); choose('tasks');
+      e.preventDefault(); choose('tasks',editorDraft?'editor':view);
     }
   },true);
   links.addEventListener('toggle',()=> $('sections-button').setAttribute('aria-expanded',String(links.open)));

@@ -33,9 +33,9 @@ test('Quick capture, read-only preview and full editor share the workspace',asyn
     await preview.getByRole('button',{name:'Редактировать задачу'}).click();
     await app.getByRole('heading',{name:'Редактирование задачи',exact:true}).waitFor();
     await app.getByLabel('Что сделано').fill('Собраны вводные');
-    const cancelled=page.waitForEvent('dialog').then(d=>d.dismiss());
     await nav.getByRole('button',{name:'Календарь',exact:true}).click();
-    await cancelled;
+    await app.locator('body[data-view=calendar]').waitFor();
+    await nav.getByRole('button',{name:'Создание и редактирование задач',exact:true}).click();
     assert.equal(await app.getByLabel('Что сделано').inputValue(),'Собраны вводные');
     if(process.env.TASK_QA_DIR) await page.screenshot({path:`${process.env.TASK_QA_DIR}/relief-editor.png`});
     await app.locator('#task-form [name=stage]').selectOption('active');

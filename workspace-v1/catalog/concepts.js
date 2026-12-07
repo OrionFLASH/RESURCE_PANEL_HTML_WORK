@@ -392,7 +392,7 @@
 
     const links = ui.data.links.filter(matchesAvailability);
     const favorites = favoriteLinks(links);
-    const meetings = links.filter((link) => link.meet);
+    const meetings = ui.data.links.filter((link) => link.meet);
     for (const [id, icon, collection, limit] of [
       ["favorite", "star", favorites, 12],
       ["meetings", "video", meetings, 3]
@@ -402,7 +402,8 @@
       const title = '<button type="button" class="control quick-view" data-action="view" data-id="' + id +
         '" aria-label="' + label + '" aria-pressed="' + (state.view === id) + '">' + picture(icon) +
         "<span>" + label + '</span><small>' + collection.length + '</small></button>';
-      setContent(group, title + collection.slice(0, limit).map((link) => linkItem(link, true)).join(""));
+      const more = id==='meetings'&&collection.length>limit?'<button type="button" class="control" data-action="view" data-id="meetings">Все встречи</button>':"";
+      setContent(group, title + collection.slice(0, limit).map((link) => linkItem(link, true)).join("") + more);
     }
   }
 

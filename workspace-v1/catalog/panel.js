@@ -1795,10 +1795,12 @@
   };
 
   // ---------- Администрирование (§8): шторка за замком — редактор ссылок и площадка скриптов ----------
-  // Редактор правит рабочую копию данных в памяти; страница перерисовывается сразу; сохранение — только выгрузкой links.js.
+  var linksCacheKey = 'relief-catalog-links-v1:' + location.pathname;
+  var loadedLinks, restoredLinks;
+  function linksPath() { return document.body.hasAttribute('data-area') ? 'catalog/links.js' : 'links.js'; }
   (function () {
     var A = {
-      base: null,     // последняя сохранённая версия (загруженная или скачанная)
+      base: null,     // версия из файла, с которой открыта страница
       work: null,     // рабочая копия — её показывает страница после первой правки
       shown: null,    // снимок того, что сейчас отрисовано (для сброса статусов изменённых ссылок)
       n: 0, tab: "links", view: "list", edit: null, q: "", sec: "", secPick: null,
@@ -1822,15 +1824,17 @@
     }
     function init() {
       if (A.work) return;
-      A.base = clone(S.data); A.work = clone(S.data); A.shown = clone(S.data);
+      A.base = clone(loadedLinks || S.data); A.work = clone(S.data); A.shown = clone(S.data);
+      A.n = restoredLinks ? 1 : 0;
     }
 
     // ----- Изменения: счётчик, предупреждение при закрытии вкладки, перерисовка страницы -----
     function onUnload(e) { e.preventDefault(); e.returnValue = ""; return ""; }
     function paintDirty() {
-      window.onbeforeunload = A.n ? onUnload : null;
+      window.onbeforeunload = A.n && !A.local ? onUnload : null;
+      document.dispatchEvent(new CustomEvent('relief-links-state',{detail:{changed:!!A.n,local:!!A.local}}));
       var el = $("#aDirty"); if (!el) return;
-      el.textContent = "Несохранённых изменений: " + A.n; el.classList.toggle("on", !!A.n);
+      el.textContent = A.n ? "Файл не обновлён · правок: " + A.n : "Файл актуален"; el.classList.toggle("on", !!A.n);
       $("#aRevert").disabled = !A.n;
       var v = RP.core.validate(W()), box = $("#aVal");
       $("#aDown").disabled = !v.ok;
@@ -1851,6 +1855,11 @@
         if (checkable(l)) again = true;
       });
       if (counted) A.n = RP.core.serializeLinks(W()) === RP.core.serializeLinks(A.base) ? 0 : A.n + 1;
+      try {
+        if(A.n)localStorage.setItem(linksCacheKey, JSON.stringify({base:RP.core.serializeLinks(A.base),work:W()}));
+        else localStorage.removeItem(linksCacheKey);
+        A.local=!!A.n;
+      } catch (_) { A.local=false; }
       render(W()); A.shown = clone(W());
       if (again) recheck();
       paintDirty(); if (!light) paintBody();
@@ -1862,7 +1871,7 @@
       var d = $("#drawer");
       d.classList.add("adm");
       d.innerHTML = '<button class="btn ic x" type="button" aria-label="Закрыть" title="Закрыть">' + I("close") + "</button>" +
-        '<h2 id="dTitle">Администрирование</h2><p>Правки видны на странице сразу и живут до перезагрузки — сохраните их, скачав links.js.</p>' +
+        '<h2 id="dTitle">Администрирование</h2><p>«Сохранить» применяет правки и сохраняет копию в этом браузере. Для переноса скачайте links.js.</p>' +
         '<div class="atabs" role="tablist" aria-label="Разделы администрирования">' +
         '<button type="button" role="tab" id="atLinks" aria-controls="apLinks">Ссылки</button>' +
         '<button type="button" role="tab" id="atScripts" aria-controls="apScripts">Скрипты</button></div>' +
@@ -1870,7 +1879,7 @@
         '<div class="abar"><span class="adirty" id="aDirty" role="status"></span>' +
         '<button class="btn" type="button" id="aRevert">' + I("refresh") + "Отменить изменения</button>" +
         '<button class="btn pri" type="button" id="aDown">' + I("export") + "Скачать links.js</button></div>" +
-        '<p class="ahint">Браузер не может записать файл с диска: скачайте links.js и замените файл рядом с index.html.</p>' +
+        '<p class="ahint">Замените <code>' + linksPath() + '</code> скачанным файлом и обновите страницу.</p>' +
         '<ul class="aval" id="aVal" hidden></ul><div id="aBody"></div></div>' +
         '<div role="tabpanel" id="apScripts" aria-labelledby="atScripts" hidden></div>';
       $(".x", d).addEventListener("click", function () { closeLayer(); });
@@ -1986,7 +1995,7 @@
         rows.forEach(function (l) {
           var i = all.indexOf(l);
           html += '<li class="arow" data-lid="' + esc(l.id) + '">' +
-            '<button class="a-open" type="button" data-k="o:' + esc(l.id) + '" aria-label="Изменить «' + esc(l.title) + '»">' + I(S.iconOf(l)) +
+            '<button class="a-open" type="button" data-k="o:' + esc(l.id) + '" aria-label="Изменить «' + esc(l.title) + '»"><span data-link-icon="' + esc(S.iconOf(l)) + '" title="' + esc(RP.icons.label(S.iconOf(l))) + '">' + I(S.iconOf(l)) + '</span>' +
             '<span class="at">' + esc(l.title) + "</span>" + (l.tool ? '<span class="ab">инструмент</span>' : "") +
             (l.copy ? I("copy", "ui-i cp") : "") +
             (l.url ? '<span class="a-address" aria-hidden="true" title="' + esc(l.url) + '">' + esc(RP.core.parseUrl(l.url).host) + '</span>' : "") +
@@ -2046,7 +2055,7 @@
       var ms = W().links.filter(function (l) { return l.meet; });
       return '<p class="ahint">Полоса «Встречи» под избранным, в этом порядке. Встреча скрыта из своего раздела, если в форме не снят флажок «Скрыть из раздела».</p>' +
         (ms.length ? '<ol class="flist">' + ms.map(function (l, i) {
-          return '<li data-mid="' + esc(l.id) + '">' + I("video", "ui-i fi") + '<span class="at">' + esc(l.title) + (l.meetHide === false ? '<span class="ab">и в разделе</span>' : "") + "</span>" +
+          return '<li data-mid="' + esc(l.id) + '">' + I(S.iconOf(l), "ui-i fi") + '<span class="at">' + esc(l.title) + (l.meetHide === false ? '<span class="ab">и в разделе</span>' : "") + "</span>" +
             ib("m-up", "up", "Выше: «" + l.title + "»", "mu:" + l.id, i === 0) + ib("m-dn", "down", "Ниже: «" + l.title + "»", "md:" + l.id, i === ms.length - 1) +
             ib("m-del", "close", "Убрать из встреч: «" + l.title + "»", "mx:" + l.id) + "</li>";
         }).join("") + "</ol>" : '<p class="ahint">Встреч нет — отметьте ссылку значком камеры в списке.</p>');
@@ -2171,7 +2180,7 @@
         '<div class="f2">' + fld("eEnv", "Стенд", '<select id="eEnv">' + opts(ENV_OPT, l.env) + "</select>") +
         fld("eSeg", "Сегмент", '<select id="eSeg">' + opts(SEG_OPT, l.seg) + "</select>") + "</div>" +
         fld("eCopy", "Код копирования (в буфер при клике)", '<input id="eCopy" autocomplete="off" spellcheck="false">') +
-        '<div class="f" id="eIconL"><span class="icon-field-label">Иконка</span>' + pickHtml(RP.icons.has(l.icon) ? l.icon : "", true, "Иконка ссылки").replace('class="ipick"', 'class="ipick" id="eIcon"') + "</div>" +
+        '<div class="f" id="eIconL"><span class="icon-field-label">Иконка <span data-current-link-icon></span></span>' + pickHtml(RP.icons.has(l.icon) ? l.icon : "", true, "Иконка ссылки").replace('class="ipick"', 'class="ipick" id="eIcon"') + "</div>" +
         fld("eNote", "Комментарий (в подсказке)", '<textarea id="eNote" rows="2"></textarea>') +
         '<div class="fpair"><label class="sw"><input type="checkbox" id="eFav"' + (l.fav && !l.meet ? " checked" : "") + ">" + I("star", "ui-i fi") + "В избранном</label>" +
         '<label class="sw swh"><input type="checkbox" id="eFavHide"' + (l.favHide !== false ? " checked" : "") + "> Скрыть из раздела</label></div>" +
@@ -2227,6 +2236,10 @@
       }
       function check() {
         var o = read(), fe = RP.core.fieldErrors(o, D), bad = false;
+        var current = $('#eIconL [data-current-link-icon]'), shownIcon = S.iconOf(o);
+        if(current.dataset.currentLinkIcon!==shownIcon) {
+          current.dataset.currentLinkIcon=shownIcon;current.innerHTML=I(shownIcon)+esc(RP.icons.label(shownIcon));
+        }
         [["title", "eTitle"], ["url", "eUrl"], ["section", "eSec"]].forEach(function (p) {
           var inp = $("#" + p[1]), msg = $("#" + p[1] + "Err");
           if (!inp || !msg) return;
@@ -2276,6 +2289,7 @@
 
     // ----- Выгрузка и отмена -----
     function download() {
+      init();
       var v = RP.core.validate(W());
       if (!v.ok) { RP.toast("Сначала исправьте ошибки: " + v.errors[0], "alert"); return; }
       var blob = new Blob([RP.core.serializeLinks(W())], { type: "text/javascript;charset=utf-8" });
@@ -2283,8 +2297,7 @@
       a.href = url; a.download = "links.js"; a.hidden = true;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-      A.base = clone(W()); A.n = 0; paintDirty();
-      RP.toast("links.js скачан — замените файл рядом с index.html", "export");
+      RP.toast("links.js скачан — замените " + linksPath() + " и обновите страницу", "export");
     }
     function revert() {
       A.work = clone(A.base); A.n = 0; A.view = "list"; A.edit = null; A.secPick = null; A.draft = null;
@@ -2351,7 +2364,7 @@
       });
     }
 
-    RP.admin = { open: openAdmin, loadScript: loadScript, state: A };
+    RP.admin = { open: openAdmin, loadScript: loadScript, state: A, downloadLinks: download, linksChanged: function () { init(); return !!A.n; } };
   })();
 
   // ---------- Версия (version.js) и сброс счётчиков открытий ----------
@@ -2432,6 +2445,13 @@
     RP.theme.paint();
     $("#theme").addEventListener("click", RP.theme.toggle);
     paintVersion(); bindReset();
+    loadedLinks = D;
+    try {
+      var cached = JSON.parse(localStorage.getItem(linksCacheKey));
+      if(cached && cached.base === RP.core.serializeLinks(D) && RP.core.validate(cached.work).ok && RP.core.serializeLinks(cached.work)!==cached.base) {
+        D=cached.work;restoredLinks=true;RP.admin.state.local=true;
+      } else if(cached && RP.core.serializeLinks(D) === RP.core.serializeLinks(cached.work)) localStorage.removeItem(linksCacheKey);
+    } catch (_) {}
     render(D);
     bindLinks(); bindTip(); bindSearch(); bindLayers(); bindGroups();
     $("#refresh").addEventListener("click", function () { check(); });

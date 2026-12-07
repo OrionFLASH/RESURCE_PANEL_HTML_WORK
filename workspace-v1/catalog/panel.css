@@ -497,6 +497,8 @@ label.f textarea { min-height: 84px; resize: vertical; font-family: var(--mono);
 .arow:hover, .flist li:hover { background: var(--sf2); }
 .a-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border: 0; border-radius: var(--r-m); background: none; cursor: pointer; text-align: left; }
 .a-open .ui-i { width: 16px; height: 16px; color: var(--ink2); }
+.a-open [data-link-icon] { display:inline-flex; flex:none; }
+[data-current-link-icon] { display:inline-flex; align-items:center; gap:.35em; margin-inline-start:.5em; }
 .a-open .cp { width: 13px; height: 13px; color: var(--mut); }
 .at { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 .a-address { display: none; }

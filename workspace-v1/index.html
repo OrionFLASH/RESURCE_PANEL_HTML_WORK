@@ -132,6 +132,12 @@
         <ol><li>Сохраните правки в карточках и скачайте JS для изменённых разделов. Вложения уже внутри.</li><li>В «Загрузках» найдите файлы. Переместите их рядом с <code>index.html</code> и замените одноимённые файлы. Если браузер добавил «(1)», уберите суффикс. Не подменяйте другие JS-файлы.</li><li>Перезагрузите рабочую страницу. Она сама прочитает файлы. Копия в браузере — только для восстановления; если она отличается, выберите нужную версию здесь.</li></ol>
         <p>Подменяйте рабочие JS только файлами, выгруженными из доверенного «Рельефа». Для обмена и архива используйте JSON.</p>
       </section>
+      <section class="backup-card" aria-labelledby="backup-links-title">
+        <h3 id="backup-links-title">Каталог ссылок</h3>
+        <p id="backup-links-state" role="status"></p>
+        <div class="backup-actions"><button id="backup-links-download" class="control backup-primary" type="button" disabled>Скачать links.js</button></div>
+        <p>Сначала сохраните ссылку в редакторе. Затем скачайте <code>links.js</code>, замените <code>workspace-v1/catalog/links.js</code> и обновите страницу. Не кладите файл рядом с <code>index.html</code>.</p>
+      </section>
       <div class="backup-grid">
         <section class="backup-card" aria-labelledby="backup-export-title">
           <h3 id="backup-export-title">Архив JSON</h3>
@@ -292,16 +298,16 @@
 
 <script src="catalog/links.js" onerror="window.RP_LINKS_MISSING = true"></script>
 <script src="catalog/version.js"></script>
-<script src="catalog/panel.js"></script>
-<script src="catalog/concepts.js?v=2"></script>
+<script src="catalog/panel.js?v=2"></script>
+<script src="catalog/concepts.js?v=3"></script>
 <script src="catalog/editor-pages.js"></script>
 <script src="notes-data.js"></script>
-<script src="contacts.js"></script>
+<script src="contacts.js?v=2"></script>
 <script src="knowledge-store.js?v=3"></script>
 <script src="knowledge.js?v=5"></script>
-<script src="backup-diff.js"></script>
+<script src="backup-diff.js?v=2"></script>
 <script src="backup.js?v=4"></script>
-<script src="relief-workspace.js?v=19"></script>
+<script src="relief-workspace.js?v=21"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
 <script src="pencil/bug_report_zip.js"></script>
