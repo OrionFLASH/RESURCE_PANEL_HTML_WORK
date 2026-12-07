@@ -492,6 +492,49 @@
       <button type="button" data-assignment-mail>Письмо по поручению</button>
     </div>`;
   }
+  function setupProjectSuggestions(){
+    const input=$('#task-project'), list=$('#task-project-list');
+    const normalize=value=>value.trim().toLocaleLowerCase('ru').replaceAll('ё','е');
+    const projects=new Map();
+    for(const task of state.tasks){
+      const name=task.project.trim(), key=normalize(name);
+      if(key&&!projects.has(key))projects.set(key,name);
+    }
+    let matches=[], active=-1;
+    function highlight(index){
+      active=index;
+      [...list.children].forEach((option,i)=>option.setAttribute('aria-selected',String(i===index)));
+      const option=list.children[index];
+      if(option){input.setAttribute('aria-activedescendant',option.id);option.scrollIntoView({block:'nearest'});}
+      else input.removeAttribute('aria-activedescendant');
+    }
+    function close(){list.hidden=true;input.setAttribute('aria-expanded','false');highlight(-1);}
+    function suggest(){
+      const query=normalize(input.value);
+      if(!query){close();return;}
+      matches=[...projects].filter(([key])=>key.includes(query)).sort(([a],[b])=>Number(b.startsWith(query))-Number(a.startsWith(query))||a.localeCompare(b,'ru')).slice(0,30).map(([,name])=>name);
+      list.replaceChildren(...matches.map((name,i)=>{
+        const option=document.createElement('li');option.id=`task-project-option-${i}`;option.setAttribute('role','option');option.textContent=name;return option;
+      }));
+      list.hidden=!matches.length;input.setAttribute('aria-expanded',String(!list.hidden));highlight(-1);
+    }
+    function choose(index){if(index<0)return;input.value=matches[index];close();}
+    input.addEventListener('input',suggest);
+    input.addEventListener('focus',suggest);
+    input.addEventListener('blur',close);
+    list.addEventListener('mousedown',e=>e.preventDefault());
+    list.addEventListener('click',e=>choose([...list.children].indexOf(e.target.closest('[role=option]'))));
+    input.addEventListener('keydown',e=>{
+      if(e.isComposing)return;
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        if(list.hidden)suggest();
+        if(list.hidden)return;
+        e.preventDefault();
+        highlight(active<0?(e.key==='ArrowDown'?0:matches.length-1):Math.max(0,Math.min(matches.length-1,active+(e.key==='ArrowDown'?1:-1))));
+      }else if(!list.hidden&&e.key==='Enter'&&active>=0){e.preventDefault();choose(active);}
+      else if(!list.hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}
+    });
+  }
   function openTask(id, stage, navigate=true) {
     if(view==='timeline'&&planDrafts.size) {leaveTimeline(()=>openTask(id,stage,navigate));return;}
     if(draft&&dirtyEditor()) {
@@ -515,7 +558,8 @@
     const input=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(draft[key])}" ${attrs}></label>`;
     const area=(key,label,attrs='')=>`<label>${label}<textarea name="${key}" aria-label="${label}" maxlength="100000" ${attrs}>\n${esc(draft[key])}</textarea></label>`;
     const rows=M.assignments(draft);
-    $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${select('stage','Стадия',Object.entries(M.stages))}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${select('type','Тип задачи',[['','Не указан'],...Object.entries(M.types)])}${input('project','Проект','maxlength="150"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
+    const projectField=`<div class="project-field"><label for="task-project">Проект<input id="task-project" name="project" maxlength="150" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-project-list" value="${esc(draft.project)}"></label><ul id="task-project-list" role="listbox" aria-label="Ранее использованные проекты" hidden></ul></div>`;
+    $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${select('stage','Стадия',Object.entries(M.stages))}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${select('type','Тип задачи',[['','Не указан'],...Object.entries(M.types)])}${projectField}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
       <div class="form-block" id="editor-plan"><h3>План работы · отдельно от срока</h3>${T.fields(draft.plan)}</div>
       <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
       <div class="form-block assignment-block"><h3>Кто за что отвечает</h3>
@@ -525,6 +569,7 @@
       </div>
       <div class="form-block"><h3>Материалы</h3><label class="file-zone" id="file-zone">Прикрепить файлы / перетащить сюда<input id="add-files" type="file" multiple></label><small>Скриншоты вставляются и через Ctrl/⌘+V. Outlook .msg: оригинал, доступный текст и извлечённые вложения. До 5 МБ на файл.</small><div id="files"></div></div>
       <details class="form-block"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
+    setupProjectSuggestions();
     savedForm=editorSignature(); savedFiles=fileSignature();
     showFiles(); render(); window.scrollTo(0,0); $('#editor [name="title"]').focus({preventScroll:true});
     if(navigate) { awaitingView='editor'; send({navigate:'editor'}); }
