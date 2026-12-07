@@ -22,7 +22,7 @@
   function laneGroup(group,count,ctx) {
     return group.map(({start,visibleEnd,lane,actual})=>{
       const right=group.reduce((edge,other)=>other.lane>lane&&Math.min(other.start,dayMinutes-15)<visibleEnd&&other.visibleEnd>Math.min(start,dayMinutes-15)?Math.min(edge,other.lane):edge,count);
-      const style=`--slot-y:${Math.min(start,dayMinutes-15)*pixels}px;--slot-h:${(visibleEnd-Math.min(start,dayMinutes-15))*pixels}px;--slot-index:${lane};--slot-count:${count};--slot-span:${right-lane}`;
+      const style=`--slot-y:calc(${Math.min(start,dayMinutes-15)*pixels}px - var(--clock-offset));--slot-h:${(visibleEnd-Math.min(start,dayMinutes-15))*pixels}px;--slot-index:${lane};--slot-count:${count};--slot-span:${right-lane}`;
       return actualSlot(actual,style,ctx);
     }).join('');
   }
@@ -35,7 +35,22 @@
   }
   const rows=items=>items.length?`<ul class="timeline-list">${items.map(t=>`<li>${V.badge(t.stage)}${V.open(t)}</li>`).join('')}</ul>`:V.empty('Нет задач.');
   const startRows=items=>items.length?`<ul class="timeline-list" data-timeline-start-date>${items.map(t=>`<li>${V.badge(t.stage)}${V.open(t)}</li>`).join('')}</ul>`:'';
-  const hourLines=Array.from({length:24},(_,h)=>`<div class="timeline-hour" aria-hidden="true"><span>${M.clock(h*60)}</span></div>`).join('');
+  const hourLines=(from,to)=>Array.from({length:(to-from)/60},(_,i)=>`<div class="timeline-hour" aria-hidden="true"><span>${M.clock(from+i*60)}</span></div>`).join('');
+  const minuteOf=at=>{const d=new Date(at);return d.getHours()*60+d.getMinutes();};
+  function clockRange(actual,plans){
+    let from=dayMinutes,to=0;
+    for(const row of actual){
+      const [start,end]=K.workMinutes(row), top=Math.min(start,dayMinutes-15);
+      from=Math.min(from,top);to=Math.max(to,end,top+15);
+    }
+    for(const {at} of plans){const minute=minuteOf(at);from=Math.min(from,minute);to=Math.max(to,minute+1);}
+    return from===dayMinutes?[540,1080]:[Math.floor(from/60)*60,Math.ceil(to/60)*60];
+  }
+  const foldLabel=(from,to,expanded)=>`${expanded?'Свернуть':'Показать'} ${M.clock(from)}–${M.clock(to)}`;
+  function foldedHours(side,from,to,expanded=false){
+    const button=`<button type="button" class="timeline-fold" data-fold-hours="${side}" aria-expanded="${expanded}">${foldLabel(from,to,expanded)}</button>`;
+    return button+`<div data-fold-content="${side}"${expanded?'':' hidden'}>${hourLines(from,to)}</div>`;
+  }
   const dateLabel=date=>WorkspaceCalendar.dateTitle(date);
   function tasksByDay(tasks,dateOf) {
     const days=new Map();
@@ -52,7 +67,7 @@
     const tasks=uniqueTasks([...starts,...actual.map(({t})=>t),...plans.map(({t})=>t)]);
     return `<span>Задач: ${tasks.length}</span><span>Интервалов работы: ${actual.length}</span>${starts.length?`<button type="button" data-timeline-show-untimed>Начало без времени: ${starts.length}</button>`:''}<details class="timeline-stage-details"><summary>По стадиям</summary><div class="timeline-stages" aria-label="Задачи на дату по стадиям">${Object.entries(M.stages).map(([id,label])=>`<span class="timeline-stage ${id}">${label}: ${tasks.filter(t=>W.lanes(t,ctx.today).includes(id)).length}</span>`).join('')}</div></details>`;
   }
-  function renderDay(date,starts,actual,ctx,next=false) {
+  function renderDay(date,starts,actual,ctx,range,expanded,next=false) {
     const timed=actual.map(row=>{
       const [start,end]=K.workMinutes(row);
       return {t:row.t,start,end,actual:row,visibleEnd:Math.max(end,Math.min(start,dayMinutes-15)+15)};
@@ -71,11 +86,11 @@
     const actualTotal=actual.length?`<div class="timeline-actual-total">Фактическая работа · <time${actual.some(row=>row.running)?` data-work-base="${total}" data-work-anchor="${ctx.now}"`:''}>${ReliefWorkViews.duration(total)}</time></div>`:'';
     const plans=ctx.timelineWorkPlans.get(date)||[];
     const count=uniqueTasks([...starts,...actual.map(row=>row.t),...plans.map(row=>row.t)]).length;
-    const firstMinute=starts.length||plans.length?'':timed.length?Math.max(0,timed[0].start-30):450;
-    return `<section class="timeline-day" ${next?'data-timeline-next':'data-timeline-day'}="${date}" data-first-minute="${firstMinute}">
+    const [from,to]=range;
+    return `<section class="timeline-day" ${next?'data-timeline-next':'data-timeline-day'}="${date}">
       <header class="timeline-day-heading"><h3>${date===ctx.today?'Сегодня · ':''}${esc(dateLabel(date))}</h3><span>${count?`Задач: ${count}`:'Нет задач'}</span></header>
       <div class="timeline-day-untimed">${starts.length?`<details open class="timeline-unscheduled" data-timeline-untimed><summary>Начало без времени · ${starts.length}</summary>${startRows(starts)}</details>`:''}${actualTotal}${ReliefWorkViews.day([],plans,ctx.now,!actual.length&&!starts.length)}</div>
-      <div class="timeline-clock" style="--hour-height:${60*pixels}px;--timeline-lanes:${Math.max(1,...counts)}">${hourLines}<div class="timeline-slots">${groups.map((group,i)=>laneGroup(group,counts[i],ctx)).join('')}${date===ctx.today?`<div class="timeline-now" style="top:${nowMinute*pixels}px" aria-label="Текущее время: ${M.clock(nowMinute)}"></div>`:''}</div></div>
+      <div class="timeline-clock" data-clock-from="${from}" data-clock-to="${to}" style="--hour-height:${60*pixels}px;--clock-offset:${expanded.morning?0:from*pixels}px;--clock-inset:${from?'var(--fold-height)':'0px'}">${from?foldedHours('morning',0,from,expanded.morning):''}${hourLines(from,to)}${to<dayMinutes?foldedHours('evening',to,dayMinutes,expanded.evening):''}<div class="timeline-slots">${groups.map((group,i)=>laneGroup(group,counts[i],ctx)).join('')}${date===ctx.today?`<div class="timeline-now" data-now-minute="${nowMinute}"${nowMinute<from&&!expanded.morning||nowMinute>=to&&!expanded.evening?' hidden':''} style="top:calc(${nowMinute*pixels}px - var(--clock-offset)${nowMinute>=to?' + var(--fold-height)':''})" aria-label="Текущее время: ${M.clock(nowMinute)}"></div>`:''}</div></div>
     </section>`;
   }
   function render(ctx) {
@@ -149,16 +164,19 @@
       }
       return nearest;
     }
-    const dayHtml=(d,next=false)=>renderDay(d,starts.get(d)||[],actualFor(d),ctx,next);
+    const folds=ctx.ui.timelineFolds??=new Map();
     const block=d=>{
       const next=shift(d,1);
-      return `<div class="timeline-pair" data-timeline-pair="${d}">${dayHtml(d)}${next!==d?dayHtml(next,true):''}</div>`;
+      const dates=next===d?[d]:[d,next];
+      const range=clockRange(dates.flatMap(actualFor),dates.flatMap(day=>ctx.timelineWorkPlans.get(day)||[]));
+      const expanded=folds.get(d)||{};
+      return `<div class="timeline-pair" data-timeline-pair="${d}">${dates.map((day,i)=>renderDay(day,starts.get(day)||[],actualFor(day),ctx,range,expanded,Boolean(i))).join('')}</div>`;
     };
     panel.innerHTML=[...new Set([-2,-1,0,1,2].map(n=>shift(date,n)))].sort().map(block).join('');
     const initial=sectionFor(panel,date), clock=initial.querySelector('.timeline-clock');
     const keep=previous?.date===date;
-    const start=topIn(initial,panel), grid=topIn(clock,panel), minute=initial.dataset.firstMinute;
-    panel.scrollTop+=keep?Math.max(start,grid+previous.offset):minute===''?start:grid+Number(minute)*pixels;
+    const start=topIn(initial,panel), grid=topIn(clock,panel);
+    panel.scrollTop+=keep?Math.max(start,grid+previous.offset):start;
     if(keep) panel.scrollLeft=previous.left;
     const mini=timeline.querySelector('[data-timeline-mini]'), monthBody=mini.querySelector('.timeline-month');
     let month;
@@ -174,6 +192,23 @@
       mini.open=false; mini.querySelector('summary').focus({preventScroll:true}); e.preventDefault();
     });
     timeline.addEventListener('click',e=>{
+      const fold=e.target.closest('[data-fold-hours]');
+      if(fold){
+        const pair=fold.closest('.timeline-pair'), side=fold.dataset.foldHours, opening=fold.getAttribute('aria-expanded')!=='true';
+        const key=pair.dataset.timelinePair, flags={...folds.get(key),[side]:opening};
+        if(flags.morning||flags.evening)folds.set(key,flags);else folds.delete(key);
+        for(const clock of pair.querySelectorAll('.timeline-clock')){
+          const from=Number(clock.dataset.clockFrom),to=Number(clock.dataset.clockTo);
+          const button=clock.querySelector(`[data-fold-hours=${side}]`);
+          button.setAttribute('aria-expanded',opening);
+          button.textContent=side==='morning'?foldLabel(0,from,opening):foldLabel(to,dayMinutes,opening);
+          clock.querySelector(`[data-fold-content=${side}]`).hidden=!opening;
+          clock.style.setProperty('--clock-offset',`${flags.morning?0:from*pixels}px`);
+          const marker=clock.querySelector('[data-now-minute]');
+          if(marker){const minute=Number(marker.dataset.nowMinute);marker.hidden=minute<from&&!flags.morning||minute>=to&&!flags.evening;}
+        }
+        return;
+      }
       const step=e.target.closest('[data-timeline-month-step]');
       if(step) {
         const target=WorkspaceCalendar.startOfMonth(month,Number(step.dataset.timelineMonthStep));

@@ -50,6 +50,30 @@ async function run(fn,{demo=false,seed=true,data=snapshot}={}) {
 const activeDay=app=>app.locator('[data-timeline-date]');
 const daySection=(app,date)=>app.locator(`[data-timeline-day="${date}"]`);
 
+test('Both days share folded hours, including tomorrow’s late stage and the empty-day fallback',()=>run(async(page,app)=>{
+  await timeline(page,app);
+  const pair=app.locator('[data-pair-active]');
+  const hours=()=>pair.locator('.timeline-clock').evaluateAll(clocks=>clocks.map(clock=>[...clock.querySelectorAll('.timeline-hour')].filter(hour=>hour.getBoundingClientRect().height>0).map(hour=>hour.textContent)));
+  assert.deepEqual((await hours()).map(h=>[h[0],h.at(-1)]),[['08:00','19:00'],['08:00','19:00']]);
+  const morning=pair.locator('[data-timeline-day] [data-fold-hours=morning]');
+  const aligned=()=>pair.locator('[data-timeline-day] .timeline-clock').evaluate(clock=>{
+    const hour=[...clock.querySelectorAll('.timeline-hour')].find(el=>el.textContent==='09:00');
+    return Math.abs(hour.getBoundingClientRect().top-clock.querySelector('[data-work-session]').getBoundingClientRect().top)<1;
+  });
+  assert.ok(await aligned());
+  await morning.click();
+  assert.ok(await aligned());
+  assert.deepEqual((await hours()).map(h=>h[0]),['00:00','00:00']);
+  await morning.click();
+  const evening=pair.locator('[data-timeline-next] [data-fold-hours=evening]');
+  await evening.click();
+  assert.deepEqual((await hours()).map(h=>h.at(-1)),['23:00','23:00']);
+  await evening.click();
+  assert.deepEqual((await hours()).map(h=>h.at(-1)),['19:00','19:00']);
+  await app.locator('[data-timeline-picker]').fill('2026-12-31');
+  assert.deepEqual((await hours()).map(h=>[h[0],h.at(-1)]),[['09:00','17:00'],['09:00','17:00']]);
+},{data:{...snapshot,tasks:[...snapshot.tasks,M.task({id:'late-stage',title:'Вечерний этап',workStages:[{id:'main',title:'Встреча',status:'ready',sessions:[],plan:at(tomorrow,'19:30')}]})]}}));
+
 test('Selected day and its successor share the full width and scroll on the same hour',()=>run(async(page,app)=>{
   await timeline(page,app);
   const row=app.locator(`[data-timeline-pair="${today}"]`), left=row.locator('[data-timeline-day]'), right=row.locator('[data-timeline-next]');
@@ -59,8 +83,8 @@ test('Selected day and its successor share the full width and scroll on the same
     const [a,b]=el.children;
     const box=el=>el.getBoundingClientRect();
     return {left:box(a).left,right:box(b).right,width:box(el).width,x:box(el).left,
-      hours:[a,b].map(day=>box(day.querySelector('.timeline-hour:nth-child(10)')).top),
-      fill:[a,b].map(day=>['.timeline-day-heading','.timeline-clock','.timeline-hour'].map(selector=>box(day.querySelector(selector)).width/box(day).width)),
+      hours:[a,b].map(day=>box(day.querySelector('.timeline-clock > .timeline-hour')).top),
+      fill:[a,b].map(day=>['.timeline-day-heading','.timeline-clock','.timeline-clock > .timeline-hour'].map(selector=>box(day.querySelector(selector)).width/box(day).width)),
       centers:[a,b].map(day=>box(day).left+box(day).width/2)};
   });
   const before=await measure();
