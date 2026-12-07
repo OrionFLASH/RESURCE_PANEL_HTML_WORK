@@ -22,18 +22,24 @@
     function paint(){
       $('backup-start-alert').hidden=demo||dismissed||!pane.hidden||!recoveryFlags.size;
       const diskChanges=keys.filter(k=>sources[k]?.different);
+      const settings=window.ReliefDisplaySettings, settingsChanged=!demo&&settings.changed();
+      const settingsMarker=$('backup-update-display-settings');
+      settingsMarker.hidden=!settingsChanged;
+      settingsMarker.parentElement.toggleAttribute('data-needs-update',settingsChanged);
+      $('backup-source-display-settings').textContent=demo?'JS недоступен в демо':settingsChanged?'Есть настройки, которых нет в JS':settings.installed?'Совпадают с файлом на диске':'Стандартные настройки';
       for(const k of keys){
         const marker=$(`backup-update-${k}`);
         const update=!demo&&Boolean(sources[k]?.different);
         marker.hidden=!update;
         marker.parentElement.toggleAttribute('data-needs-update',update);
       }
-      const warning=dirty.size>0||diskChanges.length>0||recoveryFlags.size>0||notesVolatile||taskText.includes('Только в памяти')||Object.values(sources).some(s=>s.file==='invalid');
+      const warning=settingsChanged||dirty.size>0||diskChanges.length>0||recoveryFlags.size>0||notesVolatile||taskText.includes('Только в памяти')||Object.values(sources).some(s=>s.file==='invalid');
       $('backup-nav').classList.toggle('backup-warning',warning);
       $('backup-badge').hidden=!warning;
       $('backup-state').textContent=dirty.size?'Есть изменения после последней выгрузки':keys.every(k=>stored[k]===false)?'Копия выгружена':exported?'Выгружен один набор':'В этом браузере ещё не отмечена выгрузка';
       $('backup-state').classList.toggle('backup-warning',warning);
-      $('backup-changed').textContent=[dirty.size?`Требуется копия: ${[...dirty].map(k=>labels[k]).join(', ')}.`:'',diskChanges.length?`Рабочий JS не обновлён: ${diskChanges.map(k=>labels[k]).join(', ')}.`:''].filter(Boolean).join(' ');
+      const needsJS=[...diskChanges.map(k=>labels[k]),...(settingsChanged?['Настройки показа ссылок']:[])];
+      $('backup-changed').textContent=[dirty.size?`Требуется копия: ${[...dirty].map(k=>labels[k]).join(', ')}.`:'',needsJS.length?`Рабочий JS не обновлён: ${needsJS.join(', ')}.`:''].filter(Boolean).join(' ');
       $('backup-local').textContent=[demo?'Деморежим: изменения исчезнут при обновлении.':taskText?`Задачи: ${taskText}.`:'',notesVolatile?'Памятки только в памяти: скачайте копию до закрытия страницы.':''].filter(Boolean).join(' ');
       for(const k of keys){
         const s=sources[k];
@@ -81,6 +87,11 @@
       exported=true;remember();paint();notice.textContent=`Загрузка начата: ${name}. Проверьте файл в «Загрузках» и перенесите его в папку резервных копий.`;
     }
     async function exportJS(k){
+      if(k==='display-settings'){
+        saveFile(ReliefDisplaySettings.script(),'display-settings.js','text/javascript');
+        notice.textContent='Скачан display-settings.js. Замените одноимённый файл в папке data/ и обновите страницу.';
+        return;
+      }
       let data;
       if(k==='notes')data=await ReliefKnowledge.snapshot();
       else {const {data:state}=await rpc('read');data=k==='tasks'?diskTasks(state):ReliefContacts.archive(state.contacts);}
@@ -92,6 +103,7 @@
     async function inspect(file){
       if(file.size>taskLimit+ReliefKnowledgeStore.backupLimit+1024)throw Error('Файл слишком велик.');
       const raw=await file.text();
+      if(/^\s*window\.RELIEF_DISPLAY_SETTINGS\s*=/.test(raw))throw Error('Настройки показа устанавливаются заменой data/display-settings.js. Затем обновите страницу.');
       let value;
       let payload=raw;
       const wrapper=/^window\.RELIEF_(?:TASKS|NOTES|CONTACTS)_FILE = ([\s\S]+);\s*$/.exec(raw);
@@ -166,6 +178,7 @@
       clearReview();run(async()=>{await inspect(file);notice.textContent='';},'Не удалось прочитать копию');
     });
     document.addEventListener('relief-backup-change',e=>{notesVolatile=!e.detail.local;changed('notes');});
+    document.addEventListener('relief-display-settings-change',paint);
     document.addEventListener('relief-notes-source',e=>{if(e.detail)recoverySignal('notes');});
     $('backup-dismiss').addEventListener('click',()=>{dismissed=true;paint();});
     addEventListener('beforeunload',e=>{if(!demo&&(notesVolatile||busy)){e.preventDefault();e.returnValue='';}});

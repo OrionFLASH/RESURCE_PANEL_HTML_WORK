@@ -860,12 +860,14 @@
   var demoPreferences = Object.create(null);
   RP.store = {
     get: function (key, def) {
+      if (window.ReliefDisplaySettings?.handles(key)) return window.ReliefDisplaySettings.get(key, def);
       var v;
       try { v = demoCatalog ? demoPreferences[key] : window.localStorage.getItem("workspace-v1.catalog." + key); } catch (e) { return def; }
       if (v == null) return def;
       try { return JSON.parse(v); } catch (e) { return v; }
     },
     set: function (key, val) {
+      if (window.ReliefDisplaySettings?.handles(key)) return window.ReliefDisplaySettings.set(key, val);
       try {
         if (demoCatalog) demoPreferences[key] = JSON.stringify(val);
         else window.localStorage.setItem("workspace-v1.catalog." + key, JSON.stringify(val));

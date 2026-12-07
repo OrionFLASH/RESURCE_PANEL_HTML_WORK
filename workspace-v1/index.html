@@ -128,6 +128,7 @@
           <div class="backup-file"><div><strong>Памятки</strong><small id="backup-source-notes"></small></div><div class="backup-actions"><button class="control backup-primary" type="button" data-js="notes" aria-describedby="backup-update-notes">Скачать notes-data.js</button><span class="backup-file-update" id="backup-update-notes" data-file-update="notes" hidden>Скачать и заменить</span></div><div class="backup-actions backup-recovery"><button class="control" type="button" data-recover="notes" hidden>Восстановить памятки из браузера</button><button class="control" type="button" data-discard="notes" hidden>Оставить памятки из файла</button></div></div>
           <div class="backup-file"><div><strong>Контакты</strong><small id="backup-source-contacts"></small></div><div class="backup-actions"><button class="control backup-primary" type="button" data-js="contacts" aria-describedby="backup-update-contacts">Скачать contacts-data.js</button><span class="backup-file-update" id="backup-update-contacts" data-file-update="contacts" hidden>Скачать и заменить</span></div><div class="backup-actions backup-recovery"><button class="control" type="button" data-recover="contacts" hidden>Восстановить контакты из браузера</button><button class="control" type="button" data-discard="contacts" hidden>Оставить контакты из файла</button></div></div>
           <div class="backup-file"><div><strong>Каталог ссылок</strong><small id="backup-links-state" role="status"></small></div><div class="backup-actions"><button id="backup-links-download" class="control backup-primary" type="button" aria-describedby="backup-update-links" disabled>Скачать links.js</button><span class="backup-file-update" id="backup-update-links" data-file-update="links" hidden>Скачать и заменить</span></div></div>
+          <div class="backup-file"><div><strong>Настройки показа ссылок</strong><small id="backup-source-display-settings" role="status"></small></div><div class="backup-actions"><button class="control backup-primary" type="button" data-js="display-settings" aria-describedby="backup-update-display-settings">Скачать display-settings.js</button><span class="backup-file-update" id="backup-update-display-settings" data-file-update="display-settings" hidden>Скачать и заменить</span></div></div>
         </div>
       </section>
       <div class="backup-grid">
@@ -296,15 +297,17 @@
 
 <script src="data/links.js" onerror="window.RP_LINKS_MISSING = true"></script>
 <script src="catalog/version.js"></script>
-<script src="catalog/panel.js?v=3"></script>
-<script src="catalog/concepts.js?v=5"></script>
+<script src="data/display-settings.js"></script>
+<script src="catalog/display-settings.js"></script>
+<script src="catalog/panel.js?v=4"></script>
+<script src="catalog/concepts.js?v=6"></script>
 <script src="catalog/editor-pages.js"></script>
 <script src="data/notes-data.js"></script>
 <script src="contacts/contacts.js?v=3"></script>
 <script src="knowledge/knowledge-store.js?v=3"></script>
 <script src="knowledge/knowledge.js?v=5"></script>
 <script src="backup/backup-diff.js?v=3"></script>
-<script src="backup/backup.js?v=7"></script>
+<script src="backup/backup.js?v=8"></script>
 <script src="shell/relief-workspace.js?v=25"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
