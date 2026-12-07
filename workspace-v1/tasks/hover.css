@@ -1,5 +1,6 @@
 .workspace-hover{position:fixed;z-index:20;width:max-content;max-width:min(330px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:auto;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--sheet);color:var(--ink);box-shadow:0 8px 24px #0005;font-size:.8rem;line-height:1.35;overflow-wrap:anywhere}
 .workspace-hover[hidden]{display:none}
+body[data-view=board] .workspace-hover{pointer-events:none}
 .workspace-hover .hover-title{font-weight:750;margin-bottom:5px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .workspace-hover .hover-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:3px}
 .workspace-hover p,.workspace-hover ul{margin:4px 0}
