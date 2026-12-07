@@ -794,13 +794,13 @@
     openUtility(`Подсказки · ${title}`,`<div id="task-help"><p>${esc(hint)}</p>${timelineHelp}${sandbox?'<p class="empty">Деморежим: правки не затрагивают рабочие данные и сбрасываются при обновлении.</p>':''}${example}${V.legend()}</div>`);
   }
   function cardLegend() {
-    const row=(mark,label,action)=>`<li><span class="legend-mark">${mark}</span><div><strong>${label}</strong><p>${action}</p></div></li>`;
+    const row=(mark,label,action)=>`<li><span class="legend-mark">${mark}</span><div><strong>${label}</strong>${action?`<p>${action}</p>`:''}</div></li>`;
     const group=(title,rows)=>`<section><h3>${title}</h3><ul>${rows.join('')}</ul></section>`;
     const stages={inbox:'Новую задачу ещё нужно разобрать.',ready:'Можно начинать работу.',active:'Работа начата.',waiting:'Ожидается ответ или результат.',done:'Работа завершена.'};
     const deadlines=[['!','overdue','Просрочено'],['◷','today','Срок сегодня'],['◷','soon','Срок близко'],['◷','normal','Срок не наступил'],['✓','normal','Задача завершена']];
-    openUtility('Легенда карточек',`<p>Встроенные обозначения, отдельно от пользовательских меток. Справочные значки не изменяют данные.</p><div class="card-legend">
-      ${group('Стадии',Object.keys(stages).map(key=>row(V.badge(key),M.stages[key],`${stages[key]} Нажатие в Ленте дня показывает последний переход.`)))}
-      ${group('Срок и срочность',deadlines.map(([icon,key,label])=>row(`<span class="task-deadline" data-deadline="${key}">${icon}</span>`,label,'Нажатие в Ленте дня показывает дедлайн и состояние срока.')).concat(row('<span class="task-urgent">↑</span>','Высокий приоритет','Справочный признак. Приоритет меняется в редакторе.')))}
+    openUtility('Легенда карточек',`<p>В Ленте дня нажмите на стадию, чтобы увидеть последний переход, или на значок срока, чтобы узнать дедлайн.</p><div class="card-legend">
+      ${group('Стадии',Object.keys(stages).map(key=>row(V.badge(key),M.stages[key],stages[key])))}
+      ${group('Срок и срочность',deadlines.map(([icon,key,label])=>row(`<span class="task-deadline" data-deadline="${key}">${icon}</span>`,label,'')).concat(row('<span class="task-urgent">↑</span>','Высокий приоритет','Справочный признак. Приоритет меняется в редакторе.')))}
       ${group('Расписание',[row(T.planIcon,'Изменить план','Открывает форму даты и времени. Дедлайн не меняется.'),row('◫','Пересечение','Показывает задачи, запланированные на то же время.'),row('●','Черновик','Показывает старый и новый интервал. Не сохраняет изменения.'),row('↕','Время и границы','Перетащите карточку целиком или за край. Нажатие на время открывает форму плана.')])}
       ${group('Источник и возраст',[row('· ✉ ≡ ◇','Источник','Ручной ввод, почта, чат или встреча соответственно. Отдельного действия нет.'),row('▂▃▅▇','Возраст','Время от создания до текущего дня или последнего завершения. Шкала справочная.')])}</div>`);
   }
