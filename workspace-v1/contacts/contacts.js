@@ -32,10 +32,14 @@
   }
   const archive=contacts=>({format,contacts:contacts.map(normalize)});
   const addresses=p=>[...new Map([p?.sigma,p?.alpha].filter(email).map(a=>[a.toLowerCase(),a])).values()];
-  function mailto(to,subject,body){
-    const recipients=to.split(/[,;]/).map(a=>a.trim()).filter(Boolean);
-    if(!recipients.length||!recipients.every(email))return '';
-    return `mailto:${recipients.map(a=>encodeURIComponent(a).replace('%40','@')).join(',')}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g,' '))}&body=${encodeURIComponent(body.replace(/\r\n|\r|\n/g,'\r\n'))}`;
+  const addressList=value=>[...new Map(value.split(/[,;]/).map(a=>a.trim()).filter(Boolean).map(a=>[a.toLowerCase(),a])).values()];
+  function mailto(to,subject,body,cc=''){
+    const recipients=addressList(to), copies=addressList(cc);
+    if(!recipients.length||![...recipients,...copies].every(email))return '';
+    const used=new Set(recipients.map(a=>a.toLowerCase()));
+    const copy=copies.filter(a=>!used.has(a.toLowerCase()));
+    const encodeList=list=>list.map(a=>encodeURIComponent(a).replace('%40','@')).join(',');
+    return `mailto:${encodeList(recipients)}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g,' '))}&body=${encodeURIComponent(body.replace(/\r\n|\r|\n/g,'\r\n'))}${copy.length?`&cc=${encodeList(copy)}`:''}`;
   }
-  window.ReliefContacts={normalize,decode,archive,addresses,mailto,fields,personnelNumber,displayPersonnelNumber,formatMobile};
+  window.ReliefContacts={normalize,decode,archive,addresses,addressList,mailto,fields,personnelNumber,displayPersonnelNumber,formatMobile};
 })();

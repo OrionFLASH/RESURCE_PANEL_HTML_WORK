@@ -162,7 +162,7 @@ test('Outlook imports add unique matching senders without replacing a manual sel
   assert.match(await preview(app).innerText(),/Мария Лебедева, Анна Морозова, Илья Волков/);
 },{demo:true}));
 
-test('Mail draft uses the selected open assignment from unsaved edits, then falls back to senders',()=>withWorkspace(async({app,menu})=>{
+test('Task mail includes all roles from unsaved edits and supports an external CC',()=>withWorkspace(async({app,menu})=>{
   await menu(editTitle);
   await app.getByLabel('Название',{exact:true}).fill('Тема из редактора');
   await setSenders(app,['p1','p2']);
@@ -171,22 +171,37 @@ test('Mail draft uses the selected open assignment from unsaved edits, then fall
   const openWait=await addRow(app,{kind:'wait',person:'p3',text:'Ожидаемый результат для Марии',due:''});
   const sent=app.getByRole('group',{name:rowLabel.sent,exact:true}).locator('.assignment-editor');
   const mail=app.getByRole('dialog',{name:'Черновик письма',exact:true});
-  const startMail=()=>app.getByRole('button',{name:'Черновик письма',exact:true}).click();
+  const startMail=()=>app.getByRole('button',{name:'Письмо по задаче',exact:true}).click();
   const closeMail=()=>mail.getByRole('button',{name:'Закрыть данные',exact:true}).click();
   const recipient=mail.locator('[name=to]'), body=mail.locator('[name=body]');
   await startMail();
-  assert.equal(await recipient.inputValue(),'p3@sigma.example');
+  const expected=['p1@sigma.example','p2@sigma.example','p3@sigma.example','p4@sigma.example','p4@alpha.example'].sort();
+  const to=async()=> (await recipient.inputValue()).split(',').map(x=>x.trim()).sort();
+  assert.deepEqual(await to(),expected);
+  await mail.getByLabel('Добавить в копию из справочника').selectOption('p5@sigma.example');
+  assert.equal(await mail.getByLabel('Копия (Cc)',{exact:true}).inputValue(),'p5@sigma.example');
+  const uri=await mail.locator('form').evaluate(form=>{
+    const data=new FormData(form);
+    return ReliefContacts.mailto(data.get('to'),data.get('subject'),data.get('body'),data.get('cc')+', P1@SIGMA.EXAMPLE, p5@sigma.example');
+  });
+  assert.equal(new URL(uri).searchParams.get('cc'),'p5@sigma.example');
   assert.equal(await mail.getByLabel('Тема',{exact:true}).inputValue(),'Тема из редактора');
   assert.match(await body.inputValue(),/Ожидаю: Ожидаемый результат для Марии[\s\S]*Стадия: Входящие/);
   await closeMail();
   await openWait.getByLabel('Статус',{exact:true}).selectOption('done');
   await startMail();
-  assert.equal(await recipient.inputValue(),'p4@sigma.example, p4@alpha.example');
+  assert.deepEqual(await to(),expected);
   assert.match(await body.inputValue(),/Что нужно сделать: Отдельное действие для Дениса/);
   await closeMail();
   await sent.getByLabel('Статус',{exact:true}).selectOption('done');
   await startMail();
-  assert.equal(await recipient.inputValue(),'p1@sigma.example');
+  assert.deepEqual(await to(),expected);
   assert.match(await body.inputValue(),/Задача: Тема из редактора/);
   assert.doesNotMatch(await body.inputValue(),/Ожидаю:|Что нужно сделать:/);
+  await closeMail();
+  await save(app);
+  await app.getByRole('button',{name:'Тема из редактора',exact:true}).click();
+  await preview(app).getByRole('button',{name:'Письмо по задаче',exact:true}).click();
+  assert.deepEqual(await to(),expected);
+  assert.equal(await mail.getByLabel('Копия (Cc)',{exact:true}).inputValue(),'');
 },{demo:true}));
