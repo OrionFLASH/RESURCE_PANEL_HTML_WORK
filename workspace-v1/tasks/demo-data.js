@@ -49,7 +49,8 @@
             {person:owner,kind:'wait',text:'Подтвердить результат проверки на узком экране',due:localDate(now+3*D),status:'open'}
           ];
         }
-        t.type=Object.keys(M.types)[i%4];
+        const types=Object.keys(M.types);
+        t.type=month===0?['access','approval','reporting','incident','docs','qa','review','meeting'][i]:types[(month*scenarios.length+i)%types.length];
         state.tasks.push(t);
       }
     }
@@ -62,6 +63,58 @@
       ['archive-1-6',1,'12:00',45],['archive-1-7',2,'11:00',60],
       ['archive-1-3',-4],['archive-1-4',5,'10:30',60]
     ]) state.tasks.find(t=>t.id===id).plan={date:offsetDate(offset),...(start?{start,minutes}:{})};
+    const archive=new Map(state.tasks.map(t=>[t.id,t]));
+    const at=(date,time)=>new Date(`${date}T${time}`).getTime();
+    const session=(date,start,end)=>({start:at(date,start),end:at(date,end)});
+    const stage=(id,title,status,sessions=[],extra={})=>({id,title,status,sessions,...extra});
+    function stages(t,list){
+      t.workStages=list;
+      t.stageWorkflow=true;
+      t.startDate=M.work.dateKey(new Date(list[0].sessions[0].start));
+    }
+    const historical=[
+      ['Зафиксировать вводные','Сверить результат с источником','Передать результат'],
+      ['Проверить текущие права','Согласовать исключения','Проверить доступ после изменения'],
+      ['Подготовить данные','Разобрать расхождения','Передать сводку'],
+      ['Разобрать обращения','Воспроизвести проблему','Зафиксировать решение'],
+      ['Обновить черновик','Проверить инструкцию по шагам','Согласовать публикацию']
+    ];
+    // Four days between tasks within a cycle; the historical batches never overlap.
+    for(let month=2;month<=11;month++)for(let i=0;i<historical.length;i++){
+      const t=archive.get(`archive-${month}-${i}`), age=month*30+3+i*4;
+      const first=offsetDate(1-age), next=offsetDate(2-age), last=offsetDate(3-age);
+      const [prepare,check,deliver]=historical[i];
+      stages(t,[
+        stage('main',prepare,'done',[session(first,'10:00','10:30')]),
+        stage('check',check,'done',i%2===0?[session(first,'15:10','15:35'),session(next,'09:20','10:05')]:[session(next,'13:15','14:05')]),
+        stage('deliver',deliver,'done',[session(i%3===0?last:next,'16:00','16:25')]),
+        ...(i===3?[stage('duplicate','Проверить повторную заявку','cancelled',[session(first,'11:00','11:10')])]:[])
+      ]);
+    }
+    const yesterday=offsetDate(-1), earlier=offsetDate(-2);
+    const midnight=at(today,'00:00');
+    const recent={start:Math.max(midnight,now-105*60000),end:Math.max(midnight+1,now-75*60000)};
+    stages(archive.get('archive-0-6'),[
+      stage('main','Собрать исходную выгрузку','done',[session(earlier,'10:00','10:35')]),
+      stage('check','Пересчитать контрольные строки','done',[session(earlier,'14:00','14:30'),session(yesterday,'09:15','09:50')]),
+      stage('deliver','Передать проверенную сводку','done',[session(yesterday,'11:10','11:30')])
+    ]);
+    stages(archive.get('archive-0-3'),[
+      stage('main','Разобрать обращения по причинам','done',[session(yesterday,'13:00','13:40')]),
+      stage('request','Проверить повторные обращения','paused',[recent],{request:{person:'p8',text:'Прислать список повторных обращений с номерами заявок.'}}),
+      stage('follow','Сверить ответ с журналом','ready',[],{plan:at(offsetDate(1),'10:00'),due:at(offsetDate(1),'15:00')})
+    ]);
+    stages(archive.get('archive-0-5'),[
+      stage('main','Подготовить список проверок','done',[session(earlier,'11:00','11:35')]),
+      stage('accept','Перепроверить мобильный экран','paused',[session(yesterday,'15:15','16:00')]),
+      stage('extra','Повторить проверку на старом стенде','cancelled',[session(yesterday,'16:10','16:25')])
+    ]);
+    // The date-only queue coexists with the old timed plan examples.
+    archive.get('archive-0-0').startDate=offsetDate(1);
+    const meeting=archive.get('archive-0-7');
+    meeting.startDate=today;
+    meeting.title=`Принять участие в рабочей встрече — ${meeting.title.split(' — ').at(-1)}`;
+    meeting.workStages=[stage('main','Подготовить вопросы к встрече','ready'),stage('visit','Участвовать во встрече','ready'),stage('notes','Зафиксировать решения','ready')];
     state.tasks.sort((a,b)=>b.created-a.created);
     return state;
   }

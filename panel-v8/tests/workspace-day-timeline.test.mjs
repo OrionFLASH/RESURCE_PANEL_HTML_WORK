@@ -487,7 +487,7 @@ test('Demo has overlapping and adjacent-day plans; the calendar stays a separate
   await app.getByRole('button',{name:'Предыдущий день',exact:true}).click();
   await daySection(app,'2026-12-05').locator('[data-slot]').first().waitFor();
   await app.getByRole('button',{name:'Предыдущий день с задачами',exact:true}).click();
-  await app.locator('[data-timeline-date="2026-12-02"]').waitFor();
+  await app.locator('[data-timeline-date="2026-12-04"]').waitFor();
   await app.getByRole('button',{name:'Сегодня',exact:true}).click();
   await app.getByRole('button',{name:'Следующий день',exact:true}).click();
   await daySection(app,tomorrow).locator('[data-slot]').first().waitFor();
