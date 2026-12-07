@@ -41,9 +41,16 @@ test('Quick work stages start on click and show the same actual time across view
     await app.getByRole('button',{name:'Сохранить время'}).click();
     assert.match(await finished.locator('[data-work-clock]').textContent(),/^00:06:/);
     await finished.getByRole('button',{name:'Настроить этап: Проверить расчёт'}).click();
+    const settings=app.locator('#work-stage-form');
+    const firstStart=settings.locator('[name=sessionStart0]');
+    assert.match(await firstStart.inputValue(),/^2026-12-07T11:59/);
+    assert.match(await settings.locator('[name=sessionEnd0]').inputValue(),/^2026-12-07T12:02/);
+    assert.match(await settings.locator('[name=sessionStart1]').inputValue(),/^2026-12-07T12:02/);
+    await firstStart.fill('2026-12-07T11:58');
     await app.getByLabel('План начала этапа').fill('2026-12-07T11:50');
     await app.getByLabel('Срок этапа').fill('2026-12-07T14:00');
     await app.getByRole('button',{name:'Сохранить этап'}).click();
+    assert.match(await finished.locator('[data-work-clock]').textContent(),/^00:07:/);
     await detail.getByRole('button',{name:'Закрыть данные'}).click();
     await page.getByRole('button',{name:'Лента дня',exact:true}).click();
     await app.locator('[data-work-session]').filter({hasText:'Проверить расчёт'}).first().waitFor();
@@ -52,6 +59,6 @@ test('Quick work stages start on click and show the same actual time across view
     await app.getByText('Учёт рабочего времени',{exact:true}).click();
     await app.locator('#work-report').getByText(/Фактическая работа/).waitFor();
     await app.locator('[data-work-bucket=all]').click();
-    await app.locator('#work-report tbody tr').filter({hasText:'00:06:'}).waitFor();
+    await app.locator('#work-report tbody tr').filter({hasText:'00:07:'}).waitFor();
   }finally{await browser.close();}
 });
