@@ -50,3 +50,29 @@ test('Task and date hover previews are concise, dismissible and preserve click b
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
 });
+
+test('Kanban hover cannot cover work stage controls or reappear inside an expanded card',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:900}});
+    page.setDefaultTimeout(3500);
+    await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href);
+    const app=page.frameLocator('#tasks-pane'), tip=app.locator('#workspace-hover');
+    const card=app.locator('.ticket[data-task-key=demo-4]');
+    await card.locator('.task-title').hover();
+    await tip.waitFor();
+    assert.equal(await tip.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+    const summary=card.locator('.work-disclosure > summary');
+    await summary.hover();
+    await tip.waitFor({state:'hidden'});
+    await summary.click();
+    const start=card.getByRole('button',{name:'В работу',exact:true});
+    await start.hover();
+    await page.waitForTimeout(350); // exceed the preview delay
+    assert.equal(await tip.isVisible(),false);
+    await start.click();
+    const pause=card.getByRole('button',{name:'Пауза',exact:true});
+    await pause.click();
+    await card.getByRole('button',{name:'Продолжить',exact:true}).waitFor();
+  }finally{await browser.close();}
+});

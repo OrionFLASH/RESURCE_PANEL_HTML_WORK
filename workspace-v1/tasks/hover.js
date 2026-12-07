@@ -8,6 +8,7 @@
     tip.id='workspace-hover'; tip.className='workspace-hover'; tip.setAttribute('role','tooltip'); tip.hidden=true;
     document.body.append(tip);
     let active=null, timer, closeTimer, described;
+    const blocksPreview=node=>node?.closest?.('.lane .work-disclosure')||node?.closest?.('.lane .ticket:has(.work-disclosure[open])');
     const clear=()=>{clearTimeout(timer);clearTimeout(closeTimer);};
     const hide=()=>{
       clear();
@@ -22,7 +23,7 @@
       if(active===target&&!tip.hidden) {clearTimeout(closeTimer);return;}
       hide();active=target;
       timer=setTimeout(()=>{
-        if(!target.isConnected||!target.getClientRects().length||target.closest('[data-dragging]')){hide();return;}
+        if(!target.isConnected||!target.getClientRects().length||target.closest('[data-dragging]')||blocksPreview(target)){hide();return;}
         const content=resolve(target);
         if(!content){hide();return;}
         const host=[...document.querySelectorAll('dialog[open]')].find(d=>d.contains(target))||document.body;
@@ -44,6 +45,7 @@
     const outside=()=>{clearTimeout(timer);clearTimeout(closeTimer);closeTimer=setTimeout(hide,180);};
     document.addEventListener('pointerover',e=>{
       if(e.pointerType==='touch'||e.buttons||tip.contains(e.target))return;
+      if(blocksPreview(e.target)){hide();return;}
       const target=targetOf(e.target);
       if(target) schedule(target,target.matches('[data-task-key]')?target.querySelector('.task-title')||target:target);
     });
@@ -54,6 +56,7 @@
     tip.addEventListener('pointerenter',()=>clearTimeout(closeTimer));
     tip.addEventListener('pointerleave',e=>{if(!active?.contains(e.relatedTarget))outside();});
     document.addEventListener('focusin',e=>{
+      if(blocksPreview(e.target)){hide();return;}
       const target=targetOf(e.target);
       if(target===e.target&&target.matches(':focus-visible'))schedule(target);
     });
