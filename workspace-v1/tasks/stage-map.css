@@ -1,0 +1,12 @@
+.stage-map-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px;align-items:start}
+.stage-map-task{display:block;min-width:0;overflow-wrap:anywhere}
+.stage-map-task>header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-bottom:6px}
+.stage-map-task small,.stage-map-no-request{color:var(--muted)}
+.stage-map-task summary{cursor:pointer;padding:4px 0}
+.stage-map-branches>ul{list-style:none;margin:3px 0;padding:0 0 0 8px;border-inline-start:1px solid var(--line);display:grid;gap:4px}
+.stage-map-stage,.stage-map-task-people{border-block-start:1px solid var(--line)}
+.stage-map-relation{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;padding:2px 0 5px 8px;font-size:.84rem}
+.stage-map-relation>p{flex-basis:100%}
+.stage-map-relation p,.stage-map-no-request{margin:0}
+.stage-map-person summary,.stage-map-arrow{color:var(--deep)}
+.stage-map-person p,.stage-map-no-request{padding-inline-start:8px}

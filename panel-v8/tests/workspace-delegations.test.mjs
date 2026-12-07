@@ -110,7 +110,7 @@ test('Saved delegations appear in every workspace view without becoming parent t
  await card.getByText('Сверить роли',{exact:true}).waitFor();
  await card.getByText('Прислать отчёт',{exact:true}).waitFor();
  assert.equal(await card.count(),1);
- assert.equal(await card.getByRole('button').count(),1,'Поручения меняются только в редакторе');
+ assert.equal(await card.locator('.ticket-assignments button').count(),0,'Поручения меняются только в редакторе');
  await card.getByText('2 из 2 открыто',{exact:true}).waitFor();
  const sentRow=card.getByRole('listitem').filter({hasText:'Сверить роли'});
  assert.match(await sentRow.innerText(),/Анна Морозова.*Открыто/s);

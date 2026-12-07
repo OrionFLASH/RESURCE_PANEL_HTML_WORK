@@ -80,10 +80,10 @@
       const {sortOptions,orders}=WorkspaceBoardFilters;
       const cardContext={...ctx,peopleNames:new Map(ctx.people.map(p=>[p.id,p.name]))};
       return `<div class="board">${entries.map(([id,label])=>{
-        const set=tasks.filter(t=>t.stage===id), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||'manual';
+        const set=tasks.filter(t=>TaskModel.work.lanes(t,ctx.today).includes(id)), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||'manual';
         if(orders[order]) set.sort(orders[order]);
         const chunk=set.slice(0,limit);
-        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span>${id==='inbox'?'<button type="button" data-add-stage="inbox" aria-label="Создать задачу во входящих">+</button>':''}</div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select>${chunk.map(t=>card(t,cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id)))).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}</section>`;
+        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span>${id==='inbox'?'<button type="button" data-add-stage="inbox" aria-label="Создать задачу во входящих">+</button>':''}</div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select>${chunk.map(t=>card(t,cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id),id,ctx.people))).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}</section>`;
       }).join('')}</div>`;
     },
 
@@ -94,7 +94,7 @@
       const {tasks,all}=ctx;
       const edges = tasks.filter(t=>t.depends).map(t=>[all.find(x=>x.id===t.depends),t]).filter(([p])=>p);
       const node=t=>`<div class="map-node">${badge(t.stage)}${open(t)}${taskFacts(t,ctx)}${assignmentSummary(t)}</div>`;
-      return `<section class="panel map-paper">${heading('Зависимости задач','Клик по узлу открывает карточку')}<div class="map-labels"><span>СНАЧАЛА</span><span>ПОСЛЕ ЭТОГО</span></div>${edges.map(([p,t])=>`<div class="map-row">${node(p)}<button class="map-edge" data-drill="${esc(`edge|${p.id}|${t.id}`)}" aria-label="Разобрать зависимость"><svg viewBox="0 0 90 24" aria-hidden="true"><path d="M2 12H82 M74 4L82 12L74 20" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>${p.stage === 'done' ? 'разблокировано' : 'зависит'}</span></button>${node(t)}</div>`).join('') || empty('Добавьте зависимость в карточке задачи.')}</section><section class="panel">${heading('Без указанной зависимости')}${list(tasks.filter(t=>!t.depends).slice(0,8),assignmentSummary,ctx)}</section>`;
+      return `${TaskStageMap.render(ctx)}<section class="panel map-paper">${heading('Зависимости задач','Клик по узлу открывает карточку')}<div class="map-labels"><span>СНАЧАЛА</span><span>ПОСЛЕ ЭТОГО</span></div>${edges.map(([p,t])=>`<div class="map-row">${node(p)}<button class="map-edge" data-drill="${esc(`edge|${p.id}|${t.id}`)}" aria-label="Разобрать зависимость"><svg viewBox="0 0 90 24" aria-hidden="true"><path d="M2 12H82 M74 4L82 12L74 20" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>${p.stage === 'done' ? 'разблокировано' : 'зависит'}</span></button>${node(t)}</div>`).join('') || empty('Добавьте зависимость в карточке задачи.')}</section><section class="panel">${heading('Без указанной зависимости')}${list(tasks.filter(t=>!t.depends).slice(0,8),assignmentSummary,ctx)}</section>`;
     },
 
     people(ctx) {

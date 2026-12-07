@@ -131,3 +131,8 @@ body[data-view=calendar] #count{display:none}
   .calendar-task button,.calendar-assignment button,.calendar-more,.calendar-month-cell .calendar-date{min-height:31px}
   .task-legend-age{margin-inline-start:0}
 }
+.calendar-work-entry { display:grid; align-items:start; gap:2px; min-width:0; margin-block:3px; padding:4px; border-radius:5px; border-inline-start:3px solid var(--line); font-size:.76rem; }
+.calendar-work-entry[data-calendar-work-session] { border-inline-start-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--surface)); }
+.calendar-work-entry :is(time,small) { color:var(--muted); font-variant-numeric:tabular-nums; }
+.calendar-work-entry :is(strong,.task-title) { overflow-wrap:anywhere; }
+.calendar-work-entry .task-title { min-height:0; padding:0; justify-self:start; text-align:start; font-size:inherit; }
