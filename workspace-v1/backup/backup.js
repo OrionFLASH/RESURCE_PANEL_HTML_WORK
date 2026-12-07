@@ -61,7 +61,12 @@
     function clearReview(){pending=null;if(details.open)details.close();$('backup-diff').replaceChildren();$('backup-review-warning').textContent='';}
     function showDiff(summary,knowledge,fromBrowser){
       const D=ReliefBackupDiff, groups=[];
-      if(summary)for(const [key,label] of [['tasks','Задачи'],['contacts','Контакты']])groups.push(D.section(label,summary.before[key],summary.after[key]));
+      if(summary){
+        for(const [key,label] of [['tasks','Задачи'],['contacts','Контакты']])groups.push(D.section(label,summary.before[key],summary.after[key]));
+        if(summary.before.taskTypes?.length||summary.after.taskTypes?.length)groups.push(D.section('Пользовательские типы задач',summary.before.taskTypes||[],summary.after.taskTypes||[]));
+        const projectRows=data=>(data.projects||[]).map(name=>({id:name,name}));
+        if(summary.before.projects?.length||summary.after.projects?.length)groups.push(D.section('Справочник проектов',projectRows(summary.before),projectRows(summary.after)));
+      }
       if(knowledge)groups.push(D.section('Памятки',knowledge.before,knowledge.after));
       D.render($('backup-diff'),groups,'Сейчас',fromBrowser?'Из браузера':'После загрузки');
       if(!details.open)details.showModal();
