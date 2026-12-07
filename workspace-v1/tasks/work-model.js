@@ -4,22 +4,21 @@
   const items=t=>t.workStages||[{id:'main',title:'Работа по задаче',status:'ready',sessions:[]}];
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
   const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||items(t).some(s=>s.sessions.length||s.plan!==undefined);
-  const boardStages=t=>items(t).filter(s=>!(t.workStages?.length>1&&s.id==='main'&&s.title==='Работа по задаче'&&s.status==='ready'&&s.plan===undefined&&s.due===undefined));
+  const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||Boolean(t.workStages);
   function stageLane(t,s,today,started=items(t).some(x=>x.sessions.length)){
     if(s.status==='running')return 'active';
     if(s.status==='paused')return 'waiting';
     if(s.status!=='ready')return 'done';
     const day=s.plan===undefined?t.startDate:dateKey(new Date(s.plan));
-    return (day?day<=today:started)?'ready':'inbox';
+    return (started||(day&&day<=today))?'ready':'inbox';
   }
   function lanes(t,today){
     if(!managed(t))return [t.stage];
-    const stages=boardStages(t), started=stages.some(s=>s.sessions.length);
+    const stages=items(t), started=stages.some(s=>s.sessions.length);
     const visible=new Set(stages.filter(s=>s.status!=='done'&&s.status!=='cancelled').map(s=>stageLane(t,s,today,started)));
     const result=['active','waiting','ready','inbox'].filter(lane=>visible.has(lane));
     if(result.length)return result;
-    if(stages.some(s=>s.status==='done'&&s.sessions.length))return ['done'];
+    if(stages.every(s=>s.status==='done'||s.status==='cancelled')&&stages.some(s=>s.status==='done'))return ['done'];
     if(stages.some(s=>s.sessions.length))return ['ready'];
     return [t.startDate&&t.startDate<=today?'ready':'inbox'];
   }
@@ -53,7 +52,7 @@
   }
   function action(tasks,t,id,op,now=Date.now()){
     const stages=items(t), s=stages.find(stage=>stage.id===id);
-    if(!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:[],cancelled:[]}[s.status]?.includes(op)))return false;
+    if(!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:['start'],cancelled:[]}[s.status]?.includes(op)))return false;
     const active=current(tasks);
     if((active&&now<active.stage.sessions.at(-1).start)||s.sessions.some(p=>(p.end??p.start)>now))return false;
     if(op==='start'){
@@ -112,7 +111,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,boardStages};
+  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

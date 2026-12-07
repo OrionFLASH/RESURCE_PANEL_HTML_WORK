@@ -950,7 +950,7 @@
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
     if(!get(id)&&['begin','request'].includes(op)){alert('Сначала сохраните задачу.');return;}
     if(['add','begin','edit','correct','request'].includes(op)){
-      const quick=op==='begin'||(op==='add'&&Boolean(get(id))&&mode==='board');
+      const quick=op==='begin'||(op==='add'&&Boolean(get(id))&&mode==='board'&&t.stage!=='done');
       pendingWork={id,key,index,op,quick,clicked:Date.now()};
       $('#work-error').hidden=true;
       $('#work-dialog-title').textContent=op==='begin'?'В работу':op==='add'?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':'Настроить этап';

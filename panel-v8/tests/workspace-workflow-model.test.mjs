@@ -34,3 +34,24 @@ test('A planned stage reaches readiness by its date without acquiring a session'
   assert.equal(W.add(fresh,'Запланированный этап',plan).id,'main');
   assert.equal(fresh.workStages.length,1);
 });
+
+test('No unfinished stage is hidden, and starting work permanently leaves Inbox',()=>{
+  const started=[{start:1,end:2}],future=new Date('2026-12-08T09:00:00').getTime();
+  const t={stage:'done',stageWorkflow:true,workStages:[{...stage('main','ready'),title:'Работа по задаче'},stage('review','done',started),{...stage('later','ready'),plan:future}]};
+  assert.deepEqual(W.lanes({...t,workStages:t.workStages.slice(0,2)},today),['ready']);
+  assert.deepEqual(W.lanes(t,today),['ready']);
+  assert.equal(W.stageLane(t,t.workStages[2],today),'ready');
+  assert.ok(W.action([t],t,'main','start',3));
+  assert.ok(W.action([t],t,'main','finish',4));
+  assert.deepEqual(W.lanes(t,today),['ready']);
+  assert.ok(W.action([t],t,'later','start',5));
+  assert.ok(W.action([t],t,'later','finish',6));
+  assert.deepEqual(W.lanes(t,today),['done']);
+  assert.ok(W.action([t],t,'review','start',7));
+  assert.deepEqual(W.lanes(t,today),['active']);
+  assert.deepEqual(t.workStages[1].sessions,[{start:1,end:2},{start:7,end:null}]);
+  assert.ok(W.action([t],t,'review','finish',8));
+  assert.ok(W.add(t,'Новый этап',future));
+  assert.deepEqual(W.lanes(t,today),['ready']);
+  assert.deepEqual(t.workStages.at(-1).sessions,[]);
+});
