@@ -23,9 +23,10 @@
     return result;
   }
   const raw=window.RELIEF_DISPLAY_SETTINGS;
-  const installed=!demo&&raw?.format===key&&raw.values&&typeof raw.values==='object'&&!Array.isArray(raw.values);
-  const base=normalize(installed?raw.values:null);
-  const signature=JSON.stringify(base);
+  const valid=data=>data?.format===key&&data.values&&typeof data.values==='object'&&!Array.isArray(data.values);
+  let installed=Boolean(!demo&&valid(raw));
+  let base=normalize(installed?raw.values:null);
+  let signature=JSON.stringify(base);
   const defaults={relief_codes:true,relief_icons:true,relief_edges:true,rail_relief:true,relief_effect:'off',sort:'source',availability:'all'};
   let values={...base};
   if(!demo){
@@ -52,6 +53,17 @@
     document.dispatchEvent(new Event('relief-display-settings-change'));
     return true;
   }
-  window.ReliefDisplaySettings={handles,set,changed,installed:Boolean(installed),get:(k,fallback)=>Object.hasOwn(values,k)?values[k]:fallback,
+  function prepareInstalled(data){
+    if(!valid(data))throw Error('display-settings.js содержит неподдерживаемые настройки.');
+    const next=normalize(data.values);
+    if(Object.keys(next).length!==Object.keys(data.values).length)throw Error('display-settings.js содержит недопустимые поля или значения.');
+    const before=compact(values),after=compact(next),different=JSON.stringify(before)!==JSON.stringify(after);
+    return {before,after,different,apply:()=>{
+      if(different||changed())localStorage.removeItem(key);
+      base=next;signature=JSON.stringify(base);installed=true;values={...base};
+      document.dispatchEvent(new Event('relief-display-settings-change'));
+    }};
+  }
+  window.ReliefDisplaySettings={handles,set,changed,prepareInstalled,get installed(){return installed;},get:(k,fallback)=>Object.hasOwn(values,k)?values[k]:fallback,
     script:()=>`window.RELIEF_DISPLAY_SETTINGS = ${JSON.stringify({format:key,values:compact(values)},null,2)};\n`};
 })();

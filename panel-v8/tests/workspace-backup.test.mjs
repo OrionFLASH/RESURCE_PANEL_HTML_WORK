@@ -19,10 +19,10 @@ test('Backup center exports both datasets and confirms replacement before import
   await editor.getByLabel('Добавить файлы').setInputFiles({name:'evidence.txt',mimeType:'text/plain',buffer:Buffer.from('note payload')});
   await editor.getByText('evidence.txt',{exact:true}).waitFor();
   await editor.getByRole('button',{name:'Сохранить',exact:true}).click();
-  await button.getByText('Есть изменения').waitFor();
+  assert.equal(await page.locator('#backup-badge').isVisible(),false,'demo edits never compare with working files');
   await button.click();
   const pane=page.getByRole('region',{name:'Резервные копии'});
-  await pane.getByText('Есть изменения после последней выгрузки', {exact:true}).waitFor();
+  await pane.getByText('Рабочие JS недоступны в демо', {exact:true}).waitFor();
   const wait=page.waitForEvent('download');
   await pane.getByRole('button',{name:'Скачать общую копию JSON'}).click();
   const raw=await readFile(await (await wait).path()); const data=JSON.parse(raw);
@@ -30,9 +30,9 @@ test('Backup center exports both datasets and confirms replacement before import
   const taskFile=data.tasks.tasks.flatMap(t=>t.files).find(f=>f.name==='roster-pilot.csv');
   assert.ok(taskFile?.data,'the shared copy contains task attachment bytes');
   assert.equal(Buffer.from(data.notes.notes.find(n=>n.title==='Запись для копии').files[0].data,'base64').toString(),'note payload');
-  await pane.getByText('Копия выгружена',{exact:true}).waitFor();
+  await pane.locator('#backup-notice').getByText(/Загрузка начата/).waitFor();
   await page.reload(); await button.click();
-  const input=pane.getByLabel('Выбрать файл копии');
+  const input=pane.getByLabel('Восстановить все данные из JSON');
   const invalid=structuredClone(data);invalid.tasks.version=0;
   await input.setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(invalid))});
   await pane.getByText(/Не удалось прочитать копию/).waitFor();

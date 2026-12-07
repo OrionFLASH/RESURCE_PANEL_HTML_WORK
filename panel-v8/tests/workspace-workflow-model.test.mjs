@@ -4,6 +4,26 @@ import W from '../../workspace-v1/tasks/work-model.js';
 
 const today='2026-12-07';
 const stage=(id,status,sessions=[])=>({id,title:id,status,sessions});
+test('Stage start delay begins after its own planned time and clears on start or cancellation',()=>{
+  const plan=Date.parse('2026-12-07T09:00:00Z'), ready={...stage('main','ready'),plan};
+  assert.equal(W.stageStartDelay(ready,plan-1),0);
+  assert.equal(W.stageStartDelay(ready,plan),0);
+  assert.equal(W.stageStartDelay(ready,plan+1),1);
+  assert.equal(W.stageStartDelay({...ready,plan:undefined},plan+60000),0);
+  for(const status of ['running','paused','done','cancelled'])assert.equal(W.stageStartDelay({...ready,status},plan+60000),0);
+});
+test('An unstarted task with a missed start date belongs in Ready even with future stages',()=>{
+  const plan=new Date('2026-12-09T10:00:00').getTime();
+  const t={stage:'inbox',startDate:'2026-12-04',due:'2026-12-11',workStages:[{...stage('main','ready'),plan}]};
+  assert.deepEqual(W.lanes(t,today),['ready']);
+  assert.equal(W.startDelay(t,today),3);
+  assert.equal(W.startDelay({...t,startDate:today},today),0);
+  assert.equal(W.startDelay({...t,startDate:undefined},today),0);
+  for(const status of ['running','paused','done','cancelled']) {
+    assert.equal(W.startDelay({...t,workStages:[stage('main',status,[{start:1,end:2}]),stage('b','ready')]},today),0);
+  }
+  assert.equal(W.startDelay({...t,workStages:[stage('main','cancelled')]},today),0);
+});
 test('Date-only routing uses the local day and preserves old manual cards',()=>{
   assert.deepEqual(W.lanes({stage:'active'},today),['active']);
   for(const [startDate,expected] of [[undefined,'inbox'],['2026-12-08','inbox'],[today,'ready'],['2026-12-06','ready']]){
@@ -21,7 +41,7 @@ test('Parallel projections, closure, reopening, and cancellation',()=>{
   assert.deepEqual(W.lanes(t,today),['active']);
   assert.ok(W.action([t],t,'c','cancel',7));
   assert.deepEqual(W.lanes(t,today),['done']);
-  assert.deepEqual(W.lanes({...t,workStages:[stage('main','cancelled',[{start:1,end:2}])]},today),['ready']);
+  assert.deepEqual(W.lanes({...t,workStages:[stage('main','cancelled',[{start:1,end:2}])]},today),['cancelled']);
 });
 
 test('A planned stage reaches readiness by its date without acquiring a session',()=>{
@@ -54,4 +74,19 @@ test('No unfinished stage is hidden, and starting work permanently leaves Inbox'
   assert.ok(W.add(t,'Новый этап',future));
   assert.deepEqual(W.lanes(t,today),['ready']);
   assert.deepEqual(t.workStages.at(-1).sessions,[]);
+});
+
+test('Only all-cancelled tasks use the cancellation lane and can be restarted or planned again',()=>{
+  const t={stage:'inbox',workStages:[stage('main','ready'),stage('b','ready')]};
+  assert.ok(W.action([t],t,'main','cancel',1));
+  assert.notDeepEqual(W.lanes(t,today),['cancelled']);
+  assert.ok(W.action([t],t,'b','cancel',2));
+  assert.deepEqual(W.lanes(t,today),['cancelled']);
+  assert.equal(W.stageLane(t,t.workStages[0],today),'cancelled');
+  assert.ok(W.action([t],t,'b','start',3));
+  assert.deepEqual(W.lanes(t,today),['active']);
+  assert.ok(W.action([t],t,'b','cancel',4));
+  assert.deepEqual(W.lanes(t,today),['cancelled']);
+  assert.ok(W.add(t,'Новый этап'));
+  assert.deepEqual(W.lanes(t,today),['ready']);
 });

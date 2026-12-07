@@ -27,6 +27,7 @@ test('Kanban moves cards by mouse without native drag events and by a stage cont
   await moved.locator('.task-title').click();
   const dialog=app.getByRole('dialog');
   const stages=dialog.getByRole('group',{name:'Стадия задачи'});
+  await stages.waitFor();
   assert.equal(await stages.getByRole('button').count(),5);
   assert.equal(await stages.getByRole('button',{name:'В работе'}).getAttribute('aria-pressed'),'true');
   const unexpected=[];
@@ -36,6 +37,23 @@ test('Kanban moves cards by mouse without native drag events and by a stage cont
   assert.deepEqual(unexpected,[]);
   await dialog.getByRole('button',{name:'Закрыть данные',exact:true}).click();
   await app.locator(`[data-stage=waiting] [data-task-key="${id}"]`).waitFor();
+}));
+
+test('Kanban opens task details on a single click and edits directly on a double click',()=>scenario(async(page,app)=>{
+  const card=app.locator('.board .ticket[data-task-key="demo-1"]').first();
+  const title=card.locator('.task-title');
+  const expected=await title.textContent();
+  const preview=app.getByRole('dialog',{name:'Просмотр задачи'});
+  await title.click();
+  await preview.waitFor();
+  await preview.getByRole('button',{name:'Закрыть данные'}).click();
+  for(const target of [title,card.locator('.ticket-meta')]) {
+    await target.dblclick({delay:110});
+    await app.getByRole('heading',{name:'Редактирование задачи',exact:true}).waitFor();
+    assert.equal(await app.getByLabel('Название',{exact:true}).inputValue(),expected);
+    assert.equal(await preview.isVisible(),false);
+    await app.getByRole('button',{name:'Назад без сохранения',exact:true}).click();
+  }
 }));
 
 test('Switching to Links or Kanban keeps the same unfinished task and its uploaded material',()=>scenario(async(page,app)=>{

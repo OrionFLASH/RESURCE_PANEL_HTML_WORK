@@ -21,6 +21,20 @@ test('All sections shows every visible group and fits their links on one desktop
   assert.ok(await groups.evaluateAll(nodes=>nodes.every((node,i)=>getComputedStyle(node).borderTopWidth!=='0px'&&(!i||node.getBoundingClientRect().top>nodes[i-1].getBoundingClientRect().bottom))));
   assert.equal(await page.locator('#catalog').getAttribute('data-pages'),'1');
   assert.ok(await board.evaluate(el=>el.scrollHeight<=el.parentElement.clientHeight+1),'All cards should fit at 1280×720');
+  const layout=()=>groups.evaluateAll(nodes=>nodes.map(group=>{
+    const grid=group.querySelector('.catalog-group-links');
+    const tiles=[...grid.querySelectorAll('.resource')];
+    const minLabel=Math.min(...tiles.map(tile=>tile.querySelector('.item-name').getBoundingClientRect().width));
+    const first=tiles[0].getBoundingClientRect();
+    const sameRow=tiles.filter(tile=>Math.abs(tile.getBoundingClientRect().top-first.top)<1);
+    return {group:group.querySelector('h2').dataset.section,minLabel,unused:grid.getBoundingClientRect().right-sameRow.at(-1).getBoundingClientRect().right};
+  }));
+  for(const [width,height] of [[1280,720],[1920,1080]]) {
+    await page.setViewportSize({width,height});
+    const metrics=await layout();
+    assert.ok(metrics.every(group=>group.minLabel>=72&&group.unused<=2),JSON.stringify({width,metrics}));
+  }
+  await page.setViewportSize({width:1280,height:720});
   await page.locator('#lock').click();
   await page.getByRole('button',{name:'Видимые разделы',exact:true}).click();
   const controls=page.locator('#pref-sections');

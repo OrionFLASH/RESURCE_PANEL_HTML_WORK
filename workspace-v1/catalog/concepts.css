@@ -204,7 +204,15 @@ html[data-theme="dark"] { color-scheme: dark; }
 .prototype #board-grid[data-style="sections"]{display:flex;flex-direction:column;gap:7px}
 .prototype .catalog-group{min-width:0;padding:4px;border:1px solid var(--stroke);border-color:color-mix(in srgb,var(--type) 32%,var(--stroke));border-radius:7px;background:var(--surface)}
 .prototype #board-grid[data-style="sections"] .catalog-group>.group-label{min-height:20px;margin-bottom:3px;padding-inline:5px;background:transparent;border:0;font-size:13px;font-weight:650}
-.prototype .catalog-group-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,112px),1fr));grid-auto-rows:29px;gap:3px}
+.prototype .catalog-group-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,176px),1fr));grid-auto-rows:29px;gap:3px}
+.prototype .catalog-group-links .item-name{overflow-wrap:normal;word-break:normal}
+@media (max-height:790px) and (min-width:900px) {
+  .prototype #board-grid[data-style="sections"]{gap:5px}
+  .prototype .catalog-group{padding:3px}
+  .prototype #board-grid[data-style="sections"] .catalog-group>.group-label{min-height:18px;margin-bottom:2px}
+  .prototype .catalog-group-links{grid-auto-rows:24px}
+  .prototype #board-grid[data-style="sections"] .catalog-group-links .item-name{display:block;white-space:nowrap;text-overflow:ellipsis}
+}
 .prototype .resource, .prototype .choice, .prototype .menu-option, .prototype .group-label {
   width: 100%;
   min-width: 0;

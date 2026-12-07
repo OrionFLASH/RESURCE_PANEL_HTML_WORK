@@ -93,6 +93,8 @@ button:not(.primary):hover,tbody tr:hover{background:var(--mint)}
 .mail-import-summary{border:1px solid var(--line);border-radius:7px;padding:9px;margin:8px 0}.mail-import-summary:empty{display:none}
 .ticket-assignments{margin-top:7px;padding-top:6px;border-top:1px solid var(--line);font-size:.75rem;overflow-wrap:anywhere}
 .ticket-assignments>strong,.assignment-summary{color:var(--sub);font-size:.75rem}
+.board .ticket[data-start-overdue]{border-inline-start:3px solid var(--task-amber)}
+.task-start-delay{width:fit-content;max-width:100%;padding:2px 5px;margin-top:4px;border-radius:4px;color:var(--task-amber);background:color-mix(in srgb,var(--task-amber) 13%,var(--sheet));font-size:.72rem;font-weight:650}
 .ticket-assignments summary{margin-top:4px;cursor:pointer;color:var(--accent)}
 .assignment-rows,.assignment-list,.delegation-stat ul{list-style:none;margin:4px 0 0;padding:0}
 .assignment-rows li+li{margin-top:4px}
@@ -107,3 +109,7 @@ button:not(.primary):hover,tbody tr:hover{background:var(--mint)}
 .delegation-stat p{color:var(--sub);font-size:.82rem}
 .delegation-stat ul{display:flex;flex-wrap:wrap;gap:6px 15px;font-size:.85rem}
 @media(max-width:620px){#quick{flex-wrap:wrap}#quick input{order:-1;flex:1 0 100%}}
+.lane.cancelled,.badge.cancelled,.stage-strip .cancelled,.flow-nodes .cancelled{--stage:#d89a9a;--wash:color-mix(in srgb,var(--sheet) 87%,#d89a9a)}
+.badge.cancelled,.stage-strip .cancelled,.flow-nodes .cancelled{color:var(--ink)}
+.board[data-show-cancelled]{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:1180px){.board[data-show-cancelled]{grid-template-columns:repeat(6,minmax(166px,1fr))}}

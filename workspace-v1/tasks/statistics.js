@@ -24,7 +24,7 @@
   const split=(...items)=>`<div class="analysis-split">${items.join('')}</div>`;
   const bar=(button,title,items,max,tone='')=>button(title,items,items.length,{className:`analysis-bar ${tone}`,html:`<span>${esc(title)}</span><span class="track"><i style="--w:${items.length/Math.max(1,max)*100}%"></i></span><b>${items.length}</b>`});
   const queue=(items,line)=>V.list(items.slice(0,5),line);
-  const openTask=t=>t.stage!=='done';
+  const openTask=t=>!['done','cancelled'].includes(t.stage);
   const overdue=(t,today)=>openTask(t)&&t.due&&t.due<today;
   function stageTotals(tasks,since,now) {
     const all=[], worked=[], waiting=[];
@@ -123,11 +123,11 @@
         const visible=unit==='percent'?`${round(share)}%`:matched.length;
         return button(`${name} · ${label}`,matched,matched.length,{className:`segment ${key}`,style:`--share:${share}%`,html:`<span>${visible}</span>`});
       }).join('')}</div><small>Всего: ${items.length}</small></div>`).join('');
-      const late=set.filter(t=>overdue(t,today)), open=set.filter(openTask), done=set.filter(t=>!openTask(t));
+      const late=set.filter(t=>overdue(t,today)), open=set.filter(openTask), done=set.filter(t=>t.stage==='done');
       const totals=strip(metric(button,'Открыто по проектам',open),metric(button,'Готово по проектам',done),metric(button,'Просрочено по проектам',late,'Среди открытых','warn'));
       const composition=panel('project-composition','Состав проектов',unit==='percent'?'Доля задач проекта, %':'Количество задач',`<div class="stat-legend">${stageEntries.map(([key])=>V.badge(key)).join('')}</div>${rows || V.empty()}`);
       const progress=panel('project-progress','Готовность проектов','Доля карточек в стадии «Готово»',projectRows.length?horizontal(projectRows.map(([name,items])=>{
-        const closed=items.filter(t=>!openTask(t)), percent=Math.round(closed.length/items.length*100);
+        const closed=items.filter(t=>t.stage==='done'), percent=Math.round(closed.length/items.length*100);
         return button(`${name} · доля завершённых`,closed,`${percent}%`,{className:'analysis-bar done',html:`<span>${esc(name)}</span><span class="track"><i style="--w:${percent}%"></i></span><b>${percent}%</b>`});
       })):V.empty());
       const risk=panel('project-risk','Риски по проектам','Просроченные и срочные открытые задачи',`<div class="report-scroll" tabindex="0" role="region" aria-label="Риски по проектам"><table class="mini-stat-table"><thead><tr><th scope="col">Проект</th><th scope="col">Просрочено</th><th scope="col">Высокий приоритет</th></tr></thead><tbody>${projectRows.map(([name,items])=>`<tr><th scope="row">${esc(name)}</th>${[['Просрочено',items.filter(t=>overdue(t,today))],['Высокий приоритет',items.filter(t=>openTask(t)&&t.priority==='high')]].map(([label,set])=>`<td>${button(`${name} · ${label}`,set,set.length,{className:'table-number',html:String(set.length)})}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="3">Нет задач в выборке.</td></tr>'}</tbody></table></div>`);
@@ -137,11 +137,11 @@
       const scope=filter.scope || 'open', basis=filter.basis || 'due', shape=filter.shape || 'heat';
       const settings=controls(select('basis','Считать по',[['due','Сроку задачи'],['follow','Дате напоминания']],basis)+select('scope','Какие задачи',[['open','Только открытые'],['all','Все стадии']],scope)+select('shape','Недельный график',[['heat','Тепловая карта'],['columns','Столбцы']],shape));
       const days=weekDays(today,ui.week);
-      const set=tasks.filter(t=>scope==='all' || t.stage!=='done');
+      const set=tasks.filter(t=>scope==='all' || openTask(t));
       const daily=days.map(d=>set.filter(t=>t[basis]===d));
       const max=Math.max(1,...daily.map(items=>items.length));
       const tiles=days.map((d,i)=>button(`${labels[i]} · ${short(d)}`,daily[i],daily[i].length,{className:`heat-day${today===d?' current':''}${daily[i].length?'':' heat-empty'}`,style:`${heat(daily[i].length,max)};--height:${daily[i].length/max*100}%`,html:`<span>${labels[i]}</span><time datetime="${d}">${short(d)}</time>${shape==='columns'?'<span class="week-column" aria-hidden="true"><i></i></span>':''}<b>${daily[i].length}</b>`})).join('');
-      const overdue=set.filter(t=>t.stage!=='done'&&t[basis]&&t[basis]<today), noDate=set.filter(t=>!t[basis]);
+      const overdue=set.filter(t=>openTask(t)&&t[basis]&&t[basis]<today), noDate=set.filter(t=>!t[basis]);
       const dated=set.filter(t=>t[basis]).sort((a,b)=>a[basis].localeCompare(b[basis]));
       const inWeek=dated.filter(t=>t[basis]>=days[0]&&t[basis]<=days.at(-1));
       const mark=strip(metric(button,'В выбранной неделе',inWeek),metric(button,'Просрочено вне зависимости от недели',overdue,'Только открытые','warn'),metric(button,'Без даты вне зависимости от недели',noDate));

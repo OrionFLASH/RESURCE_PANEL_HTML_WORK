@@ -18,7 +18,7 @@
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=38'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=46'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   function rpc(operation,raw,contactsRaw){
@@ -48,8 +48,10 @@
     linksDownload.disabled=!ok;
     linksState.textContent=changed?'Есть правки: скачайте links.js и замените файл в папке data/.':ok?'Каталог совпадает с файлом на диске. При необходимости можно скачать его копию.':'Каталог не загружен.';
     $('backup-nav').toggleAttribute('data-links-changed',changed);
+    backup.linksStatus(changed,ok);
   }
   linksDownload.addEventListener('click',()=>RP.admin.downloadLinks());
+  document.addEventListener('relief-links-download',()=>backup.rememberDownload('links.js'));
   document.addEventListener('relief-links-state',syncLinksBackup);
   document.addEventListener('DOMContentLoaded',syncLinksBackup);
   let showFiltersOnReady=previewFilters;
@@ -128,7 +130,7 @@
     if(e.data.contactRecovery)backup.recoverySignal('contacts');
     const reply=replies.get(e.data.backupReply);
     if(reply){clearTimeout(reply.timer);replies.delete(e.data.backupReply);if(e.data.error)reply.reject(Error(e.data.error));else reply.resolve(e.data.result);}
-    if(e.data.ready) {frameReady=true;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);sync();}
+    if(e.data.ready) {frameReady=true;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);backup.changed();sync();}
     if(e.data.noteTask&&noteTask){
       noteTask=null;
       if(area==='knowledge'){

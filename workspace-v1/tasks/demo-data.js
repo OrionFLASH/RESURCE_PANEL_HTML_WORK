@@ -55,14 +55,6 @@
       }
     }
     const today=localDate(now), offsetDate=offset=>M.day(Date.parse(today)+offset*D);
-    // Keep the 14 base fixtures intact; extend only the generated archive tasks.
-    for(const [id,offset,start,minutes] of [
-      ['archive-0-0',0,'09:00',120],['archive-0-2',0,'09:45',60],['archive-0-3',0,'10:15',75],
-      ['archive-0-4',0,'14:00',90],['archive-0-5',0,'16:30',45],['archive-0-7',0],
-      ['archive-0-6',-1,'10:00',45],['archive-1-5',-1,'13:30',30],['archive-0-1',1,'09:30',75],
-      ['archive-1-6',1,'12:00',45],['archive-1-7',2,'11:00',60],
-      ['archive-1-3',-4],['archive-1-4',5,'10:30',60]
-    ]) state.tasks.find(t=>t.id===id).plan={date:offsetDate(offset),...(start?{start,minutes}:{})};
     const archive=new Map(state.tasks.map(t=>[t.id,t]));
     const at=(date,time)=>new Date(`${date}T${time}`).getTime();
     const session=(date,start,end)=>({start:at(date,start),end:at(date,end)});
@@ -109,7 +101,7 @@
       stage('accept','Перепроверить мобильный экран','paused',[session(yesterday,'15:15','16:00')]),
       stage('extra','Повторить проверку на старом стенде','cancelled',[session(yesterday,'16:10','16:25')])
     ]);
-    // The date-only queue coexists with the old timed plan examples.
+    // Date-only task starts are separate from planned stage dates.
     archive.get('archive-0-0').startDate=offsetDate(1);
     const meeting=archive.get('archive-0-7');
     meeting.startDate=today;

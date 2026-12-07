@@ -47,7 +47,7 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
     await page.locator('#backup-badge').waitFor();
     await page.getByRole('button',{name:'Резервные копии',exact:true}).click();
     await page.getByRole('heading',{name:'Резервные копии',exact:true}).waitFor();
-    assert.match(await page.locator('#backup-changed').textContent(),/^Требуется копия: Задачи\./);
+    assert.match(await page.locator('#backup-changed').textContent(),/^Рабочий JS не обновлён: Задачи\./);
     if(!await nav.locator('#tasks-nav').evaluate(el=>el.open))await nav.locator('#tasks-nav summary').click();
     await nav.getByRole('button',{name:'Статистика',exact:true}).click();
     await frame.getByRole('heading',{name:'Статистика',exact:true}).waitFor();

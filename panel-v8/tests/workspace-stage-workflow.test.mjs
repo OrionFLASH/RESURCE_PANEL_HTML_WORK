@@ -36,6 +36,15 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     assert.equal(await app.locator(`.lane[data-stage=inbox] [data-task-key="${id}"]`).count(),0);
 
     const ready=app.locator(`.lane[data-stage=ready] [data-task-key="${id}"]`);
+    assert.equal(await ready.locator('.task-start-delay').count(),0);
+    await ready.locator('.task-title').click();
+    await app.locator('#utility [data-edit-task]').click();
+    await app.locator('#editor [name=startDate]').fill('2026-12-04');
+    await app.locator('#editor [name=due]').fill('2026-12-11');
+    await app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+    await ready.getByText('Начало просрочено · 3 дн.',{exact:true}).waitFor();
+    assert.equal(await ready.getAttribute('data-start-overdue'),'3');
+    assert.equal(await ready.locator('[data-deadline=overdue]').count(),0);
     await ready.locator('[data-work-op=begin]').click();
     const workDialog=app.locator('#work-dialog');
     await workDialog.locator('[name=title]').fill('Подготовить проверку');
@@ -44,6 +53,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     const active=app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`);
     const mainStage=active.locator('[data-work-stage]').filter({hasText:'Подготовить проверку'});
     await mainStage.locator('[data-work-op=pause]').waitFor();
+    assert.equal(await active.locator('.task-start-delay').count(),0);
 
     await active.getByRole('button',{name:'Добавить этап',exact:true}).click();
     await workDialog.locator('[name=title]').fill('Сверить результат');
@@ -87,12 +97,18 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await app.locator('#utility [data-edit-task]').click();
     await app.locator('#editor [data-work-op=add]').click();
     await workDialog.locator('[name=title]').fill('Собрать итоговый пакет');
-    await workDialog.locator('[name=plan]').fill('2026-12-07T15:00');
+    await workDialog.locator('[name=plan]').fill('2026-12-07T12:05');
     await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
     await app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
     const upcoming='Собрать итоговый пакет', reopened='Подготовить проверку';
     await ready.getByText(upcoming,{exact:true}).waitFor();
     await active.getByText(reopened,{exact:true}).waitFor();
+    const delayedStage=ready.locator('.work-stage').filter({hasText:upcoming});
+    assert.equal(await delayedStage.locator('.work-stage-delay').isVisible(),false);
+    await page.clock.fastForward(6*60000);
+    await delayedStage.getByText('Начало этапа просрочено · 1 мин.',{exact:true}).waitFor();
+    assert.equal(await ready.locator('.task-start-delay').count(),0);
+    assert.equal(await active.locator('.work-stage-delay:visible').count(),0);
     assert.equal(await active.getByText(upcoming,{exact:true}).count(),0);
     assert.equal(await ready.getByText(reopened,{exact:true}).count(),0);
     assert.deepEqual(await ready.locator('[data-work-lane]').evaluateAll(nodes=>nodes.map(node=>node.dataset.workLane)),['active','ready']);
@@ -108,6 +124,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await ready.getByText(upcoming,{exact:true}).waitFor();
     assert.equal(await done.count(),0,'An unstarted stage prevents completion');
     await ready.locator('[data-work-op=start]').click();
+    assert.equal(await active.locator('.work-stage-delay:visible').count(),0);
     await active.locator('[data-work-op=finish]').click();
     await done.waitFor();
     if(await done.locator('.work-disclosure').getAttribute('open')===null)await done.locator('.work-disclosure summary').click();
@@ -117,5 +134,23 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await ready.getByText('Добавленная проверка',{exact:true}).waitFor();
     assert.equal(await done.count(),0);
     assert.equal(await active.count(),0,'Adding a planned stage never starts a timer');
+    const cancelTitle='Отмена проверки';
+    await page.getByRole('button',{name:'Быстрая задача',exact:true}).click();
+    await app.getByLabel('Что нужно сделать?').fill(cancelTitle);
+    await app.getByRole('button',{name:'Добавить во входящие',exact:true}).click();
+    const queued=app.locator('.lane[data-stage=inbox] .ticket').filter({hasText:cancelTitle});
+    await queued.locator('[data-work-op=begin]').click();
+    await workDialog.locator('[name=title]').fill('Отменяемый этап');
+    await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+    const cancelledLane=app.locator('.lane[data-stage=cancelled]');
+    assert.equal(await cancelledLane.count(),0);
+    page.once('dialog',dialog=>dialog.accept());
+    await app.locator('.lane[data-stage=active] .ticket').filter({hasText:cancelTitle}).locator('[data-work-op=cancel]').click();
+    await app.getByRole('button',{name:'Отменено · 1',exact:true}).click();
+    const cancelled=cancelledLane.locator('.ticket').filter({hasText:cancelTitle});
+    await cancelled.getByRole('button',{name:'Вернуть в работу',exact:true}).click();
+    await app.locator('.lane[data-stage=active]').getByRole('button',{name:cancelTitle,exact:true}).waitFor();
+    await app.getByRole('button',{name:'Отменено · 0',exact:true}).click();
+    assert.equal(await cancelledLane.count(),0);
   }finally{await browser.close();}
 });

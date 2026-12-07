@@ -146,8 +146,9 @@ test('Saved delegations appear in every workspace view without becoming parent t
  await deadline.getByRole('button',{name:/Поручение: Прислать отчёт/}).click();
  await preview.getByText(title,{exact:true}).waitFor();
  await preview.getByRole('button',{name:'Закрыть данные'}).click();
+ await a.getByRole('button',{name:'Месяц',exact:true}).click();
  const month=a.locator(`[data-month-date="${today}"]`);
- await month.getByRole('button',{name:/Поручение:/}).waitFor();
+ await month.getByRole('button',{name:/Поручение: Прислать отчёт/}).waitFor();
  for(const scale of ['Квартал','Год']){
    await a.getByRole('button',{name:scale,exact:true}).click();
    const date=a.locator(`.calendar-mini [data-calendar-day="${today}"]`);

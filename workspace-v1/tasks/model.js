@@ -1,9 +1,9 @@
 (function (root) {
   'use strict';
   const work=typeof module!=='undefined'&&module.exports?require('./work-model.js'):root.ReliefWorkModel;
-  const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово' };
+  const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово', cancelled: 'Отменено' };
   const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча' };
-  const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса' };
+  const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса', tournament_update:'Обновление турнирв', tournament_setup:'Настройка турниров' };
   const cleanName = text => text.trim().replace(/\s+/gu,' ');
   const nameKey = text => cleanName(text).normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е');
   const typeChoices = state => [...Object.entries(types),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
@@ -12,35 +12,6 @@
   const day = time => new Date(time).toISOString().slice(0, 10);
   const validDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && day(Date.parse(v)) === v;
   const clock = minute => `${String(Math.floor(minute / 60)).padStart(2,'0')}:${String(minute % 60).padStart(2,'0')}`;
-  const minuteOf = time => Number(time.slice(0,2)) * 60 + Number(time.slice(3));
-  function planError(p) {
-    if (!p || !validDay(p.date)) return 'Укажите корректную плановую дату.';
-    if (p.start === undefined && p.minutes === undefined) return '';
-    if (typeof p.start !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(p.start) || !Number.isInteger(p.minutes) || p.minutes < 1)
-      return 'Укажите время начала и целую положительную длительность в минутах.';
-    return minuteOf(p.start) + p.minutes > 1440 ? 'План должен закончиться не позже 24:00 выбранного дня.' : '';
-  }
-  function planLabel(p) {
-    if (!p) return 'Не запланировано';
-    const date = p.date.split('-').reverse().join('.');
-    return p.start ? `${date}, ${p.start}–${clock(minuteOf(p.start) + p.minutes)} (${p.minutes} мин)` : `${date}, без времени`;
-  }
-  function planLoad(plans) {
-    const points = [];
-    for (const p of plans) if (p?.start) {
-      const start = minuteOf(p.start);
-      points.push([start,1],[start+p.minutes,-1]);
-    }
-    points.sort((a,b)=>a[0]-b[0]);
-    let busy=0, overlap=0, active=0, prev=0;
-    for (const [minute,delta] of points) {
-      if(active) busy+=minute-prev;
-      if(active>1) overlap+=minute-prev;
-      prev=minute;
-      active+=delta;
-    }
-    return {busy,overlap};
-  }
   function task(fields = {}, at = Date.now()) {
     return { id: uid(), title: '', stage: 'inbox', source: 'manual', project: '', priority: 'normal', context: '', done: '', next: '', from: '', sent: '', waitFor: '', expect: '', due: '', follow: '', depends: '', notes: '', files: [], created: at, events: [{ at, kind: 'create', to: 'inbox' }], ...fields };
   }
@@ -115,7 +86,7 @@
     return { version: 1, sample: true, tasks, contacts };
   }
   const prefix = '/* Маршруты · Задачи — снимок данных v1 */\nconst TASKS_SNAPSHOT = ';
-  const encode = (s, js = false) => (js ? prefix : '') + JSON.stringify(s, null, 2) + (js ? ';\n' : '\n');
+  const encode = (s, js = false) => (js ? prefix : '') + JSON.stringify({...s,tasks:s.tasks.map(({plan,...t})=>t)}, null, 2) + (js ? ';\n' : '\n');
   function decode(raw) {
     if (typeof raw !== 'string' || raw.length > 48 * 1024 * 1024) throw Error('Снимок слишком большой.');
     const s = JSON.parse(raw.startsWith(prefix) && raw.endsWith(';\n') ? raw.slice(prefix.length, -2) : raw);
@@ -127,8 +98,9 @@
     const fail = () => { throw Error('Снимок повреждён или использует неподдерживаемую схему.'); };
     if (!s || s.version !== 1 || typeof s.sample !== 'boolean' || !array(s.tasks, 5000) || !array(s.contacts, 5000)) fail();
     const named = value => str(value,150) && !!cleanName(value) && cleanName(value)===value;
-    // Older snapshots may already contain a custom ‘Встреча’; keep its ID readable.
-    const typeIds=new Set(Object.keys(types)), typeNames=new Set(Object.entries(types).filter(([id])=>id!=='meeting').map(([,name])=>nameKey(name)));
+    // Keep custom IDs readable when a matching label is added to the built-in directory.
+    const addedTypes=new Set(['meeting','tournament_update','tournament_setup']);
+    const typeIds=new Set(Object.keys(types)), typeNames=new Set(Object.entries(types).filter(([id])=>!addedTypes.has(id)).map(([,name])=>nameKey(name)));
     if(Object.hasOwn(s,'taskTypes')){
       if(!array(s.taskTypes,500))fail();
       for(const entry of s.taskTypes){
@@ -150,7 +122,7 @@
     }
     for (const t of s.tasks) {
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
-      if (Object.hasOwn(t,'plan') && planError(t.plan)) fail();
+      delete t.plan;
       if (Object.hasOwn(t,'startDate') && !validDay(t.startDate)) fail();
       if (Object.hasOwn(t,'stageWorkflow') && typeof t.stageWorkflow!=='boolean') fail();
       if (Object.hasOwn(t,'type') && !typeIds.has(t.type)) fail();
@@ -206,7 +178,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, minuteOf, planError, planLabel, planLoad, work };
+  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, work };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

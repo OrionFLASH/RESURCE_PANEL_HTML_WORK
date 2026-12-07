@@ -1819,6 +1819,13 @@
     var SEG_OPT = [["", "—"], ["ALPHA", "Alpha"], ["SIGMA", "Sigma"]];
     var OWN = ["id", "section", "title", "url", "env", "seg", "copy", "icon", "note", "fav", "favHide", "meet", "meetHide", "tool", "check"];
     function clone(o) { return JSON.parse(JSON.stringify(o)); }
+    function sameLinks(a,b) {
+      var snapshot = function (data) {
+        var d = RP.core.normalize(data);
+        return [d.version,d.sections,d.favorites,d.settings,d.links,d.adminScripts || []];
+      };
+      return window.ReliefBackupDiff ? ReliefBackupDiff.equal(snapshot(a),snapshot(b)) : RP.core.serializeLinks(a) === RP.core.serializeLinks(b);
+    }
     function W() { return A.work; }
     function idxOf(id) { for (var i = 0; i < W().links.length; i++) if (W().links[i].id === id) return i; return -1; }
     function linkById(id) { return W().links[idxOf(id)]; }
@@ -1833,7 +1840,7 @@
     function init() {
       if (A.work) return;
       A.base = clone(loadedLinks || S.data); A.work = clone(S.data); A.shown = clone(S.data);
-      A.n = restoredLinks ? 1 : 0;
+      A.n = restoredLinks && !sameLinks(A.work,A.base) ? 1 : 0;
     }
 
     // ----- Изменения: счётчик, предупреждение при закрытии вкладки, перерисовка страницы -----
@@ -1862,7 +1869,7 @@
         RP.status.set(l.id, undefined); delete S.st[l.id];
         if (checkable(l)) again = true;
       });
-      if (counted) A.n = RP.core.serializeLinks(W()) === RP.core.serializeLinks(A.base) ? 0 : A.n + 1;
+      if (counted) A.n = sameLinks(W(),A.base) ? 0 : A.n + 1;
       try {
         if(A.n)localStorage.setItem(linksCacheKey, JSON.stringify({base:RP.core.serializeLinks(A.base),work:W()}));
         else localStorage.removeItem(linksCacheKey);
@@ -2306,6 +2313,7 @@
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
       RP.toast("links.js скачан — замените " + linksPath() + " и обновите страницу", "export");
+      document.dispatchEvent(new CustomEvent('relief-links-download'));
     }
     function revert() {
       A.work = clone(A.base); A.n = 0; A.view = "list"; A.edit = null; A.secPick = null; A.draft = null;
@@ -2372,7 +2380,26 @@
       });
     }
 
-    RP.admin = { open: openAdmin, loadScript: loadScript, state: A, downloadLinks: download, linksChanged: function () { init(); return !!A.n; } };
+    RP.admin = { open: openAdmin, loadScript: loadScript, state: A, downloadLinks: download, linksChanged: function () { init(); return !!A.n; },
+      hasLinksDraft: function () { return Boolean(A.draft); },
+      backupLinks: function (raw) {
+        if (!A.work && !loadedLinks) throw Error('Текущий каталог ссылок недоступен.');
+        init();
+        var next = RP.core.normalize(raw), verdict = RP.core.validate(next);
+        if (!verdict.ok) throw Error('links.js: ' + verdict.errors[0]);
+        var before = W(), different = !sameLinks(before,next), saved = null;
+        try {
+          var cached = JSON.parse(localStorage.getItem(linksCacheKey));
+          if(cached?.work && RP.core.validate(cached.work).ok && !sameLinks(cached.work,before)) saved = cached.work;
+        } catch (_) {}
+        return {before, after: next, saved, different, apply: function () {
+          if (A.draft) throw Error('Сначала сохраните или отмените черновик ссылки.');
+          if (!different && !A.n && !saved) return;
+          A.base = clone(next); A.work = clone(next); A.n = 0; A.view = 'list'; A.edit = null; A.secPick = null;
+          apply(false);
+        }};
+      }
+    };
   })();
 
   // ---------- Версия (version.js) и сброс счётчиков открытий ----------

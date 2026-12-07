@@ -23,6 +23,10 @@ test('Projects and custom task types can exist without tasks and transfer via ta
     await type().waitFor();
     assert.equal(await type().locator('option').filter({hasText:'Инцидент'}).count(),1);
     assert.equal(await type().locator('option[value=meeting]').textContent(),'Встреча');
+    for(const label of ['Обновление турнирв','Настройка турниров']) {
+      await type().selectOption({label});
+      assert.equal(await type().locator('option:checked').textContent(),label);
+    }
     const add=async (button,name)=>{
       await app.getByRole('button',{name:button,exact:true}).click();
       await dialog().getByLabel('Название',{exact:true}).fill(name);

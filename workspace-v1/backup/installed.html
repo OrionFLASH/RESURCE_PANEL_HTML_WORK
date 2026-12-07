@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Проверка рабочих файлов</title></head><body>
+<script>
+  // Load only the same trusted scripts as normal startup, in a separate document.
+  const stamp=new URLSearchParams(location.search).get('check');
+  const files={tasks:['tasks-data.js',()=>window.RELIEF_TASKS_FILE ?? (typeof TASKS_SNAPSHOT==='undefined'?window.RELIEF_TASKS_FILE:TASKS_SNAPSHOT)],notes:['notes-data.js',()=>window.RELIEF_NOTES_FILE],contacts:['contacts-data.js',()=>window.RELIEF_CONTACTS_FILE],links:['links.js',()=>window.RP_LINKS],settings:['display-settings.js',()=>window.RELIEF_DISPLAY_SETTINGS]};
+  async function load(key,[name,read]){
+    const loaded=await new Promise(resolve=>{
+      const script=document.createElement('script');script.src='../data/'+name+'?check='+encodeURIComponent(stamp);
+      script.onload=()=>resolve(true);script.onerror=()=>resolve(false);document.head.append(script);
+    });
+    return [key,loaded?read():undefined];
+  }
+  Promise.all(Object.entries(files).map(([key,entry])=>load(key,entry))).then(entries=>{
+    parent.postMessage({kind:'relief-installed-files',stamp,files:Object.fromEntries(entries)},'*');
+  }).catch(()=>parent.postMessage({kind:'relief-installed-files',stamp,error:true},'*'));
+</script>
+</body></html>

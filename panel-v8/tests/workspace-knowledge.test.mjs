@@ -80,7 +80,7 @@ test('Local knowledge library is a peer of Tasks and preserves illustrated notes
     const copies=page.getByRole('button',{name:'Резервные копии',exact:true});
     const importNotes=async(name,buffer)=>{
       await copies.click();
-      await page.getByLabel('Выбрать файл копии').setInputFiles({name,mimeType:'application/json',buffer});
+      await page.locator('#backup-file-notes').setInputFiles({name,mimeType:'application/json',buffer});
       await page.getByRole('button',{name:'Подтвердить восстановление'}).click();
       await page.getByText(/Восстановление завершено/).waitFor();
       await open.click();

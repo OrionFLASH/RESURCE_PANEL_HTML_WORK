@@ -12,7 +12,7 @@ test('Backup fits a desktop screen with help and import review separate',async()
   await pane.waitFor();
   async function fits(){
    assert.ok(await pane.evaluate(el=>el.scrollHeight<=el.clientHeight+1),'Backup should not need a vertical scroll');
-   for(const selector of ['[data-js=tasks]','#backup-links-download','[data-js=display-settings]','[data-copy=all]','[data-copy=contacts]','.backup-picker']){
+   for(const selector of ['#backup-reread','[data-js=tasks]','#backup-links-download','[data-js=display-settings]','[data-copy=all]','[data-copy=contacts]','#backup-file-all','#backup-file-tasks','#backup-file-notes','#backup-file-contacts']){
     const box=await pane.locator(selector).boundingBox();
     assert.ok(box && box.y>=0 && box.y+box.height<=page.viewportSize().height,`${selector} fits in the viewport`);
    }

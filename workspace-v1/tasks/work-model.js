@@ -5,12 +5,22 @@
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
   const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||Boolean(t.workStages);
+  function stageStartDelay(s,now){
+    return s.status==='ready'&&!s.sessions.length&&s.plan!==undefined&&now>s.plan?Math.max(1,Math.floor((now-s.plan)/60000)):0;
+  }
+  function startDelay(t,today){
+    if(!t.startDate||t.startDate>=today)return 0;
+    const stages=items(t);
+    if(!stages.some(s=>s.status==='ready')||stages.some(s=>s.sessions.length||!['ready','cancelled'].includes(s.status)))return 0;
+    return (Date.parse(today)-Date.parse(t.startDate))/86400000;
+  }
   function stageLane(t,s,today,started=items(t).some(x=>x.sessions.length)){
     if(s.status==='running')return 'active';
     if(s.status==='paused')return 'waiting';
+    if(s.status==='cancelled')return 'cancelled';
     if(s.status!=='ready')return 'done';
-    const day=s.plan===undefined?t.startDate:dateKey(new Date(s.plan));
-    return (started||(day&&day<=today))?'ready':'inbox';
+    const day=s.plan===undefined?null:dateKey(new Date(s.plan));
+    return (started||(t.startDate&&t.startDate<=today)||(day&&day<=today))?'ready':'inbox';
   }
   function lanes(t,today){
     if(!managed(t))return [t.stage];
@@ -19,7 +29,7 @@
     const result=['active','waiting','ready','inbox'].filter(lane=>visible.has(lane));
     if(result.length)return result;
     if(stages.every(s=>s.status==='done'||s.status==='cancelled')&&stages.some(s=>s.status==='done'))return ['done'];
-    if(stages.some(s=>s.sessions.length))return ['ready'];
+    if(stages.every(s=>s.status==='cancelled'))return ['cancelled'];
     return [t.startDate&&t.startDate<=today?'ready':'inbox'];
   }
   const current=tasks=>{
@@ -52,7 +62,7 @@
   }
   function action(tasks,t,id,op,now=Date.now()){
     const stages=items(t), s=stages.find(stage=>stage.id===id);
-    if(!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:['start'],cancelled:[]}[s.status]?.includes(op)))return false;
+    if(!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:['start'],cancelled:['start']}[s.status]?.includes(op)))return false;
     const active=current(tasks);
     if((active&&now<active.stage.sessions.at(-1).start)||s.sessions.some(p=>(p.end??p.start)>now))return false;
     if(op==='start'){
@@ -104,14 +114,13 @@
       if(!periods.length)continue;
       const first=periods.reduce((a,p)=>Math.min(a,p.start),Infinity);
       if(first<since||first>now)continue;
-      const plannedDay=t.startDate||t.plan?.date, timed=!t.startDate&&t.plan?.start;
-      const plan=plannedDay?new Date(`${plannedDay}T${timed||'00:00'}`).getTime():null;
-      const delta=plan===null?null:timed?Math.floor(first/60000)-Math.floor(plan/60000):Math.round((Date.parse(dateKey(new Date(first)))-Date.parse(plannedDay))/86400000)*1440;
+      const plan=t.startDate?new Date(`${t.startDate}T00:00`).getTime():null;
+      const delta=plan===null?null:Math.round((Date.parse(dateKey(new Date(first)))-Date.parse(t.startDate))/86400000)*1440;
       rows.push({t,first,plan,delta});
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane};
+  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

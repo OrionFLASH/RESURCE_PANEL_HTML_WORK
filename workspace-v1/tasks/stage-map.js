@@ -1,33 +1,54 @@
-/* The task → work stage → person branch of the dependency map. */
+/* Focused branches off each task; inter-task prerequisites are rendered separately. */
 (function () {
   'use strict';
   const M=TaskModel, {esc,open,badge,short,empty,assignmentLabel}=TaskViews;
+  const dateTime=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
+  const pendingRequest=s=>s.status==='paused'?s.request:null;
+
+  function edge(kind,label,direction='forward') {
+    const readable=direction==='reverse'?'От человека к задаче: ':kind==='request'?'От этапа к человеку: ':kind==='stage'?'От задачи к этапу: ':'От задачи к человеку: ';
+    return `<div class="stage-map-edge" data-map-edge="${kind}" data-map-direction="${direction}"><span class="sr">${readable}</span><span>${label}</span><span class="stage-map-arrow" aria-hidden="true"></span></div>`;
+  }
+
+  function personNode(p) {
+    return `<details class="stage-map-node stage-map-person" data-map-person="${esc(p.id)}"><summary>${esc(p.name)}</summary><p>${esc(p.team||'Без команды')}${p.sigma?`<br>Сигма: ${esc(p.sigma)}`:''}${p.alpha?`<br>Альфа: ${esc(p.alpha)}`:''}</p></details>`;
+  }
+
+  function stageBranch(s,contacts) {
+    const request=pendingRequest(s), contact=request&&contacts.get(request.person);
+    const facts=[s.plan===undefined?'':`Начало по плану: ${dateTime.format(s.plan)}`,s.due===undefined?'':`Срок: ${dateTime.format(s.due)}`,`Рабочие интервалы: ${s.sessions.length}`];
+    const requestBranch=contact?`<div class="stage-map-request stage-map-branch">${edge('request','Запрос данных')}<div>${personNode(contact)}<p>${esc(request.text)}</p></div></div>`:request?`<p class="stage-map-facts">Запрос данных: ${esc(request.text)} · Контакт недоступен</p>`:'';
+    return `<li class="stage-map-branch">${edge('stage','Этап работы')}<details class="stage-map-stage" data-map-stage="${esc(s.id)}"${request?' open':''}><summary class="stage-map-node"><strong>${esc(s.title)}</strong><small>${esc(M.work.statuses[s.status])}${request?' · ждёт данные':''}</small></summary>${requestBranch}<p class="stage-map-facts">${esc(facts.filter(Boolean).join(' · '))}</p></details></li>`;
+  }
+
+  function taskLinks(t,contacts) {
+    const links=[...new Set(M.senders(t))].map(id=>({id,kind:'sender',label:'Поставил задачу',direction:'reverse'}));
+    for(const a of M.assignments(t)){
+      const relation=a.kind==='wait'
+        ?{kind:'response',label:a.status==='open'?'Ждём ответа':'Ответ получен',direction:'reverse'}
+        :{kind:'assignment',label:'Поручение',direction:'forward'};
+      links.push({...relation,id:a.person,text:assignmentLabel(a)});
+    }
+    return links.flatMap(({id,...link})=>contacts.has(id)?[{...link,contact:contacts.get(id)}]:[]);
+  }
 
   function render({tasks,people,today}) {
     const contacts=new Map(people.map(p=>[p.id,p]));
-    function person(id) {
-      const p=contacts.get(id);
-      if(!p) return '<span>Контакт недоступен</span>';
-      return `<details class="stage-map-person" data-map-person="${esc(id)}"><summary>${esc(p.name)}</summary><p>${esc(p.team||'Без команды')}${p.sigma?`<br>Сигма: ${esc(p.sigma)}`:''}${p.alpha?`<br>Альфа: ${esc(p.alpha)}`:''}</p></details>`;
-    }
-    const arrow='<span class="stage-map-arrow" aria-hidden="true">→</span>';
-    const relation=(label,id,text='')=>`<div class="stage-map-relation"><span>${esc(label)}</span>${arrow}${person(id)}${text?`<p>${esc(text)}</p>`:''}</div>`;
-    const waiting=s=>s.status==='paused'&&s.request;
     const groups=tasks.map(t=>{
-      const stages=M.work.items(t);
-      return {t,stages,requests:stages.filter(waiting).length};
+      // The model also provides a placeholder for starting work. It is not a saved stage.
+      const stages=t.workStages||[];
+      return {t,stages,requests:stages.filter(pendingRequest).length,links:taskLinks(t,contacts)};
     }).sort((a,b)=>Number(Boolean(b.requests))-Number(Boolean(a.requests)));
-    const nodes=groups.map(({t,stages,requests})=>{
-      const senders=M.senders(t), assignments=M.assignments(t);
-      const stageNodes=stages.map(s=>{
-        const request=waiting(s);
-        return `<li><details class="stage-map-stage" data-map-stage="${esc(s.id)}"${request?' open':''}><summary><strong>${esc(s.title)}</strong> <small>${esc(M.work.statuses[s.status])}${request?' · ждёт данные':''}</small></summary>${request?relation('Запрос данных этапа',request.person,request.text):'<p class="stage-map-no-request">У этапа нет открытого запроса данных.</p>'}</details></li>`;
-      }).join('');
-      const taskLinks=senders.map(id=>relation('Поставил задачу',id)).concat(assignments.map(a=>relation(a.kind==='wait'?(a.status==='open'?'Ждём ответа по задаче':'Ответ по задаче получен'):'Поручение по задаче',a.person,assignmentLabel(a)))).join('');
+    const firstBranch=groups.find(group=>group.stages.length||group.links.length);
+    const nodes=groups.map(group=>{
+      const {t,stages,requests,links}=group;
       const lanes=today?M.work.lanes(t,today):[t.stage];
-      return `<article class="map-node stage-map-task" data-map-task="${esc(t.id)}"><header>${open(t)}${lanes.map(badge).join('')}${t.startDate?`<small>Начало: <time datetime="${esc(t.startDate)}">${esc(short(t.startDate))}</time></small>`:''}</header><details class="stage-map-branches"${requests?' open':''}><summary>Этапы · ${stages.length}${requests?` · запросы данных: ${requests}`:''}</summary><ul aria-label="Этапы работы">${stageNodes}</ul>${taskLinks?`<details class="stage-map-task-people"><summary>Люди, связанные с задачей</summary>${taskLinks}</details>`:''}</details></article>`;
+      const branches=stages.map(s=>stageBranch(s,contacts)).concat(links.map(({kind,label,direction,contact,text})=>
+        `<li class="stage-map-branch">${edge(kind,label,direction)}<div>${personNode(contact)}${text?`<p>${esc(text)}</p>`:''}</div></li>`)).join('');
+      const counts=[stages.length?`этапы: ${stages.length}`:'',links.length?`связи с людьми: ${links.length}`:'',requests?`запросы данных: ${requests}`:''].filter(Boolean).join(' · ');
+      return `<article class="stage-map-task" data-map-task="${esc(t.id)}"><header class="stage-map-node"><span class="stage-map-kind">Задача</span>${open(t)}<div>${lanes.map(badge).join('')}${t.startDate?`<small>Начало: <time datetime="${esc(t.startDate)}">${esc(short(t.startDate))}</time></small>`:''}</div></header>${branches?`<details class="stage-map-branches"${requests||group===firstBranch?' open':''}><summary>Связи · ${counts}</summary><ul role="list">${branches}</ul></details>`:'<p class="stage-map-facts">Нет этапов и связей с людьми.</p>'}</article>`;
     }).join('');
-    return `<section class="panel map-paper stage-map" aria-labelledby="stage-map-title"><div class="section-head"><h2 id="stage-map-title">Задачи, этапы и люди</h2><span>Раскройте этап или контакт, чтобы увидеть детали</span></div><div class="stage-map-grid">${nodes||empty()}</div></section>`;
+    return `<section class="panel map-paper stage-map" aria-labelledby="stage-map-title"><div class="section-head"><h2 id="stage-map-title">Задачи, этапы и люди</h2><span>Стрелки показывают направление связи. Раскройте ветку, этап или контакт для деталей.</span></div><div class="stage-map-grid">${nodes||empty()}</div></section>`;
   }
 
   window.TaskStageMap={render};
