@@ -196,6 +196,11 @@ html[data-theme="dark"] { color-scheme: dark; }
   gap: var(--gap);
 }
 .prototype #board-grid[data-flow="column"] { grid-auto-flow: column; }
+.prototype #board-body[data-fit-all]{overflow:auto;scrollbar-width:thin}
+.prototype #board-grid[data-fit-all] :is(.item-name,.group-label){font-size:var(--fit-font,12px);line-height:1.08}
+.prototype #board-grid[data-fit-all] .group-label{margin:0;gap:3px;padding:1px 3px}
+.prototype #board-grid[data-fit-all] .group-label .ui-i{width:12px;height:12px}
+.prototype #board-grid[data-fit-all] .group-label>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prototype .resource, .prototype .choice, .prototype .menu-option, .prototype .group-label {
   width: 100%;
   min-width: 0;

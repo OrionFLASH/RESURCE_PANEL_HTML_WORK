@@ -34,4 +34,6 @@ main{padding:26px clamp(16px,2.5vw,37px) 35px;min-width:0;max-width:1680px;width
 .lane [data-ticket-stage]{width:100%;margin-top:.45rem;cursor:pointer;font-size:.8rem}
 .lane.lane-drop-active{outline:2px solid var(--relief-accent);outline-offset:-2px}
 .ticket.ticket-dragging{opacity:.45}
+.sender-row{display:flex;flex-wrap:wrap;align-items:end;gap:.5rem;margin-block:.5rem}
+.sender-row label{flex:1 1 12rem}
 .ticket-drag-ghost{position:fixed;inset:0 auto auto 0;max-width:17rem;padding:.65rem .85rem;border:1px solid var(--relief-accent);border-radius:.6rem;background:var(--relief-paper);color:var(--relief-type);box-shadow:0 6px 22px #0004;z-index:200;pointer-events:none}

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
-test('A new meeting and its icon survive reload and installation in catalog/links.js',async()=>{
+test('A new meeting and its icon survive reload and installation in data/links.js',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'relief-links-'));
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
   try {
@@ -43,7 +43,7 @@ test('A new meeting and its icon survive reload and installation in catalog/link
       await p.locator('#board [data-catalog-link]').filter({hasText:'Проверочная встреча'}).waitFor();
     };
     await findMeeting(page);
-    await download.saveAs(join(dir,'catalog','links.js'));
+    await download.saveAs(join(dir,'data','links.js'));
     const fresh=await browser.newPage({viewport:{width:1440,height:1000}});fresh.setDefaultTimeout(3500);
     await fresh.goto(url);
     await findMeeting(fresh);

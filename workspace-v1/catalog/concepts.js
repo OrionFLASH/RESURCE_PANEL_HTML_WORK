@@ -259,6 +259,7 @@
   }
 
   function depiction(links) {
+    if(state.view==='sections')return {style:'sections',entries:clusters(ui.data.sections.map(section=>({id:section.id,label:section.name,icon:section.icon,links:links.filter(link=>link.section===section.id)})))};
     if (state.view === "favorite") return { entries: favoriteLinks(links), fallback: "По этим условиям в избранном ничего нет." };
     if (state.view === "meetings") return { entries: links.filter((link) => link.meet) };
     if (state.view === "health") return availability(links);
@@ -305,6 +306,15 @@
     const useTiles = model.style === "regular";
     const presets = window.innerWidth >= 740 && (!useTiles || model.entries.length > 30) ? compact : spacious;
     return { presets, max: useTiles ? 92 : 58, columns: Infinity, flow: useTiles ? "row" : "column" };
+  }
+
+  function fitAllSections(total,width,height){
+    const minRow=22, maxRow=39, minWidth=width<520?112:108;
+    const maxColumns=Math.max(1,Math.floor((width+gap)/(minWidth+gap)));
+    const minRows=Math.max(1,Math.floor((height+gap)/(minRow+gap)));
+    const columns=Math.min(maxColumns,Math.max(1,Math.ceil(total/minRows)));
+    const rows=Math.max(1,Math.ceil(total/columns));
+    return {columns,capacity:Math.max(1,total),rowHeight:Math.max(minRow,Math.min(maxRow,Math.floor((height+gap)/rows)-gap))};
   }
 
   function drawGrid(grid, config, shape, rows) {
@@ -513,7 +523,9 @@
     const grid = $("#board-grid");
     let { entries } = model;
     let config = boardConfig(model);
-    let shape = fit(entries.length, board.clientWidth, board.clientHeight, config.presets, config.max, config.columns);
+    const fitEverything=model.style==='sections'||state.view==='all'||Boolean(state.section);
+    board.toggleAttribute('data-fit-all',fitEverything);
+    let shape = fitEverything?fitAllSections(entries.length,board.clientWidth,board.clientHeight):fit(entries.length,board.clientWidth,board.clientHeight,config.presets,config.max,config.columns);
     if (model.plain && entries.length > shape.capacity) {
       entries = model.plain;
       shape = fit(entries.length, board.clientWidth, board.clientHeight, config.presets, config.max, config.columns);
@@ -534,6 +546,8 @@
     const rows = Math.ceil(shown.length / shape.columns);
     drawGrid(grid, config, shape, rows);
     grid.dataset.style = model.style || "catalog";
+    grid.toggleAttribute('data-fit-all',fitEverything);
+    if(fitEverything)grid.style.setProperty('--fit-font',Math.max(11,Math.min(14,shape.rowHeight*.46))+'px');
     grid.dataset.dense = String(shape.rowHeight < 49);
     const html = shown.map((item) => gridItem(item, previewLimit)).join("");
     const empty = model.fallback || (ui.off.length === ui.data.sections.length && state.view !== "all" ?
@@ -831,10 +845,8 @@
         if (state.menu) ui.closeLayer();
         state.section = id;
         state.choice = id;
-        if (["favorite", "meetings", "health"].includes(state.view)) {
-          state.view = "layout";
-          paintViews();
-        }
+        state.view=id?'layout':'sections';
+        paintViews();
         restart();
         break;
       case "page":

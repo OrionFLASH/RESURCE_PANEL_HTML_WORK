@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isAbsolute,relative,resolve} from 'node:path';
 import {readFile} from 'node:fs/promises';
-import M from '../../workspace-v1/model.js';
+import M from '../../workspace-v1/tasks/model.js';
 const {chromium,webkit}=createRequire(import.meta.url)('../../node_modules/playwright');
 const root=resolve(process.env.WORKSPACE_ROOT || fileURLToPath(new URL('../../workspace-v1/',import.meta.url)));
 const entry=pathToFileURL(resolve(root,'index.html'));

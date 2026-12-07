@@ -49,7 +49,7 @@
     if(!rows.some(n=>n.id===picked))picked=rows[0]?.id||'';
     $('knowledge-list').innerHTML=rows.map(n=>`<button type="button" data-note="${esc(n.id)}" aria-pressed="${n.id===picked}"><strong>${esc(n.title)}</strong><small>${S.kinds[n.kind]}${n.topic?` · ${esc(n.topic)}`:''}</small></button>`).join('')||`<p>${notes.length?'Нет совпадений':'Пока нет записей'}</p>`;
     const n=find(picked), reader=$('knowledge-reader');
-    reader.innerHTML=n?`<div class="knowledge-reader-head"><div><small>${S.kinds[n.kind]}${n.topic?` · ${esc(n.topic)}`:''} · ${date.format(n.updated)}</small><h3>${esc(n.title)}</h3></div><button type="button" class="control" data-knowledge="edit">Редактировать</button></div>${contents(n)}`:'<p class="knowledge-empty">Здесь откроется выбранная запись. Чтобы сохранить материал, нажмите «Новая запись».</p>';
+    reader.innerHTML=n?`<div class="knowledge-reader-head"><div><small>${S.kinds[n.kind]}${n.topic?` · ${esc(n.topic)}`:''} · ${date.format(n.updated)}</small><h3>${esc(n.title)}</h3></div><div class="backup-actions"><button type="button" class="control" data-knowledge="create-task">Создать задачу</button><button type="button" class="control" data-knowledge="edit">Редактировать</button></div></div>${contents(n)}`:'<p class="knowledge-empty">Здесь откроется выбранная запись. Чтобы сохранить материал, нажмите «Новая запись».</p>';
   }
   const status=text=>{feedback.textContent=text;};
   function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();const href=a.href;a.remove();setTimeout(()=>URL.revokeObjectURL(href),3000);}
@@ -154,6 +154,13 @@
     if(b.dataset.note!==undefined){picked=b.dataset.note;render();[...$('knowledge-list').children].find(el=>el.dataset.note===picked)?.focus({preventScroll:true});}
     if(b.dataset.knowledge==='new')edit();
     if(b.dataset.knowledge==='edit'&&find(picked))edit(find(picked));
+    if(b.dataset.knowledge==='create-task'){
+      const n=find(picked);if(!n)return;
+      const steps=(n.steps||[]).map((s,i)=>`${i+1}. ${[s.title,s.text].filter(Boolean).join('\n')}`);
+      const links=(n.links||[]).map(l=>[l.label,l.url].filter(Boolean).join(' — '));
+      const context=[`${S.kinds[n.kind]}: ${n.title}`,n.text,steps.join('\n'),links.join('\n')].filter(Boolean).join('\n\n');
+      document.dispatchEvent(new CustomEvent('relief-note-to-task',{detail:{title:(n.kind==='bug'?'Исправить: ':'')+n.title,context}}));
+    }
     if(b.dataset.knowledge==='reset'){kind='';search.value='';topic.value='';render();}
 
     if(b.dataset.file!==undefined){const file=find(picked)?.files[Number(b.dataset.file)];if(file)download(new Blob([Uint8Array.from(atob(file.data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}),file.name);}

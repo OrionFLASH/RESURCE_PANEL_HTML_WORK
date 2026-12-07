@@ -124,6 +124,19 @@ test('Local knowledge library is a peer of Tasks and preserves illustrated notes
     await rail.locator('#tasks-nav > summary').click();
     await title.waitFor();
     assert.equal(await title.inputValue(),'Несохранённая задача');
+    page.once('dialog',prompt=>prompt.accept());
+    await tasks.getByRole('button',{name:'Назад без сохранения'}).click();
+    await tasks.locator('#editor').waitFor({state:'hidden'});
+    await page.goto(new URL('index.html?mode=demo#demo-notes',root).href);
+    await pane.getByRole('button',{name:/Герои продаж/}).first().click();
+    const reader=page.locator('#knowledge-reader');
+    const noteTitle=await reader.getByRole('heading',{level:3}).textContent();
+    await reader.getByRole('button',{name:'Создать задачу'}).click();
+    await title.waitFor();
+    assert.ok((await title.inputValue()).includes(noteTitle));
+    assert.match(await tasks.getByLabel('Контекст / текст письма или чата').inputValue(),/Проверка перед отправкой итоговой сводки/);
+    await tasks.getByRole('button',{name:'Сохранить и вернуться'}).click();
+    await tasks.locator('.lane[data-stage=inbox]').getByRole('button',{name:noteTitle,exact:true}).waitFor();
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 });

@@ -14,10 +14,11 @@
   const demo=mode==='demo'||['#demo','#demo-statistics','#demo-calendar','#demo-editor','#demo-timeline','#demo-notes'].includes(location.hash);
   let area='links', view='board', ready=false, loadTimer;
   let frameReady=false, request=0, editorDraft=false;
+  let noteTask=null;
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='task-view.html?embed=1&v=21'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=22'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   function rpc(operation,raw,contactsRaw){
@@ -31,6 +32,12 @@
     });
   }
   const backup=ReliefBackup.mount({demo,rpc});
+  document.addEventListener('relief-note-to-task',e=>{
+    if(area!=='knowledge'||noteTask)return;
+    noteTask={command:'note-to-task',note:e.detail};
+    loadFrame();
+    if(frameReady)post(noteTask);
+  });
   const linksDownload=$('backup-links-download'), linksState=$('backup-links-state');
   function syncLinksBackup(){
     const ok=document.body.dataset.ready==='1'&&Boolean(window.RP?.admin);
@@ -39,7 +46,7 @@
     marker.hidden=!changed;
     marker.parentElement.toggleAttribute('data-needs-update',changed);
     linksDownload.disabled=!ok;
-    linksState.textContent=changed?'Есть правки: скачайте links.js и замените файл в папке catalog.':ok?'Каталог совпадает с файлом на диске. При необходимости можно скачать его копию.':'Каталог не загружен.';
+    linksState.textContent=changed?'Есть правки: скачайте links.js и замените файл в папке data/.':ok?'Каталог совпадает с файлом на диске. При необходимости можно скачать его копию.':'Каталог не загружен.';
     $('backup-nav').toggleAttribute('data-links-changed',changed);
   }
   linksDownload.addEventListener('click',()=>RP.admin.downloadLinks());
@@ -121,7 +128,14 @@
     if(e.data.contactRecovery)backup.recoverySignal('contacts');
     const reply=replies.get(e.data.backupReply);
     if(reply){clearTimeout(reply.timer);replies.delete(e.data.backupReply);if(e.data.error)reply.reject(Error(e.data.error));else reply.resolve(e.data.result);}
-    if(e.data.ready) {frameReady=true;for(const entry of replies.values())post(entry.message);sync();}
+    if(e.data.ready) {frameReady=true;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);sync();}
+    if(e.data.noteTask&&noteTask){
+      noteTask=null;
+      if(area==='knowledge'){
+        if(e.data.noteTask==='opened')choose('tasks','editor');
+        else $('knowledge-status').textContent='У вас уже есть черновик задачи. Сохраните или отмените его, затем снова нажмите «Создать задачу».';
+      }
+    }
     if(area==='tasks'&&typeof e.data.navigate==='string') {
       if(e.data.navigate==='links') {
         choose('links','board');
