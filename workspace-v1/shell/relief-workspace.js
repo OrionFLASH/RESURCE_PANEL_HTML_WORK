@@ -109,6 +109,7 @@
     } else if(area==='links') links.open=true;
     for(const b of $('task-sections').children) b.setAttribute('aria-pressed',String(taskMode&&b.dataset.taskView===view));
     if(area!=='links') for(const b of $('link-sections').querySelectorAll('button')) b.setAttribute('aria-pressed','false');
+    if(changed&&area==='links') document.dispatchEvent(new Event('relief-links-shown'));
     if(changed) requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
   }
   frame.addEventListener('load',sync);

@@ -53,3 +53,40 @@ test('All sections shows every visible group and fits their links on one desktop
   assert.equal(await board.locator('[data-catalog-link]').count(),all.length);
  }finally{await browser.close();}
 });
+
+test('Returning from Kanban keeps route cards and All sections at their visible sizes',async()=>{
+ const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+ try {
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  await page.route(/^https?:\/\//,route=>route.abort());
+  await page.goto(new URL('../../workspace-v1/index.html',import.meta.url).href);
+  const links=page.locator('#links-nav > summary');
+  const allSections=page.getByRole('button',{name:'Все разделы',exact:true});
+  const grid=page.locator('#board-grid');
+  const rowHeight=()=>grid.evaluate(el=>parseFloat(el.style.getPropertyValue('--row-height')));
+  const cardHeight=selector=>grid.locator(selector).first().evaluate(el=>el.offsetHeight);
+  const waitForLayout=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await grid.locator('.link-panel [data-catalog-link]').first().waitFor();
+  await waitForLayout();
+  const routesHeight=await cardHeight('.link-panel');
+  assert.ok(routesHeight>100);
+  const visibleRowHeight=await rowHeight();
+
+  await page.locator('#tasks-nav > summary').click();
+  const kanban=page.frameLocator('#tasks-pane').getByRole('heading',{name:'Канбан',exact:true});
+  await kanban.waitFor();
+  await waitForLayout();
+  assert.equal(await rowHeight(),visibleRowHeight,'Hidden catalog must not replace the visible row height');
+
+  await links.click();
+  assert.equal(await cardHeight('.link-panel'),routesHeight);
+  await allSections.click();
+  const sectionCardHeight=await cardHeight('.catalog-group [data-catalog-link]');
+  assert.ok(sectionCardHeight>=24);
+  await page.getByRole('button',{name:'Канбан',exact:true}).click();
+  await kanban.waitFor();
+  await waitForLayout();
+  await allSections.click();
+  assert.equal(await cardHeight('.catalog-group [data-catalog-link]'),sectionCardHeight);
+ }finally{await browser.close();}
+});

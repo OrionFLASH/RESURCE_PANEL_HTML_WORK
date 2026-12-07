@@ -518,6 +518,8 @@
     paintQuickAccess();
     paintSections();
     paintScope(model);
+    // The rail is shared with Tasks, but a hidden board has no sizes to fit.
+    if ($("#board").hidden) return;
     paintMast(model, links);
 
     const grid = $("#board-grid");
@@ -1050,6 +1052,7 @@
       observer.observe(target, { subtree: true, childList: true, attributes: true });
     }
     new ResizeObserver(scheduleRender).observe($("#catalog"));
+    document.addEventListener("relief-links-shown", repaint);
     window.addEventListener("resize", setViewport);
     window.visualViewport?.addEventListener("resize", setViewport);
     setViewport();
