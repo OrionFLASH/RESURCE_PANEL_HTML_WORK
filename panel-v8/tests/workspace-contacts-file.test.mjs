@@ -47,6 +47,9 @@ test('Contacts have an independent startup file and delegation composes a two-ad
   await page.getByText(/Рабочий JS не обновлён: Контакты/).waitFor();
   const fresh=await browser.newPage();fresh.setDefaultTimeout(6000);await fresh.goto(entry+'#tasks');
   const app=fresh.frameLocator('#tasks-pane');await fresh.getByRole('button',{name:'Контакты',exact:true}).click();
+  const topAdd=app.getByRole('dialog').getByRole('button',{name:'Добавить сотрудника',exact:true});
+  await topAdd.waitFor();
+  assert.equal(await topAdd.evaluate(el=>el.parentElement.nextElementSibling.classList.contains('contact-list')),true);
   await app.getByRole('button',{name:/Иван Иванов/}).click();
   assert.equal(await app.getByLabel('Должность').inputValue(),'Аналитик');
   assert.equal(await app.getByLabel('Имя',{exact:true}).inputValue(),'Иван');
@@ -55,6 +58,8 @@ test('Contacts have an independent startup file and delegation composes a two-ad
   assert.equal(await app.getByLabel('Табельный номер',{exact:true}).inputValue(),'00000042');
   assert.equal(await app.getByLabel('СберЧат').inputValue(),'@ivan');
   assert.match(await app.getByRole('link',{name:'Сигма: sigma@example.com'}).getAttribute('href'),/^mailto:sigma@example\.com\?/);
+  await topAdd.click();
+  assert.equal(await app.getByLabel('Имя',{exact:true}).inputValue(),'');
   await app.getByRole('dialog').press('Escape');
   await fresh.getByRole('button',{name:'Создание и редактирование задач'}).click();
   await app.getByLabel('Название',{exact:true}).fill('Проверить отчёт');
