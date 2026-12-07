@@ -407,24 +407,22 @@
   $('#search').addEventListener('input', render);
   $('#stage-filter').addEventListener('change', render);
   $('#surface').addEventListener('change',e=>{
-    if(e.target.hasAttribute('data-ticket-stage')) {
-      moveBoardTask(e.target.closest('.ticket').dataset.taskKey,e.target.value);
-      e.target.value=''; return;
-    }
     const {laneSort}=e.target.dataset;
     if(!laneSort) return;
     (ui.laneSort ||= {})[laneSort]=e.target.value;
     render();
     $(`[data-lane-sort="${laneSort}"]`).focus({preventScroll:true});
   });
-  function moveBoardTask(id,stage) {
-    if(view!=='board'||!Object.hasOwn(M.stages,stage)||get(id)?.stage===stage)return;
+  function moveBoardTask(id,stage,{notify=true}={}) {
+    if(view!=='board'||!Object.hasOwn(M.stages,stage)||get(id)?.stage===stage)return false;
     if(draft?.id===id&&dirtyEditor()){alert('У этой задачи есть черновик. Сначала сохраните или отмените его.');return;}
-    if(change(id,(item,next)=>{
+    const moved=change(id,(item,next)=>{
       M.move(item,stage);
       next.tasks.splice(next.tasks.indexOf(item),1);
       next.tasks.unshift(item);
-    }))alert(`Задача перемещена: ${M.stages[stage]}.`);
+    });
+    if(moved&&notify)alert(`Задача перемещена: ${M.stages[stage]}.`);
+    return moved;
   }
   const boardSurface=$('#surface');
   let boardDrag, blockBoardClick=false;
@@ -759,6 +757,7 @@
   }
   function previewTask(id) {
     const t=get(id); if(!t) return;
+    const stages=view==='board'?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
     const details=[['Проект',t.project],['Срок',t.due&&V.short(t.due)],['План',M.planLabel(t.plan)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
     const rows=M.assignments(t);
@@ -766,16 +765,38 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${V.badge(t.stage)} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button>${M.senders(t).length?`<button type="button" data-mail-task="${esc(id)}">Письмо отправителю</button>`:''}</div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${V.badge(t.stage)} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button>${M.senders(t).length?`<button type="button" data-mail-task="${esc(id)}">Письмо отправителю</button>`:''}</div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
-  function contacts(edit='') {
+  function removeContact(id){
+    const person=state.contacts.find(p=>p.id===id);
+    if(!person)return;
+    const used=t=>M.senders(t).includes(id)||M.assignments(t).some(row=>row.person===id)||[t.from,t.sent,t.waitFor].includes(id);
+    if(state.tasks.some(used)||[...document.querySelectorAll('#task-form [data-contact-picker]')].some(field=>field.value===id)){
+      alert('Сотрудник используется в задачах или черновике. Сначала измените связанные задачи.');return;
+    }
+    if(!window.confirm(`Удалить сотрудника «${person.name}» из справочника?`))return;
+    if(commit({...state,contacts:state.contacts.filter(p=>p.id!==id)})){
+      refreshContactPickers();
+      $('[data-action="add-contact"]')?.focus();
+    }
+  }
+  function refreshContactPickers(){
+    for(const field of document.querySelectorAll('#task-form [data-contact-picker]'))field.innerHTML=contactOptions(field.value);
+  }
+  function contacts(edit='',direct=false) {
     const p=People.normalize(state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
     const field=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(key==='personnelNumber'?People.displayPersonnelNumber(p[key]):p[key])}" ${attrs}></label>`;
     const mail=[['Сигма',p.sigma],['Альфа',p.alpha]].flatMap(([label,address])=>People.addresses({sigma:address}).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
     openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">Сохранить контакт</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
     const form=$('#contact-form');
+    if(direct){
+      $('#utility .contact-list')?.remove();
+      form.querySelector('[data-action=contacts]')?.remove();
+      form.dataset.direct='true';
+      form.elements.firstName.focus();
+    }
     const mobile=form.elements.mobile;
     mobile.placeholder='9107100456';
     mobile.value=People.formatMobile(mobile.value);
@@ -899,7 +920,14 @@
       newPersonPicker=b.closest('.assignment-editor,.sender-row').querySelector('[data-contact-picker]');
       contacts(); $('#contact-form [name=firstName]').focus();
     }
-    else if(d.contactEdit) contacts(d.contactEdit);
+    else if(d.contactEdit) contacts(d.contactEdit,Boolean(b.closest('.person-entry')));
+    else if(d.contactDelete) removeContact(d.contactDelete);
+    else if(d.previewStage){
+      if(moveBoardTask(d.previewTask,d.previewStage,{notify:false})){
+        previewTask(d.previewTask);
+        $(`[data-preview-stage="${d.previewStage}"]`).focus({preventScroll:true});
+      }
+    }
     else if(d.addAssignment) {
       const rows=b.previousElementSibling;
       if(document.querySelectorAll('#editor .assignment-editor').length>=1000) { alert('Достигнут лимит числа поручений.'); return; }
@@ -928,7 +956,7 @@
     else if(d.action) ({
       new:()=>openTask(), close:()=>leaveEditor(), 'close-quick':()=>$('#quick-dialog').close(), 'close-utility':()=>$('#utility').close(),
       clear:()=>{ $('#search').value=''; $('#stage-filter').value=''; if(view==='board') boardFilters.reset(); render(); },
-      'close-drill':()=>{ $('#drill').hidden=true; }, contacts:()=>contacts(), outlook:()=>$('#outlook-file').click(),
+      'close-drill':()=>{ $('#drill').hidden=true; }, contacts:()=>contacts(), 'add-contact':()=>contacts('',true), outlook:()=>$('#outlook-file').click(),
       'close-stat-drill':()=>{ const root=b.closest('[data-stat-view]'); root.querySelector('[data-stat-drill]').hidden=true; statTriggers.get(root)?.focus({preventScroll:true}); },
       draft:()=>draftMail({...draft,...formValues()}),
       'draft-sender':()=>draftMail({...draft,...formValues()},{sendersOnly:true})
@@ -992,13 +1020,15 @@
       if(!entry.middleName)delete entry.middleName;
       if(number)entry.personnelNumber=number;else delete entry.personnelNumber;
       if(commit(next)) {
-        for(const field of document.querySelectorAll('#task-form [data-contact-picker]')) {
-          field.innerHTML=contactOptions(field.value);
-        }
+        refreshContactPickers();
         if(newPersonPicker?.isConnected){
           const picker=newPersonPicker;newPersonPicker=null;
           picker.value=id;
           $('#utility').close();picker.focus();
+        }else if(e.target.dataset.direct){
+          $('#utility').close();
+          ui.person=id;render();
+          $(`[data-person="${id}"]`)?.focus({preventScroll:true});
         }else contacts(id);
         alert('Контакт сохранён.');
       }

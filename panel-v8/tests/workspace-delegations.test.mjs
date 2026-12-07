@@ -125,15 +125,16 @@ test('Saved delegations appear in every workspace view without becoming parent t
  await search.fill(title);
  await nav.getByRole('button',{name:'Люди и поручения'}).click();
  const person=a.locator('.person-detail');
- await a.getByRole('button',{name:/Анна Морозова/}).click();
+ const people=a.locator('.person-row');
+ await people.filter({hasText:'Анна Морозова'}).click();
  await person.getByText('Сверить роли',{exact:true}).waitFor();
  assert.equal(await person.getByText('Прислать отчёт',{exact:true}).count(),0);
  await person.getByText('Выполнено',{exact:true}).first().waitFor();
- await a.getByRole('button',{name:/Илья Волков/}).click();
+ await people.filter({hasText:'Илья Волков'}).click();
  await person.getByText('Прислать отчёт',{exact:true}).waitFor();
  assert.equal(await person.getByText('Сверить роли',{exact:true}).count(),0);
  for(const name of ['Анна Морозова','Илья Волков']){
-   await a.getByRole('button',{name:new RegExp(name)}).click();
+   await people.filter({hasText:name}).click();
    await person.getByRole('region',{name:'Поставил задачи'}).getByRole('button',{name:title,exact:true}).waitFor();
  }
 
