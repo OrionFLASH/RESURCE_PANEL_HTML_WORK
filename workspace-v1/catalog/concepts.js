@@ -549,7 +549,16 @@
     grid.toggleAttribute('data-fit-all',fitEverything);
     if(fitEverything)grid.style.setProperty('--fit-font',Math.max(11,Math.min(14,shape.rowHeight*.46))+'px');
     grid.dataset.dense = String(shape.rowHeight < 49);
-    const html = shown.map((item) => gridItem(item, previewLimit)).join("");
+    let html;
+    if(model.style==='sections'){
+      const groups=[];
+      for(const item of shown){
+        if(item.kind==='group')groups.push({heading:item,links:[]});
+        else groups.at(-1).links.push(item);
+      }
+      html=groups.map(({heading,links})=>'<section class="catalog-group" aria-label="'+esc(heading.label)+'">'+
+        gridItem(heading,previewLimit)+'<div class="catalog-group-links">'+links.map(item=>gridItem(item,previewLimit)).join('')+'</div></section>').join('');
+    }else html=shown.map((item) => gridItem(item, previewLimit)).join("");
     const empty = model.fallback || (ui.off.length === ui.data.sections.length && state.view !== "all" ?
       "Все разделы скрыты. Откройте «Настройки» или «Все ссылки»." : "По выбранным условиям ссылок нет.");
     const contents = html || '<p class="board-empty">' + empty + "</p>";

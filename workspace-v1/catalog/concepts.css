@@ -201,6 +201,10 @@ html[data-theme="dark"] { color-scheme: dark; }
 .prototype #board-grid[data-fit-all] .group-label{margin:0;gap:3px;padding:1px 3px}
 .prototype #board-grid[data-fit-all] .group-label .ui-i{width:12px;height:12px}
 .prototype #board-grid[data-fit-all] .group-label>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prototype #board-grid[data-style="sections"]{display:flex;flex-direction:column;gap:7px}
+.prototype .catalog-group{min-width:0;padding:4px;border:1px solid var(--stroke);border-color:color-mix(in srgb,var(--type) 32%,var(--stroke));border-radius:7px;background:var(--surface)}
+.prototype #board-grid[data-style="sections"] .catalog-group>.group-label{min-height:20px;margin-bottom:3px;padding-inline:5px;background:transparent;border:0;font-size:13px;font-weight:650}
+.prototype .catalog-group-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,112px),1fr));grid-auto-rows:29px;gap:3px}
 .prototype .resource, .prototype .choice, .prototype .menu-option, .prototype .group-label {
   width: 100%;
   min-width: 0;
