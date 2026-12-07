@@ -50,6 +50,15 @@ test('Backup center exports both datasets and confirms replacement before import
   await entry.getByText(`Сейчас: ${previous}`,{exact:true}).waitFor();
   await entry.getByText('После загрузки: Проверка нового названия',{exact:true}).waitFor();
   await pane.locator('#backup-diff').getByText(removed.title,{exact:true}).waitFor();
+  const review=page.getByRole('dialog',{name:'Сравнение перед восстановлением'});
+  await review.waitFor();
+  await page.setViewportSize({width:390,height:740});
+  const footer=await review.locator('footer').boundingBox();
+  assert.ok(footer&&footer.y+footer.height<=740);
+  await page.keyboard.press('Escape');
+  await review.waitFor({state:'hidden'});
+  await page.setViewportSize({width:1440,height:850});
+  await input.setInputFiles({name:'changed.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(changed))});
   await pane.getByRole('button',{name:'Отмена',exact:true}).click();
   await pane.getByText('Восстановление отменено. Данные не изменились.').waitFor();
   await input.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:raw});

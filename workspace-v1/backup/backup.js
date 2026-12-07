@@ -33,17 +33,15 @@
       $('backup-badge').hidden=!warning;
       $('backup-state').textContent=dirty.size?'Есть изменения после последней выгрузки':keys.every(k=>stored[k]===false)?'Копия выгружена':exported?'Выгружен один набор':'В этом браузере ещё не отмечена выгрузка';
       $('backup-state').classList.toggle('backup-warning',warning);
-      $('backup-changed').textContent=[dirty.size?`Требуется копия: ${[...dirty].map(k=>labels[k]).join(', ')}.`:'',diskChanges.length?`Рабочий JS не обновлён: ${diskChanges.map(k=>labels[k]).join(', ')}. Скачать и заменить: ${diskChanges.map(k=>names[k]).join(', ')}.`:''].filter(Boolean).join(' ');
+      $('backup-changed').textContent=[dirty.size?`Требуется копия: ${[...dirty].map(k=>labels[k]).join(', ')}.`:'',diskChanges.length?`Рабочий JS не обновлён: ${diskChanges.map(k=>labels[k]).join(', ')}.`:''].filter(Boolean).join(' ');
       $('backup-local').textContent=[demo?'Деморежим: изменения исчезнут при обновлении.':taskText?`Задачи: ${taskText}.`:'',notesVolatile?'Памятки только в памяти: скачайте копию до закрытия страницы.':''].filter(Boolean).join(' ');
-      $('backup-files-state').textContent=demo?'В деморежиме рабочие JS не выгружаются.':' '+keys.map(k=>{
+      for(const k of keys){
         const s=sources[k];
-        if(!s)return `${labels[k]}: проверка источника…`;
-        if(s.error)return `${labels[k]}: ${s.error}`;
-        const text=s.different?'есть правки, которых нет в JS — скачайте и замените рабочий файл':s.file==='file'?'загружены из JS':s.file==='invalid'?`JS отсутствует или не прошёл проверку; ${s.browser?'загружена копия браузера':'проверьте файл'}`:s.browser?'JS ещё не установлен, загружена копия браузера':'рабочий JS ещё не установлен';
-        return `${labels[k]}: ${text}${s.recovery?'; есть отличающаяся версия из браузера':''}.`;
-      }).join(' ');
-      $('backup-recovery').hidden=!recoveryFlags.size;
+        const text=demo?'JS недоступен в демо':!s?'проверка источника…':s.error?s.error:s.different?'есть правки, которых нет в JS':s.file==='file'?'загружены из JS':s.file==='invalid'?`JS не прошёл проверку${s.browser?' · открыта копия браузера':''}`:s.browser?'открыта копия браузера':'рабочий JS ещё не установлен';
+        $(`backup-source-${k}`).textContent=text+(recoveryFlags.has(k)?' · есть другая версия':'');
+      }
       for(const b of pane.querySelectorAll('[data-recover],[data-discard]'))b.hidden=!recoveryFlags.has(b.dataset.recover||b.dataset.discard);
+      for(const row of pane.querySelectorAll('.backup-recovery'))row.hidden=!row.querySelector('button:not([hidden])');
     }
     async function refresh(){
       if(demo)return;
@@ -54,13 +52,13 @@
     }
     function remember(){try{if(!demo)localStorage.setItem(key,JSON.stringify(stored));}catch{}}
     function changed(k){revisions[k]++;dirty.add(k);stored[k]=true;remember();paint();if(!pane.hidden)refresh();}
-    function clearReview(){pending=null;details.hidden=true;$('backup-diff').replaceChildren();}
+    function clearReview(){pending=null;if(details.open)details.close();$('backup-diff').replaceChildren();$('backup-review-warning').textContent='';}
     function showDiff(summary,knowledge,fromBrowser){
       const D=ReliefBackupDiff, groups=[];
       if(summary)for(const [key,label] of [['tasks','Задачи'],['contacts','Контакты']])groups.push(D.section(label,summary.before[key],summary.after[key]));
       if(knowledge)groups.push(D.section('Памятки',knowledge.before,knowledge.after));
       D.render($('backup-diff'),groups,'Сейчас',fromBrowser?'Из браузера':'После загрузки');
-      details.hidden=false;
+      if(!details.open)details.showModal();
     }
     function setBusy(value){busy=value;pane.setAttribute('aria-busy',String(value));for(const control of pane.querySelectorAll('button,input'))control.disabled=value||demo&&Boolean(control.dataset.js);}
     function saveFile(raw,name,type='application/json'){
@@ -129,7 +127,7 @@
       $('backup-review-name').textContent='Резервная версия браузера';
       $('backup-review-tasks').textContent=[tasks?'Заменит текущие задачи версией из браузера.':'Задачи не изменятся.',contacts?'Заменит контакты версией из браузера.':''].join(' ');
       $('backup-review-notes').textContent=notes?'Заменит текущие памятки в сеансе версией из браузера.':'Памятки не изменятся.';
-      notice.textContent='Несохранённые в JS правки текущего сеанса будут заменены. После восстановления скачайте соответствующий JS и замените файл на диске.';
+      $('backup-review-warning').textContent='Версия браузера заменит текущие данные в выбранных разделах. Чтобы обновить запуск, после восстановления замените рабочие JS.';
       showDiff(summary,knowledge,true);
     }
     async function restore(){
@@ -146,19 +144,23 @@
       if(busy)return;
       setBusy(true);notice.textContent='Обработка файла…';
       try{await action();}catch(error){notice.textContent=`${prefix}: ${error.message}`;}
-      finally{setBusy(false);if(!pane.hidden&&!details.hidden)$('backup-confirm').focus();}
+      finally{setBusy(false);if(!pane.hidden&&details.open)$('backup-cancel').focus();}
     }
     pane.addEventListener('click',e=>{
       const button=e.target.closest('button');if(!button||busy)return;
+      if(button.id==='backup-help-open')$('backup-help').showModal();
+      if(button.id==='backup-help-close')$('backup-help').close();
       if(button.dataset.js&&!demo)run(()=>exportJS(button.dataset.js),'Не удалось выгрузить JS');
       if(button.dataset.copy)run(()=>exportCopy(button.dataset.copy),'Не удалось выгрузить копию');
       if(button.dataset.recover){clearReview();run(()=>reviewRecovery([button.dataset.recover]),'Не удалось открыть резервную версию');}
       if(button.dataset.discard&&confirm('Оставить текущие данные и заменить отличающуюся копию в браузере? Файл на диске не изменится.')){
         const k=button.dataset.discard;clearReview();run(async()=>{const ok=k==='notes'?await ReliefKnowledge.discardRecovery():(await rpc(k==='tasks'?'discard-recovery':'contacts-discard')).local;await refresh();notice.textContent=ok?'Оставлены текущие данные. Файл на диске не изменён.':'Не удалось обновить копию в браузере.';},'Не удалось обновить резервную версию');
       }
-      if(button.id==='backup-cancel'){clearReview();notice.textContent='Восстановление отменено. Данные не изменились.';input.focus();}
+      if(button.id==='backup-cancel')cancelReview();
       if(button.id==='backup-confirm'&&pending)run(restore,'Не удалось закончить восстановление');
     });
+    function cancelReview(){clearReview();notice.textContent='Восстановление отменено. Данные не изменились.';}
+    details.addEventListener('cancel',e=>{e.preventDefault();if(!busy)cancelReview();});
     input.addEventListener('change',()=>{
       const file=input.files[0];input.value='';if(!file||busy)return;
       clearReview();run(async()=>{await inspect(file);notice.textContent='';},'Не удалось прочитать копию');
@@ -171,7 +173,7 @@
     function compare(){
       clearReview();run(async()=>{await refresh();await reviewRecovery([...recoveryFlags]);},'Не удалось сравнить версии');
     }
-    return {open:()=>{paint();refresh();},close:()=>{clearReview();paint();},compare,changed,recoverySignal,isBusy:()=>busy,taskStatus:text=>{taskText=text;paint();}};
+    return {open:()=>{paint();refresh();},close:()=>{clearReview();if($('backup-help').open)$('backup-help').close();paint();},compare,changed,recoverySignal,isBusy:()=>busy,taskStatus:text=>{taskText=text;paint();}};
   }
   window.ReliefBackup={mount};
 })();
