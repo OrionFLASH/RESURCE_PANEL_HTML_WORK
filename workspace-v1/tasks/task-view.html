@@ -14,26 +14,30 @@
 <link rel="stylesheet" href="hover.css">
 <link rel="stylesheet" href="board-filters.css?v=3">
 <link rel="stylesheet" href="../pencil/bug_reports.css">
-<script defer src="model.js?v=2"></script>
+<link rel="stylesheet" href="work-stages.css">
+<script defer src="work-model.js"></script>
+<script defer src="model.js?v=3"></script>
 <script defer src="../data/tasks-data.js"></script>
 <script defer src="../data/contacts-data.js"></script>
 <script defer src="../contacts/contacts.js?v=3"></script>
 <script defer src="demo-data.js"></script>
-<script defer src="views.js?v=12"></script>
+<script defer src="views.js?v=13"></script>
+<script defer src="work-views.js"></script>
 <script defer src="calendar.js?v=9"></script>
-<script defer src="timeline.js?v=5"></script>
+<script defer src="timeline.js?v=6"></script>
 <script defer src="hover.js"></script>
 <script defer src="statistics.js?v=9"></script>
 <script defer src="mixed.js"></script>
 <script defer src="msg-reader.js"></script>
 <script defer src="board-filters.js?v=4"></script>
-<script defer src="workbench.js?v=20"></script>
+<script defer src="workbench.js?v=21"></script>
 <script defer src="../pencil/context.js?v=7"></script>
 </head>
 <body>
 <output id="storage" hidden>Локально</output>
 <main id="main">
 <h1 id="view-title" class="sr"></h1>
+<div id="work-active"></div>
 <div class="workspace-command-row">
 <div id="quick" class="toolbar"><button class="primary" type="button" data-action="new">+ Новая задача</button><button type="button" data-action="outlook" data-hover-hint="Открыть редактор задачи и приложить письмо Outlook .msg">Из Outlook .msg</button></div>
 <input id="outlook-file" aria-label="Файл Outlook" type="file" accept=".msg,application/vnd.ms-outlook" hidden>
@@ -54,6 +58,7 @@
 <dialog id="utility" aria-labelledby="utility-title"><div class="modal-head"><h2 id="utility-title"></h2><button type="button" data-action="close-utility" aria-label="Закрыть данные">×</button></div><div id="utility-body"></div></dialog>
 <dialog id="plan-confirmation" aria-labelledby="plan-confirmation-title"><div class="modal-head"><h2 id="plan-confirmation-title">Подтверждение плана</h2></div><div id="plan-confirmation-body"></div><div class="modal-foot"><button type="button" data-plan-cancel autofocus>Отмена</button><button type="button" class="primary" data-plan-confirm>Подтвердить</button></div></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
+<dialog id="work-dialog" aria-labelledby="work-dialog-title"><div class="modal-head"><h2 id="work-dialog-title">Этап работы</h2><button type="button" data-work-close aria-label="Закрыть этап">×</button></div><div id="work-dialog-body"></div><p id="work-error" role="alert" hidden></p></dialog>
 <noscript>Для работы задачника включите JavaScript.</noscript>
 </body>
 </html>

@@ -114,10 +114,11 @@
     }
     const now=new Date(ctx.now), nowMinute=now.getHours()*60+now.getMinutes();
     const counts=groups.map(assignLanes);
-    const firstMinute=timed.length?Math.max(0,timed[0].start-30):untimed.length?'':450;
+    const actual=ctx.timelineActual?.get(date);
+    const firstMinute=actual?.length?'':timed.length?Math.max(0,timed[0].start-30):untimed.length?'':450;
     return `<section class="timeline-day" ${next?'data-timeline-next':'data-timeline-day'}="${date}" data-first-minute="${firstMinute}">
       <header class="timeline-day-heading"><h3>${date===ctx.today?'Сегодня · ':''}${esc(dateLabel(date))}</h3><span>${dated.length?`Задач: ${dated.length}`:'Нет задач'}</span></header>
-      <div class="timeline-day-untimed">${untimed.length?`<details class="timeline-unscheduled" data-timeline-untimed><summary>Без времени · ${untimed.length}</summary>${rows(untimed)}</details>`:''}</div>
+      <div class="timeline-day-untimed">${ReliefWorkViews.day(actual,ctx.timelineWorkPlans?.get(date),ctx.now)}${untimed.length?`<details class="timeline-unscheduled" data-timeline-untimed><summary>Без времени · ${untimed.length}</summary>${rows(untimed)}</details>`:''}</div>
       <div class="timeline-clock" style="--hour-height:${60*pixels}px;--timeline-lanes:${Math.max(1,...counts)}">${hourLines}<div class="timeline-slots">${groups.map((group,i)=>laneGroup(group,counts[i],ctx,allTimed)).join('')}${date===ctx.today?`<div class="timeline-now" style="top:${nowMinute*pixels}px" aria-label="Текущее время: ${M.clock(nowMinute)}"></div>`:''}</div></div>
     </section>`;
   }
@@ -156,8 +157,21 @@
   function mountScroll(root,ctx,previous) {
     const timeline=root.querySelector('.timeline'), panel=timeline.querySelector('.timeline-scroll');
     const date=dateFor(ctx), days=plansByDay(ctx.tasks);
+    const first=new Date(`${shift(date,-370)}T00:00`), last=new Date(`${shift(date,371)}T00:00`);
+    ctx.timelineActual=TaskModel.work.byDay(ctx.tasks,ctx.now,+first,+last);
+    ctx.timelineWorkPlans=new Map();
+    for(const t of ctx.tasks)for(const stage of TaskModel.work.items(t)){
+      if(stage.status==='cancelled')continue;
+      for(const [at,label] of [[stage.plan,'Начало'],[stage.due,'Срок']]){
+        if(at===undefined)continue;
+        const day=TaskModel.work.dateKey(new Date(at));
+        if(!ctx.timelineWorkPlans.has(day))ctx.timelineWorkPlans.set(day,[]);
+        ctx.timelineWorkPlans.get(day).push({t,stage,label,at});
+      }
+    }
+    for(const rows of ctx.timelineWorkPlans.values())rows.sort((a,b)=>a.at-b.at);
     ctx.timelineAllByDay=ctx.planDrafts?.size?plansByDay(ctx.all):null;
-    const occupied=[...days.keys()].sort();
+    const occupied=[...new Set([...days.keys(),...ctx.timelineActual.keys(),...ctx.timelineWorkPlans.keys()])].sort();
     const block=d=>{
       const next=shift(d,1);
       return `<div class="timeline-pair" data-timeline-pair="${d}">${renderDay(d,days.get(d)||[],ctx)}${next!==d?renderDay(next,days.get(next)||[],ctx,true):''}</div>`;
