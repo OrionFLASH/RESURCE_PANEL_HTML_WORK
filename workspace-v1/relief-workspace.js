@@ -1,0 +1,174 @@
+/* Relief owns the document and navigation. The local task view is a content pane. */
+(function () {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const frame=$('tasks-pane'), links=$('links-nav'), tasks=$('tasks-nav');
+  const channel='routes-relief-v2';
+  const tokenNames=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
+  const loading=$('tasks-loading'), commands=document.querySelectorAll('[data-task-command]');
+  const sections=[['board','panel','Канбан'],['timeline','calendar','Лента дня'],['calendar','calendar','Календарь'],['map','route','Карта зависимостей'],['people','users','Люди и поручения'],['statistics','params','Статистика']];
+  sections.unshift(['editor','panel','Создание и редактирование задач']);
+  const byId=new Map(sections.map(([key,icon,title])=>[key,{icon,title}]));
+  const mode=new URLSearchParams(location.search).get('mode');
+  const previewFilters=mode==='demo'&&new URLSearchParams(location.search).get('preview')==='filters';
+  const demo=mode==='demo'||['#demo','#demo-statistics','#demo-calendar','#demo-editor','#demo-timeline','#demo-notes'].includes(location.hash);
+  let area='links', view='board', ready=false, loadTimer;
+  let frameReady=false, request=0;
+  const replies=new Map();
+  function loadFrame(){
+    if(frame.hasAttribute('src'))return;
+    frame.src='task-view.html?embed=1&v=20'+(demo?'#demo':'');
+    loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
+  }
+  function rpc(operation,raw,contactsRaw){
+    loadFrame();
+    const id=++request;
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{replies.delete(id);reject(Error('Модуль задач не ответил. Проверьте состояние задач перед повтором.'));},15000);
+      const message={command:'backup',request:id,operation,raw,contactsRaw};
+      replies.set(id,{message,resolve,reject,timer});
+      if(frameReady)post(message);
+    });
+  }
+  const backup=ReliefBackup.mount({demo,rpc});
+  let showFiltersOnReady=previewFilters;
+  for(const [key,icon,title] of sections) {
+    const button=document.createElement('button');
+    button.type='button'; button.className='choice task-choice'; button.dataset.taskView=key;
+    button.setAttribute('aria-controls','tasks-pane');
+    const glyph=document.createElement('span'); glyph.className='choice-icon'; glyph.dataset.icon=icon; glyph.setAttribute('aria-hidden','true');
+    const label=document.createElement('span'); label.className='choice-name'; label.textContent=title;
+    button.append(glyph,label); $('task-sections').append(button);
+  }
+  const toggle=$('task-demo-toggle');
+  toggle.textContent=demo?'Вернуться к рабочим данным':'Включить деморежим';
+  // A hash-only demo entry must also switch documents, not just change the fragment.
+  toggle.href=demo?(location.search?'index.html#tasks':'index.html?mode=work#tasks'):'index.html?mode=demo#demo';
+  $('task-header-mode').textContent=demo?'Демо':'Рабочие данные';
+  $('task-header-mode').title=demo?'Деморежим: изменения действуют до обновления страницы':'Рабочее пространство';
+  function post(msg={}) {
+    if(frame.hasAttribute('src')) frame.contentWindow.postMessage({channel,...msg},'*');
+  }
+  function sync() {
+    if(area!=='tasks') return;
+    const style=getComputedStyle(document.body);
+    post({view,theme:document.documentElement.dataset.theme,glass:document.body.hasAttribute('data-relief-glass'),palette:Object.fromEntries(tokenNames.map(k=>[k,style.getPropertyValue('--'+k).trim()]))});
+  }
+  function choose(next,id=view) {
+    const changed=area!==next;
+    if(area==='tasks'&&next!=='tasks') post({command:'close-board-filters'});
+    if(next!=='tasks'||id!=='board') document.body.removeAttribute('data-board-filters-open');
+    area=next; view=byId.has(id)?id:'board';
+    document.body.dataset.area=area;
+    const taskMode=area==='tasks';
+    const knowledgeMode=area==='knowledge';
+    frame.hidden=!taskMode||!ready;
+    loading.hidden=!taskMode||ready;
+    for(const button of commands) button.disabled=!ready;
+    $('board').hidden=area!=='links';
+    $('knowledge-pane').hidden=!knowledgeMode;
+    $('backup-pane').hidden=area!=='backup';
+    $('backup-nav').setAttribute('aria-pressed',String(area==='backup'));
+    if(area==='backup')backup.open();
+    else backup.close();
+    $('knowledge-nav').setAttribute('aria-pressed',String(knowledgeMode));
+    if(knowledgeMode) ReliefKnowledge.open();
+    document.querySelector('.task-header-tools').hidden=!taskMode;
+    document.querySelector('.task-header-context').hidden=!taskMode;
+    $('task-header-hint').hidden=!taskMode;
+    $('task-header-title').textContent=taskMode?byId.get(view).title:'';
+    $('task-header-hint').textContent='';
+    $('catalog').setAttribute('aria-label',taskMode?'Рабочая область задач':knowledgeMode?'База знаний':area==='backup'?'Управление копиями':'Каталог ссылок');
+    if(taskMode) {
+      tasks.open=true;
+      loadFrame();
+      sync();
+    } else if(area==='links') links.open=true;
+    for(const b of $('task-sections').children) b.setAttribute('aria-pressed',String(taskMode&&b.dataset.taskView===view));
+    if(area!=='links') for(const b of $('link-sections').querySelectorAll('button')) b.setAttribute('aria-pressed','false');
+    if(changed) requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
+  }
+  frame.addEventListener('load',sync);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&area==='tasks') post({command:'hide-hover'});},true);
+  window.addEventListener('message',e=>{
+    if(e.source!==frame.contentWindow||e.data?.channel!==channel) return;
+    if(typeof e.data.boardFiltersOpen==='boolean') document.body.toggleAttribute('data-board-filters-open',area==='tasks'&&view==='board'&&e.data.boardFiltersOpen);
+    if(typeof e.data.status==='string') $('task-mode-status').textContent=e.data.status.slice(0,100);
+    if(typeof e.data.status==='string') backup.taskStatus(e.data.status);
+    if(['tasks','contacts'].includes(e.data.backupChanged))backup.changed(e.data.backupChanged);
+    if(e.data.backupRecovery)backup.recoverySignal('tasks');
+    if(e.data.contactRecovery)backup.recoverySignal('contacts');
+    const reply=replies.get(e.data.backupReply);
+    if(reply){clearTimeout(reply.timer);replies.delete(e.data.backupReply);if(e.data.error)reply.reject(Error(e.data.error));else reply.resolve(e.data.result);}
+    if(e.data.ready) {frameReady=true;for(const entry of replies.values())post(entry.message);sync();}
+    if(area==='tasks'&&typeof e.data.navigate==='string') {
+      if(e.data.navigate==='links') {
+        choose('links','board');
+        if(e.data.section!==undefined) [...$('link-sections').querySelectorAll('button')].find(b=>b.dataset.id===e.data.section)?.click();
+      } else if(['knowledge','backup','backup-compare'].includes(e.data.navigate)) {
+        choose(e.data.navigate==='backup-compare'?'backup':e.data.navigate,'board');
+        if(e.data.navigate==='backup-compare')backup.compare();
+      }
+      else if(byId.has(e.data.navigate)) choose('tasks',e.data.navigate);
+    }
+    if(e.data.switchMode===true&&area==='tasks'&&['editor','timeline'].includes(view)) location.href=toggle.href;
+    if(area==='tasks'&&e.data.rendered===view&&typeof e.data.hint==='string') {
+      const hint=$('task-header-hint');
+      hint.textContent=e.data.hint.split('. ')[0].replace(/\.$/,'')+'.';
+      hint.title=e.data.hint;
+    }
+    if(area==='tasks'&&e.data.rendered===view&&!ready) {
+      ready=true;
+      clearTimeout(loadTimer);
+      loading.hidden=true;
+      frame.hidden=false;
+      if(showFiltersOnReady&&view==='board') {showFiltersOnReady=false;post({command:'open-board-filters'});}
+      for(const button of commands) button.disabled=false;
+    }
+  });
+  document.addEventListener('click',e=>{
+    if(area==='backup'&&backup.isBusy()&&e.target.closest('#section-rail')) { e.preventDefault();e.stopImmediatePropagation();return; }
+    const guarded=['editor','timeline'].includes(view);
+    if(e.target.closest('#task-demo-toggle')&&guarded) {
+      e.preventDefault(); post({command:'leave',destination:'mode'}); return;
+    }
+    const button=e.target.closest('button');
+    if(button?.id==='backup-compare') {
+      if(area==='tasks'&&guarded)post({command:'leave',destination:'backup-compare'});
+      else {choose('backup');backup.compare();}
+    }
+    if(['knowledge-nav','backup-nav'].includes(button?.id)) {
+      const destination=button.id==='backup-nav'?'backup':'knowledge';
+      if(area==='tasks'&&guarded) post({command:'leave',destination});
+      else choose(destination);
+    }
+    if(button?.dataset.taskView) {
+      if(area==='tasks'&&guarded&&button.dataset.taskView!==view) post({command:'leave',destination:button.dataset.taskView});
+      else choose('tasks',button.dataset.taskView);
+    }
+    if(button?.dataset.taskCommand) post({command:button.dataset.taskCommand});
+
+    if(button?.dataset.action==='section' && button.closest('#link-sections')) {
+      if(area==='tasks'&&guarded) { e.stopImmediatePropagation(); post({command:'leave',destination:'links',section:button.dataset.id}); }
+      else choose('links');
+    }
+    if(e.target.closest('#links-nav > summary') && area!=='links') {
+      e.preventDefault();
+      if(area==='tasks'&&guarded) post({command:'leave',destination:'links'}); else choose('links');
+    }
+    if(e.target.closest('#tasks-nav > summary') && area!=='tasks') {
+      e.preventDefault(); choose('tasks');
+    }
+  },true);
+  links.addEventListener('toggle',()=> $('sections-button').setAttribute('aria-expanded',String(links.open)));
+  const observer=new MutationObserver(sync);
+  observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  observer.observe(document.body,{attributes:true,attributeFilter:['data-relief','data-relief-glass','data-marks','style']});
+  const startTasks=demo||location.hash==='#tasks';
+  $('task-mode-status').textContent=demo?'Деморежим':'Рабочие данные';
+  if(!demo) {
+    if(window.RELIEF_NOTES_FILE!=null) ReliefKnowledge.open();
+    loadFrame();
+  }
+  choose(location.hash==='#backup'?'backup':['#notes','#demo-notes'].includes(location.hash)?'knowledge':startTasks?'tasks':'links',({'#demo-statistics':'statistics','#demo-calendar':'calendar','#demo-editor':'editor','#demo-timeline':'timeline'})[location.hash]||'board');
+})();

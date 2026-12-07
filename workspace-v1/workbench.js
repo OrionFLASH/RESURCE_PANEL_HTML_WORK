@@ -1,0 +1,902 @@
+(function () {
+  'use strict';
+  if(window.parent===window) {
+    location.replace(location.hash.startsWith('#demo')?'index.html?mode=demo'+location.hash:'index.html#tasks');
+    return;
+  }
+  const M = TaskModel, V = TaskViews, S = TaskStatistics, C = TaskMixed, K = WorkspaceCalendar, T = WorkspaceTimeline, { esc, opt } = V;
+  const definitions = [...V.definitions,['statistics','▥','Статистика','Движение задач, проекты, сроки, зависимости и люди — в одном месте.']];
+  const $ = s => document.querySelector(s);
+  const memoryKey = 'routes.workspace-v1.snapshot', channel = 'routes-relief-v2';
+  const demoEntries = ['#demo','#demo-statistics'];
+  const initialHash = location.hash, sandbox = demoEntries.includes(initialHash);
+
+  addEventListener('pageshow', e=>{ if(e.persisted && sandbox) location.reload(); });
+  addEventListener('hashchange', () => {
+    if (location.hash !== initialHash && (location.hash === '' || demoEntries.includes(location.hash))) location.reload();
+  });
+
+  const ui = {}, statisticFilters = {}, dashboardOpened={};
+  let origin={view:'board',scroll:0}, savedForm='', savedFiles='', awaitingView='';
+  let dashboardProject='';
+  const selections = new Map(), statTriggers = new WeakMap();
+  const blank=()=>({version:1,sample:false,tasks:[],contacts:[]});
+  let state = sandbox?WorkspaceDemo.create():blank(), view = initialHash==='#demo-statistics'?'statistics':'board', draft, toastTimer, generation = 0, pendingFiles = 0;
+  let db, localRaw, pendingWrites = 0, writes = Promise.resolve(), unsaved = false, confirmedModeExit = false;
+  let taskFileStatus='missing', taskRecovery=null, taskFileRaw='';
+  const People=ReliefContacts, contactsKey='relief-contacts-recovery-v1';
+  let diskContacts=null, cachedContacts=null, contactRecovery=null, contactFileStatus='missing', pendingDiskTasks=null;
+  if(!sandbox) {
+    try{if(window.RELIEF_CONTACTS_FILE!=null){diskContacts=People.decode(JSON.stringify(window.RELIEF_CONTACTS_FILE));contactFileStatus='file';}else if(window.RELIEF_CONTACTS_FILE===undefined)contactFileStatus='invalid';}catch{contactFileStatus='invalid';}
+    try{const raw=localStorage.getItem(contactsKey);if(raw)cachedContacts=People.decode(raw);}catch{}
+  }
+  const contactsJSON=rows=>JSON.stringify(People.archive(rows));
+  const taskJSON=s=>M.encode({...s,contacts:[]});
+  try {
+    const raw = !sandbox && localStorage.getItem(memoryKey);
+    if (raw) { state = M.decode(raw); localRaw = raw; }
+
+  } catch (_) { $('#storage').textContent = 'Автосохранение недоступно'; }
+  if(!sandbox)try {
+    const data=window.RELIEF_TASKS_FILE ?? (typeof TASKS_SNAPSHOT==='undefined'?null:TASKS_SNAPSHOT);
+    if(data!==null){
+      if(data.contactsExternal)pendingDiskTasks=data;
+      const candidate=M.decode(M.encode(diskContacts?{...data,contacts:diskContacts}:data.contactsExternal?{...data,contacts:cachedContacts||state.contacts}:data));
+      if(candidate.sample)throw Error('Демофайл');
+      delete candidate.contactsExternal;
+      state=candidate;taskFileRaw=taskJSON(candidate);taskFileStatus='file';
+      pendingDiskTasks=null;
+    } else if(window.RELIEF_TASKS_FILE===undefined) taskFileStatus='invalid';
+  }catch{taskFileStatus='invalid';}
+  for(const id of ['utility','quick-dialog']) $(`#${id}`).insertAdjacentHTML('beforeend','<div class="dialog-notice" role="status"></div>');
+  const alert = text => {
+    const notice = $('#utility').open ? $('#utility .dialog-notice') : $('#quick-dialog').open ? $('#quick-dialog .dialog-notice') : $('#notice');
+    document.querySelectorAll('#notice,.dialog-notice').forEach(x=>{ if(x!==notice)x.textContent=''; });
+    notice.textContent=text; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{ notice.textContent=''; },5500);
+  };
+  function openDatabase() {
+    return new Promise((resolve,reject)=>{
+      const request=indexedDB.open('routes-workspace-v1',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('snapshot');
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+      request.onblocked=()=>reject(Error('Хранилище заблокировано.'));
+    });
+  }
+  function transact(mode, perform) {
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('snapshot',mode), op=perform(tx.objectStore('snapshot'));
+      tx.oncomplete=()=>resolve(op.result); tx.onabort=()=>reject(tx.error); tx.onerror=()=>reject(tx.error);
+    });
+  }
+  function persist(raw) {
+    if(sandbox) return;
+    if(taskRecovery){unsaved=true;$('#storage').textContent='Только в памяти · сначала разберите резервную версию задач';return;}
+    pendingWrites++; $('#storage').textContent='Сохраняется…';
+    writes=writes.then(async()=>{
+      try {
+        if(!db) throw Error('IndexedDB недоступна.');
+        await transact('readwrite',store=>store.put(raw,'main'));
+        try { localStorage.removeItem(memoryKey); } catch (_) {}
+        unsaved=false;
+      } catch (_) {
+        try { localStorage.setItem(memoryKey,raw); unsaved=false; }
+        catch (_) { unsaved=true; }
+      } finally {
+        if(--pendingWrites===0) $('#storage').textContent=unsaved?'Только в памяти · выгрузите копию':'Сохранено локально';
+      }
+    });
+  }
+  addEventListener('beforeunload',e=>{
+    const confirmed=confirmedModeExit;
+    confirmedModeExit=false;
+    if(unsaved || pendingWrites || (!confirmed && (dirtyEditor()||planDrafts.size))) { e.preventDefault(); e.returnValue=''; }
+  });
+  function commit(next) {
+    let raw;
+    try { raw = M.encode(next); M.decode(raw); } catch (e) { alert(e.message); return false; }
+    const peopleChanged=contactsJSON(next.contacts)!==contactsJSON(state.contacts);
+    const tasksChanged=taskJSON(next)!==taskJSON(state);
+    state = next;
+    if(peopleChanged&&!sandbox&&!contactRecovery)try{localStorage.setItem(contactsKey,contactsJSON(state.contacts));}catch{}
+    if(initialized&&peopleChanged)send({backupChanged:'contacts'});
+    if(initialized&&tasksChanged)send({backupChanged:'tasks'});
+    persist(raw);
+    render();
+    return true;
+  }
+  const get = (id, s = state) => s.tasks.find(t=>t.id===id);
+  function change(id, mutate) {
+    const next = structuredClone(state), t = get(id,next);
+    if (!t || mutate(t,next) === false) return false;
+    return commit(next);
+  }
+
+  const planReview=$('#plan-confirmation');
+  const planDrafts=new Map();
+  const withPlan=t=>planDrafts.has(t.id)?{...t,plan:planDrafts.get(t.id)}:t;
+  let planAction;
+  function dismissPlanReview() {
+    planAction=undefined;
+    if(planReview.open) planReview.close();
+  }
+  planReview.addEventListener('cancel',e=>{ e.preventDefault(); dismissPlanReview(); });
+  $('[data-plan-cancel]').addEventListener('click',dismissPlanReview);
+  $('[data-plan-confirm]').addEventListener('click',()=>{
+    const apply=planAction;
+    dismissPlanReview();
+    apply?.();
+  });
+  function confirmPlan(t,next,apply,{fromEditor=false}={}) {
+    hideHover();
+    $('#plan-confirmation-body').innerHTML=T.review(t,next,state.tasks,fromEditor);
+    planAction=apply;
+    planReview.showModal();
+  }
+  function proposePlan(t,plan,keepDate=false) {
+    if(T.samePlan(withPlan(t).plan,plan)) return;
+    if(T.samePlan(t.plan,plan)) planDrafts.delete(t.id); else planDrafts.set(t.id,plan);
+    if(!keepDate&&plan?.date&&plan.date!==T.dateFor(makeContext())) ui.timelineDate=plan.date;
+    render();
+  }
+  function discardPlans() { planDrafts.clear(); render(); }
+  function savePlans() {
+    const next=structuredClone(state);
+    for(const [id,plan] of planDrafts) {
+      const t=get(id,next);
+      if(!t) return false;
+      if(plan) t.plan=plan; else delete t.plan;
+    }
+    if(!commit(next)) return false;
+    discardPlans();
+    alert('Изменения плана сохранены. Дедлайны не изменены.');
+    return true;
+  }
+  function leaveTimeline(after) {
+    if(!planDrafts.size) {after();return;}
+    const details=[...planDrafts].map(([id,plan])=>{
+      const t=get(id); return `<li><strong>${esc(t.title)}</strong><br>${esc(M.planLabel(t.plan)||'Без плана')} → ${esc(M.planLabel(plan)||'Без плана')}</li>`;
+    }).join('');
+    openUtility('Несохранённые изменения',`<p>Сохранить изменения расписания перед уходом?</p><ul class="timeline-diff">${details}</ul><div class="pills"><button type="button" data-timeline-leave="stay">Остаться</button><button type="button" data-timeline-leave="discard">Выйти без сохранения</button><button type="button" class="primary" data-timeline-leave="save">Сохранить и выйти</button></div>`);
+    for(const button of $('#utility-body').querySelectorAll('[data-timeline-leave]')) button.onclick=()=>{
+      const action=button.dataset.timelineLeave;
+      if(action==='save'&&!savePlans()) return;
+      if(action==='discard') discardPlans();
+      $('#utility').close();
+      if(action!=='stay') after();
+    };
+    $('[data-timeline-leave=stay]').focus();
+  }
+  function editPlan(id) {
+    const t=get(id);
+    if(!t) return;
+    openUtility('Изменение плана',`<form id="plan-form" data-plan-task="${esc(id)}" novalidate><h3>${esc(t.title)}</h3>${T.fields(withPlan(t).plan||{date:T.dateFor(makeContext())})}<button class="primary">Применить к ленте</button></form>`);
+    $('#plan-form [name="planDate"]').focus();
+  }
+  T.mountDrag($('#surface'),(id,plan,keepDate)=>{
+    const t=get(id);
+    if(t&&view==='timeline'&&!planReview.open) proposePlan(t,plan,keepDate);
+  });
+
+  const event = (kind,text) => ({at:Date.now(),kind,text});
+  const assignmentKinds = {sent:'Кому отправлено',wait:'От кого ждём'};
+  const assignmentStatuses = {open:'Открыто',done:'Выполнено'};
+  const standaloneExpectation = t => !t.waitFor ? t.expect : '';
+  function searchVisible() {
+    const q = $('#search').value.trim().toLocaleLowerCase('ru'), stage = view==='board'?'':$('#stage-filter').value;
+    const people = q ? new Map(state.contacts.map(p=>[p.id,p.name])) : null;
+    return state.tasks.filter(t=>(!stage || t.stage===stage) && (!q || [t.title,t.context,t.project,t.done,t.next,standaloneExpectation(t),t.notes,
+      ...M.senders(t).map(id=>people.get(id)),...M.assignments(t).flatMap(a=>[people.get(a.person),a.text])].join(' ').toLocaleLowerCase('ru').includes(q)));
+  }
+  const localDay = date => M.day(date.getTime() - date.getTimezoneOffset() * 60000);
+  const boardFilters=WorkspaceBoardFilters.mount({panel:$('#task-filters'),trigger:$('#board-filter-button'),chips:$('#board-filter-chips'),
+    getData:()=>({all:state.tasks,people:state.contacts,today:localDay(new Date())}),render,onToggle:boardFiltersOpen=>send({boardFiltersOpen})});
+  function visible() {
+    const base=searchVisible();
+    return view==='board'?boardFilters.filter(base):base;
+  }
+  function makeContext(tasks=visible()) {
+    const date=new Date();
+    return {tasks:view==='timeline'?tasks.map(withPlan):tasks,all:view==='timeline'&&planDrafts.size?state.tasks.map(withPlan):state.tasks,ui,people:state.contacts,today:localDay(date),now:date.getTime(),planDrafts};
+  }
+  function dashboardContext(context=makeContext()) {
+    if(dashboardProject && !context.all.some(t=>(t.project||'Без проекта')===dashboardProject)) dashboardProject='';
+    return {...context,ui:{...ui,project:''},tasks:context.tasks.filter(t=>!dashboardProject||(t.project||'Без проекта')===dashboardProject)};
+  }
+  const hideHover=WorkspaceHover.mount(target=>{
+    const data=target.dataset, date=new Date();
+    const ctx={today:localDay(date),now:date.getTime(),ui,people:state.contacts};
+    if(data.calendarDay) return WorkspaceHover.date(data.calendarDay,ctx);
+    if(data.hoverAssignment) {
+      const t=get(data.task||target.closest('[data-task-key]')?.dataset.taskKey);
+      const a=t&&M.assignments(t)[Number(data.hoverAssignment)-1];
+      if(a) return WorkspaceHover.assignment(a,t,ctx);
+    }
+    if(data.task||data.taskKey) {
+      const t=get(data.task||data.taskKey);
+      if(t) return WorkspaceHover.task(t,ctx);
+    }
+    if(data.statPick!==undefined) {
+      const selection=selections.get(target.closest('[data-stat-view]')?.dataset.statView)?.[Number(data.statPick)];
+      if(selection) return WorkspaceHover.detail(target.getAttribute('aria-label')||selection.title,`<p>Задач в выборке: ${selection.items.length}</p><small>Нажмите, чтобы открыть список</small>`);
+    }
+    if(data.drill?.startsWith('edge|')) {
+      const [,before,after]=data.drill.split('|');
+      const source=get(before), dependent=get(after);
+      if(source&&dependent) return WorkspaceHover.detail('Зависимость задач',`<p>${esc(source.title)} → ${esc(dependent.title)}</p><div class="hover-meta">${V.badge(source.stage)} <small>${source.stage==='done'?'Предшественник выполнен':'Ожидается завершение предшественника'}</small></div>`);
+    }
+    if(data.hoverHint) return WorkspaceHover.detail(data.hoverHint,'');
+    return '';
+  });
+  function render() {
+    hideHover();
+    for(const item of document.querySelectorAll('.dashboard-report')) dashboardOpened[item.dataset.statView]=item.open;
+
+    document.body.dataset.view=view;
+    const board=view==='board';
+    if(!board) boardFilters.close(false,{refresh:false,focus:false});
+    $('#board-filter-button').hidden=!board;
+    $('#stage-control').hidden=board;
+    if(!board) $('#board-filter-chips').hidden=true;
+    const editing=view==='editor';
+    $('#editor').hidden=!editing;
+    for(const selector of ['#view-title','.workspace-controls','#surface']) $(selector).hidden=editing;
+    $('#drill').hidden=true;
+    if(editing) { $('#quick').hidden=true; return; }
+    const def = definitions.find(([id])=>id===view), base=searchVisible(), tasks=board?boardFilters.filter(base):base;
+    if(board) boardFilters.update(base,tasks);
+    $('#view-title').textContent=def[2];
+
+
+    $('#count').textContent=`Задач: ${tasks.length} из ${state.tasks.length}`;
+    const dashboard=view==='statistics';
+    $('#quick').hidden=dashboard;
+
+    $('#count').hidden=dashboard;
+
+    const context=makeContext(tasks);
+    const calendarNav=$('#calendar-nav');
+    calendarNav.hidden=view!=='calendar';
+    if(!calendarNav.hidden) {
+      const control=document.activeElement?.closest('#calendar-nav button, #calendar-nav select');
+      calendarNav.innerHTML=K.nav(context);
+      if(control) {
+        const [key,value]=Object.entries(control.dataset)[0];
+        [...calendarNav.querySelectorAll('button,select')].find(x=>x.dataset[key]===value)?.focus({preventScroll:true});
+      }
+    }
+    selections.clear();
+    if(dashboard) {
+      const analytics=dashboardContext(context);
+      $('#surface').innerHTML=C.dashboard(analytics,dashboardProject,dashboardOpened,id=>statReport(id,analytics));
+    }
+    else {
+      const surface=$('#surface'), scroll=view==='timeline'?T.captureScroll(surface):null;
+      const backlog=surface.querySelector('[data-timeline-backlog]')?.open;
+      surface.innerHTML=V.render(view,context);
+      if(view==='timeline') {
+        T.mountScroll(surface,context,scroll);
+        if(backlog!==undefined) surface.querySelector('[data-timeline-backlog]').open=backlog;
+      }
+    }
+    $('#drill').hidden=true;
+  }
+  function statReport(id,context) {
+    const report=S.render(id,{...context,filter:statisticFilters[id] || {}});
+    selections.set(id,report.selection);
+    return report;
+  }
+  function renderStatistics(root,context=view==='statistics'?dashboardContext():makeContext()) {
+    root.querySelector('[data-report-body]').innerHTML=statReport(root.dataset.statView,context).html;
+    root.querySelector('[data-stat-drill]').hidden=true;
+    statTriggers.delete(root);
+  }
+  function statDrill(index, trigger) {
+    const root=trigger.closest('[data-stat-view]'), selection=selections.get(root.dataset.statView)?.[index]; if(!selection) return;
+    const drill=root.querySelector('[data-stat-drill]'), title=drill.querySelector('[data-stat-title]');
+    statTriggers.set(root,trigger);
+    title.textContent=selection.title;
+    drill.querySelector('[data-stat-list]').innerHTML=V.list(selection.items,t=>`<p>${t.due ? `${V.short(t.due)} · ` : ''}${esc(t.next || t.project)}</p>`);
+    drill.hidden=false;
+    title.focus();
+  }
+  $('#stage-filter').innerHTML=opt('','Все стадии')+Object.entries(M.stages).map(([id,label])=>opt(id,label)).join('');
+  let initialized=false;
+  const send=message=>window.parent.postMessage({channel,...message},'*');
+  const status=()=>$('#storage').textContent;
+  const tokens=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
+  window.addEventListener('message',e=>{
+    if(e.source!==window.parent || e.data?.channel!==channel) return;
+    const {theme,palette,glass,view:next,command}=e.data;
+    if(initialized && command) {
+      if(command==='backup') {
+        const {request,operation,raw,contactsRaw}=e.data;
+        (async()=>{
+          try {
+            await writes;
+            let result;
+            if(operation==='read') result={data:state,local:!unsaved,status:status()};
+            else if(operation==='source') result={file:taskFileStatus,recovery:Boolean(taskRecovery),browser:Boolean(localRaw||taskFileStatus!=='file'&&state.tasks.length||taskRecovery),different:taskFileRaw?taskJSON(state)!==taskFileRaw:Boolean(state.tasks.length)};
+            else if(operation==='contacts-source')result={file:contactFileStatus,recovery:!!contactRecovery,browser:!diskContacts&&state.contacts.length>0,different:diskContacts?contactsJSON(diskContacts)!==contactsJSON(state.contacts):state.contacts.length>0};
+            else if(operation==='contacts-recovery')result={raw:contactRecovery&&contactsJSON(contactRecovery)};
+            else if(operation==='contacts-discard') {localStorage.setItem(contactsKey,contactsJSON(state.contacts));contactRecovery=null;result={local:true};}
+            else if(operation==='recovery') result={raw:taskRecovery};
+            else if(operation==='validate'||operation==='restore') {
+              const book=contactsRaw?People.decode(contactsRaw):null;
+              let next;
+              if(!raw) {
+                try{next=M.decode(M.encode({...state,contacts:book}));}
+                catch{throw Error('Справочник не содержит всех людей, указанных в текущих задачах. Импортируйте согласованную общую копию или добавьте недостающие контакты.');}
+              }
+              else {
+                let parsed;
+                try{parsed=JSON.parse(raw);}catch{}
+                if(parsed?.contactsExternal||book) {
+                  const data=parsed||M.decode(raw);
+                  next=M.decode(M.encode({...data,contacts:book||state.contacts}));
+                  delete next.contactsExternal;
+                }else if(raw===taskRecovery&&diskContacts){const data=M.decode(raw);next=M.decode(M.encode({...data,contacts:state.contacts}));}
+                else next=M.decode(raw);
+              }
+              if(next.sample!==sandbox) throw Error('Рабочие и демонстрационные копии задач не смешиваются.');
+              if(operation==='validate') M.decode(M.encode(next));
+              if(operation==='restore') {
+                if(dirtyEditor()||planDrafts.size) throw Error('Сначала сохраните или отмените черновики задач.');
+                if(raw===taskRecovery)taskRecovery=null;
+                if(book)contactRecovery=null;
+                if(!commit(next)) throw Error('Не удалось применить снимок задач.');
+                if(book&&!sandbox)try{localStorage.setItem(contactsKey,contactsJSON(next.contacts));}catch{}
+                await writes;
+              }
+              result={tasks:next.tasks.length,contacts:next.contacts.length,local:!unsaved&&!contactRecovery,...(operation==='validate'?{before:state,after:next}:{})};
+            } else if(operation==='discard-recovery') {
+              taskRecovery=null;persist(M.encode(state));await writes;
+              result={local:!unsaved};
+            } else throw Error('Неизвестная операция резервного копирования.');
+            send({backupReply:request,result});
+          } catch(error) {send({backupReply:request,error:error.message});}
+        })();
+      }
+      else if(command==='hide-hover') { hideHover(); boardFilters.close(false,{focus:false}); }
+      else if(command==='close-board-filters') boardFilters.close(false,{focus:false});
+      else if(command==='open-board-filters'&&view==='board'&&!$('#task-filters').open) boardFilters.open();
+      else if(command==='leave'&&view==='editor') { dismissPlanReview(); leaveEditor(e.data.destination,e.data.section); }
+      else if(command==='leave'&&view==='timeline') leaveTimeline(async()=>{
+        const {destination,section}=e.data;
+        if(destination==='mode') {
+          await writes;
+          if(unsaved) { alert('Не удалось сохранить данные локально. Перед переключением выгрузите копию.'); return; }
+          confirmedModeExit=true; send({switchMode:true});
+        }
+        else send({navigate:destination,section});
+      });
+      else if(planReview.open) return;
+      else ({contacts,help:taskHelp,legend:cardLegend,quick:quickTask})[command]?.();
+      return;
+    }
+    if((next!=='editor'&&!definitions.some(([id])=>id===next)) || !['light','dark'].includes(theme) ||
+       !tokens.every(t=>typeof palette?.[t]==='string'&&CSS.supports('color',palette[t]))) return;
+    document.documentElement.dataset.theme=theme;
+    document.documentElement.toggleAttribute('data-glass',glass===true);
+    for(const token of tokens) document.documentElement.style.setProperty(`--relief-${token}`,palette[token]);
+    if(awaitingView&&awaitingView!==next) return;
+    awaitingView='';
+    if(next!==view) {
+      dismissPlanReview();
+      if($('#utility').open&&$('#plan-form')) $('#utility').close();
+      if(next==='editor') openTask(undefined,undefined,false);
+      else { view=next; render(); window.scrollTo(0,0); }
+    }
+    if(initialized) send({rendered:view,status:status(),hint:definitions.find(([id])=>id===view)?.[3]||'Заполните карточку и сохраните задачу.'});
+  });
+  new MutationObserver(()=>send({status:status()})).observe($('#storage'),{childList:true,subtree:true,characterData:true});
+  function quickTask() { if(!$('#quick-dialog').open) $('#quick-dialog').showModal(); }
+  $('#quick-form').addEventListener('submit', e=>{
+    e.preventDefault(); const title=e.currentTarget.elements.title.value.trim(); if(!title) { alert('Введите текст задачи.'); return; }
+    const next=structuredClone(state); next.tasks.unshift(M.task({title}));
+    if (commit(next)) { e.currentTarget.reset(); $('#quick-dialog').close(); alert('Задача добавлена во входящие.'); }
+  });
+  $('#search').addEventListener('input', render);
+  $('#stage-filter').addEventListener('change', render);
+  $('#surface').addEventListener('change',e=>{
+    const {laneSort}=e.target.dataset;
+    if(!laneSort) return;
+    (ui.laneSort ||= {})[laneSort]=e.target.value;
+    render();
+    $(`[data-lane-sort="${laneSort}"]`).focus({preventScroll:true});
+  });
+  function contactOptions(selected, multiple=false) {
+    const ids=new Set(selected), contacts=new Map(state.contacts.map(p=>[p.id,p]));
+    const ordered=multiple?[...ids,...[...contacts.keys()].filter(id=>!ids.has(id))]:[...contacts.keys()];
+    return (multiple?'':opt('','Не выбрано',selected[0]))+ordered.map(id=>opt(id,contacts.get(id).name,ids.has(id)?id:undefined)).join('');
+  }
+  function assignmentRow({person='',text='',due='',status='open'}={}) {
+    return `<div class="assignment-editor">
+      <label>Ответственный<select data-contact-picker data-assignment-field="person" aria-label="Ответственный" required>${contactOptions([person])}</select></label>
+      <label class="assignment-text">Что нужно сделать<textarea data-assignment-field="text" aria-label="Что нужно сделать" maxlength="100000" rows="2">\n${esc(text)}</textarea></label>
+      <label>Срок<input data-assignment-field="due" type="date" value="${esc(due)}"></label>
+      <label>Статус<select data-assignment-field="status" aria-label="Статус">${Object.entries(assignmentStatuses).map(([id,label])=>opt(id,label,status)).join('')}</select></label>
+      <button type="button" data-remove-assignment>Убрать строку</button>
+      <button type="button" data-assignment-mail>Письмо по поручению</button>
+    </div>`;
+  }
+  function openTask(id, stage, navigate=true) {
+    if(view==='timeline'&&planDrafts.size) {leaveTimeline(()=>openTask(id,stage,navigate));return;}
+    const item=id?get(id):M.task();
+    if (!item) return;
+    if(view!=='editor') origin={view,scroll:window.scrollY};
+    draft=structuredClone(item);
+    view='editor';
+    if (stage) M.move(draft,stage);
+    generation++; pendingFiles=0;
+    $('#task-key').textContent=id ? `#${id.slice(0,8).toUpperCase()} · ${M.stages[draft.stage]}` : 'НОВАЯ ЗАДАЧА';
+    $('#editor-title').textContent=id ? 'Редактирование задачи' : 'Новая задача';
+    $('#editor-return').textContent=`Вернёт в раздел «${definitions.find(([key])=>key===origin.view)?.[2]||'Канбан'}»`;
+    const select=(key,label,choices)=>`<label>${label}<select name="${key}">${choices.map(([a,b])=>opt(a,b,draft[key])).join('')}</select></label>`;
+    const input=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(draft[key])}" ${attrs}></label>`;
+    const area=(key,label,attrs='')=>`<label>${label}<textarea name="${key}" aria-label="${label}" maxlength="100000" ${attrs}>\n${esc(draft[key])}</textarea></label>`;
+    const rows=M.assignments(draft);
+    $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${select('stage','Стадия',Object.entries(M.stages))}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${select('type','Тип задачи',[['','Не указан'],...Object.entries(M.types)])}${input('project','Проект','maxlength="150"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
+      <div class="form-block" id="editor-plan"><h3>План работы · отдельно от срока</h3>${T.fields(draft.plan)}</div>
+      <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
+      <div class="form-block assignment-block"><h3>Кто за что отвечает</h3>
+        <label for="task-senders">Кто прислал</label><select id="task-senders" data-contact-picker multiple size="4" aria-describedby="sender-help">${contactOptions(M.senders(draft),true)}</select>
+        <small id="sender-help">Можно выбрать нескольких: Ctrl или ⌘ при щелчке.</small>
+        ${Object.entries(assignmentKinds).map(([kind,label])=>`<fieldset data-assignment-kind="${kind}"><legend>${label}</legend><div class="assignment-rows">${rows.filter(a=>a.kind===kind).map(assignmentRow).join('')}</div><button type="button" data-add-assignment="${kind}">Добавить строку</button></fieldset>`).join('')}
+        ${select('depends','Зависит от задачи',[['','Нет зависимости'],...state.tasks.filter(t=>t.id!==draft.id).map(t=>[t.id,t.title])])}<button type="button" data-action="contacts">Добавить или изменить контакт</button>
+      </div>
+      <div class="form-block"><h3>Материалы</h3><label class="file-zone" id="file-zone">Прикрепить файлы / перетащить сюда<input id="add-files" type="file" multiple></label><small>Скриншоты вставляются и через Ctrl/⌘+V. Outlook .msg: оригинал, доступный текст и извлечённые вложения. До 5 МБ на файл.</small><div id="files"></div></div>
+      <details class="form-block"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
+    savedForm=JSON.stringify(formValues()); savedFiles=fileSignature();
+    showFiles(); render(); window.scrollTo(0,0); $('#editor [name="title"]').focus({preventScroll:true});
+    if(navigate) { awaitingView='editor'; send({navigate:'editor'}); }
+  }
+  function formValues() {
+    const values=Object.fromEntries(new FormData($('#task-form')));
+    values.senders=[...$('#task-senders').selectedOptions].map(o=>o.value);
+    values.assignments=[...document.querySelectorAll('#editor .assignment-editor')].map(row=>({
+      kind:row.closest('fieldset').dataset.assignmentKind,
+      ...Object.fromEntries([...row.querySelectorAll('[data-assignment-field]')].map(el=>[el.dataset.assignmentField,el.value]))
+    }));
+    return values;
+  }
+  function fileSignature() { return draft.files.map(f=>f.id).join('|'); }
+  function dirtyEditor() {
+    return view==='editor' && draft && (pendingFiles || JSON.stringify(formValues())!==savedForm || fileSignature()!==savedFiles);
+  }
+  function leaveEditor(destination=origin.view,section,saved=false) {
+    if(!saved&&dirtyEditor()&&!confirm('Выйти без сохранения изменений?')) return;
+    if(destination==='mode') {
+      // Do not drop the draft until navigation actually succeeds.
+      confirmedModeExit=true;
+      setTimeout(()=>{ confirmedModeExit=false; },1000);
+      send({switchMode:true}); return;
+    }
+    generation++; draft=null; pendingFiles=0;
+    $('#editor-body').replaceChildren();
+    const external=['links','knowledge','backup','backup-compare'].includes(destination);
+    view=external?'board':destination;
+    render(); window.scrollTo(0,destination===origin.view?origin.scroll:0);
+    awaitingView=external?'':destination;
+    send({navigate:destination,section});
+  }
+  $('#task-form').addEventListener('submit', e=>{
+    e.preventDefault();
+    if(planReview.open) return;
+    if(pendingFiles) { alert('Дождитесь завершения импорта.'); return; }
+    const values=formValues(), title=values.title.trim(); if(!title) { alert('Введите название.'); return; }
+    const {plan,error}=T.readFields($('#editor-plan'));
+    if(error) { $('#editor-plan [name="planDate"]').focus(); return; }
+    for(const key of ['planDate','planStart','planMinutes']) delete values[key];
+    const next=structuredClone(state), old=get(draft.id,next), ts=values.stage;
+    let dependency=values.depends;
+    const seen=new Set([draft.id]);
+    while(dependency) { if(seen.has(dependency)) { alert('Зависимости образуют цикл.'); return; } seen.add(dependency); dependency=get(dependency,next)?.depends; }
+    delete values.stage;
+    const item={...draft,...values,title};
+    if(!item.type) delete item.type;
+    const planChanged=!T.samePlan(old?.plan,plan);
+    if(planChanged) {
+      if(plan) item.plan=plan;
+      else delete item.plan;
+    }
+    item.events=[...draft.events];
+    M.move(item,ts);
+    if(old) { item.events.push(event('edit','Карточка обновлена')); next.tasks[next.tasks.indexOf(old)]=item; }
+    else next.tasks.unshift(item);
+    const save=()=>{ if(commit(next)) { leaveEditor(origin.view,undefined,true); alert('Задача сохранена.'); } };
+    if(planChanged) confirmPlan({...item,plan:old?.plan},plan,save,{fromEditor:true});
+    else save();
+  });
+  const raster=new Set(['image/png','image/jpeg','image/gif','image/webp','image/bmp']);
+  const b64=bytes=>{ let out=''; for(let i=0;i<bytes.length;i+=16384) out+=String.fromCharCode(...bytes.subarray(i,i+16384)); return btoa(out); };
+  const rawFile=(name,type,bytes,role)=>({id:M.uid(),name:name.slice(0,512),type:type.slice(0,255),data:b64(bytes),at:Date.now(),...(role?{role}:{})});
+  function showFiles() {
+    $('#files').innerHTML=draft.files.map(f=>`<article class="file-item">${raster.has(f.type)?`<img src="data:${f.type};base64,${esc(f.data)}" alt="Скриншот">`:''}<div><strong>${esc(f.name)}</strong><small>${f.role==='attachment'?'Из письма · ':''}${Math.round(f.data.length*0.75/1024)} КБ</small>${f.mail ? `<details><summary>${esc(f.mail.subject || 'Просмотр письма')}</summary><p>${esc([f.mail.sender,f.mail.recipients,f.mail.date].filter(Boolean).join(' · '))}</p><p class="mail-body">${esc(f.mail.body || f.mail.error || 'Текст недоступен. Оригинал сохранён.')}</p>${f.mail.error && f.mail.body ? `<p>${esc(f.mail.error)}</p>`:''}${f.mail.body ? `<button type="button" data-file-context="${esc(f.id)}">Добавить текст в контекст</button>`:''}</details>`:''}<div class="pills"><button type="button" data-file-open="${esc(f.id)}">Скачать</button><button type="button" data-file-remove="${esc(f.id)}">Убрать</button></div>${get(draft.id) && state.tasks.length>1 ? `<label>Перенести в задачу <select data-file-transfer="${esc(f.id)}">${opt('','Выбрать задачу')}${state.tasks.filter(t=>t.id!==draft.id).map(t=>opt(t.id,t.title)).join('')}</select></label>`:''}</div></article>`).join('') || '<p class="empty">Вложений пока нет.</p>';
+  }
+  async function parseMail(bytes) {
+    const mail={subject:'',sender:'',recipients:'',date:'',body:'',error:''}, extracted=[];
+    const tidy=(v,max=100000)=>String(v || '').slice(0,max);
+    try {
+      const reader=new TaskMsg.MsgReader(bytes), data=reader.getFileData();
+      if(data.error) throw Error(data.error);
+      mail.subject=tidy(data.subject,180); mail.sender=tidy([data.senderName,data.senderEmail].filter(Boolean).join(' · '),500);
+      mail.recipients=tidy((data.recipients||[]).map(p=>p.email || p.name).filter(Boolean).join(', '),1000);
+      mail.date=tidy(data.messageDeliveryTime || data.clientSubmitTime,200); mail.body=tidy(data.body);
+      if(!mail.body && typeof data.bodyHtml==='string') {
+        // Template contents never activate HTML or load its external images.
+        const tpl=document.createElement('template'); tpl.innerHTML=data.bodyHtml.slice(0,500000);
+        tpl.content.querySelectorAll('script,style,template').forEach(x=>x.remove());
+        tpl.content.querySelectorAll('br,p,li,div').forEach(x=>x.append('\n'));
+        mail.body=tidy(tpl.content.textContent).trim();
+      }
+      let skipped=0, total=0;
+      for(const [i,item] of (data.attachments||[]).entries()) {
+        if(i>=30) { skipped+=data.attachments.length-i; break; }
+        try {
+          const f=reader.getAttachment(item);
+          if(!f?.content?.byteLength || f.content.byteLength>5*1024*1024 || total+f.content.byteLength>15*1024*1024) { skipped++; continue; }
+          const name=String(f.fileName || item.fileName || `attachment-${i+1}`);
+          extracted.push(rawFile(name,'application/octet-stream',f.content,'attachment')); total+=f.content.byteLength;
+        } catch (_) { skipped++; }
+      }
+      if(skipped) mail.error=`Не извлечено вложений: ${skipped}. Скачайте оригинал для просмотра в Outlook.`;
+    } catch (_) { mail.error='Формат письма не удалось прочитать. Оригинал сохранён для Outlook.'; }
+    return {mail,extracted};
+  }
+  async function addFiles(files,{quickImport=false}={}) {
+    const token=generation;
+    pendingFiles++;
+    try {
+      for(const f of files) {
+        if(token!==generation) return;
+        if(f.size>5*1024*1024 || draft.files.length>=120) { alert('Превышен лимит файла или количества вложений.'); continue; }
+        try {
+          const bytes=new Uint8Array(await f.arrayBuffer()); if(token!==generation) return;
+          const isMsg=/\.msg$/i.test(f.name), item=rawFile(f.name,f.type,bytes,isMsg?'mail':undefined);
+          const imported=isMsg ? await parseMail(bytes) : null;
+          if(token!==generation) return;
+          if(imported) {
+            item.mail=imported.mail;
+            const source=$('#task-form [name="source"]'); source.value='mail';
+            const title=$('#task-form [name="title"]');
+            if(!title.value) title.value=item.mail.subject || (quickImport?f.name.replace(/\.msg$/i,'').slice(0,180):'');
+            const matches=state.contacts.filter(p=>[p.sigma,p.alpha].some(a=>a && item.mail.sender.toLowerCase().split(' · ').includes(a.toLowerCase())));
+            if(matches.length===1) {
+              const option=[...$('#task-senders').options].find(o=>o.value===matches[0].id);
+              if(option) option.selected=true;
+            }
+            const available=Math.max(0,119-draft.files.length);
+            draft.files.push(item,...imported.extracted.slice(0,available));
+            if(imported.extracted.length>available) item.mail.error+= ' Достигнут лимит числа вложений.';
+            if(quickImport) {
+              const context=$('#task-form [name="context"]');
+              if(!context.value && item.mail.body) context.value=item.mail.body;
+              let summary=$('#mail-import-summary');
+              if(!summary) {
+                summary=document.createElement('p'); summary.id='mail-import-summary'; summary.className='mail-import-summary'; summary.setAttribute('role','status');
+                $('#editor-body').prepend(summary);
+              }
+              summary.textContent=item.mail.error || (!item.mail.body?'Текст письма не извлечён. Проверьте сохранённый оригинал и заполните контекст вручную.':'Письмо прочитано. Проверьте заголовок, отправителя и материалы перед сохранением.');
+            }
+          } else draft.files.push(item);
+          draft.events.push(event('file',`Добавлено: ${item.name}`)); showFiles();
+        } catch (_) { alert('Файл не удалось прочитать.'); }
+      }
+    } finally { if(token===generation) pendingFiles--; }
+  }
+  function download(name, blob) {
+    const uri=URL.createObjectURL(blob), a=document.createElement('a'); a.href=uri; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(uri),60000);
+  }
+  function openUtility(title,content) {
+    hideHover();
+    $('#utility-title').textContent=title; $('#utility-body').innerHTML=content;
+    if(!$('#utility').open) $('#utility').showModal();
+  }
+  function taskHelp() {
+    const [, , title, hint]=definitions.find(([id])=>id===view)||['editor','','Создание и редактирование задач','После сохранения вы вернётесь в исходный раздел.'];
+    const example=sandbox&&state.sample&&!['statistics','editor'].includes(view)?`<aside class="example">${V.example(view,sandbox,state.tasks)}</aside>`:'';
+    const timelineHelp=view==='timeline'?'<p>Слева выбранный день, справа следующий. Прокрутка общая. Перетаскивайте карточки между днями или меняйте время за края; сохраняйте черновики кнопкой над лентой.</p>':'';
+    openUtility(`Подсказки · ${title}`,`<div id="task-help"><p>${esc(hint)}</p>${timelineHelp}${sandbox?'<p class="empty">Деморежим: правки не затрагивают рабочие данные и сбрасываются при обновлении.</p>':''}${example}${V.legend()}</div>`);
+  }
+  function cardLegend() {
+    const row=(mark,label,action)=>`<li><span class="legend-mark">${mark}</span><div><strong>${label}</strong><p>${action}</p></div></li>`;
+    const group=(title,rows)=>`<section><h3>${title}</h3><ul>${rows.join('')}</ul></section>`;
+    const stages={inbox:'Новую задачу ещё нужно разобрать.',ready:'Можно начинать работу.',active:'Работа начата.',waiting:'Ожидается ответ или результат.',done:'Работа завершена.'};
+    const deadlines=[['!','overdue','Просрочено'],['◷','today','Срок сегодня'],['◷','soon','Срок близко'],['◷','normal','Срок не наступил'],['✓','normal','Задача завершена']];
+    openUtility('Легенда карточек',`<p>Встроенные обозначения, отдельно от пользовательских меток. Справочные значки не изменяют данные.</p><div class="card-legend">
+      ${group('Стадии',Object.keys(stages).map(key=>row(V.badge(key),M.stages[key],`${stages[key]} Нажатие в Ленте дня показывает последний переход.`)))}
+      ${group('Срок и срочность',deadlines.map(([icon,key,label])=>row(`<span class="task-deadline" data-deadline="${key}">${icon}</span>`,label,'Нажатие в Ленте дня показывает дедлайн и состояние срока.')).concat(row('<span class="task-urgent">↑</span>','Высокий приоритет','Справочный признак. Приоритет меняется в редакторе.')))}
+      ${group('Расписание',[row(T.planIcon,'Изменить план','Открывает форму даты и времени. Дедлайн не меняется.'),row('◫','Пересечение','Показывает задачи, запланированные на то же время.'),row('●','Черновик','Показывает старый и новый интервал. Не сохраняет изменения.'),row('↕','Время и границы','Перетащите карточку целиком или за край. Нажатие на время открывает форму плана.')])}
+      ${group('Источник и возраст',[row('· ✉ ≡ ◇','Источник','Ручной ввод, почта, чат или встреча соответственно. Отдельного действия нет.'),row('▂▃▅▇','Возраст','Время от создания до текущего дня или последнего завершения. Шкала справочная.')])}</div>`);
+  }
+  function cardSignal(id,kind) {
+    const saved=get(id);
+    if(!saved) return;
+    const t=withPlan(saved), title=`<h3>${esc(t.title)}</h3>`;
+    const open=`<button type="button" data-task="${esc(id)}">Открыть задачу</button>`;
+    if(kind==='deadline') {
+      openUtility('Срок задачи',`${title}<p>${esc(T.deadlineInfo(t,makeContext()).label)}</p>${t.due?`<p>Дедлайн: ${esc(t.due.split('-').reverse().join('.'))}</p>`:''}<p>Перенос меняет расписание, не дедлайн.</p>${open}`);
+    } else if(kind==='stage') {
+      const last=t.events.findLast(item=>item.kind==='move');
+      openUtility('Стадия задачи',`${title}<p>${V.badge(t.stage)}</p>${last?`<p>Последний переход: ${esc(M.stages[last.from])} → ${esc(M.stages[last.to])} · ${esc(new Date(last.at).toLocaleString('ru-RU'))}</p>`:'<p>Переходов между стадиями пока нет.</p>'}${open}`);
+    } else if(kind==='draft') {
+      openUtility('Черновик расписания',`${title}<p>Было: ${esc(M.planLabel(saved.plan)||'Без плана')}</p><p>Стало: ${esc(M.planLabel(t.plan)||'Без плана')}</p><p>Для записи нажмите «Подтвердить изменения» над лентой.</p>`);
+    } else if(kind==='conflict'&&t.plan?.start) {
+      const start=M.minuteOf(t.plan.start), end=start+t.plan.minutes;
+      const conflicts=state.tasks.map(withPlan).filter(other=>{
+        if(other.id===id||other.plan?.date!==t.plan.date||!other.plan.start) return false;
+        const begin=M.minuteOf(other.plan.start);
+        return begin<end&&begin+other.plan.minutes>start;
+      });
+      openUtility('Пересечение по времени',`${title}<p>${esc(M.planLabel(t.plan))}</p>${conflicts.length?`<ul class="legend-conflicts">${conflicts.map(other=>`<li>${V.open(other)}<small>${esc(M.planLabel(other.plan))}</small></li>`).join('')}</ul>`:'<p>Пересечений больше нет.</p>'}`);
+    }
+  }
+  function previewTask(id) {
+    const t=get(id); if(!t) return;
+    const people=new Map(state.contacts.map(p=>[p.id,p.name]));
+    const details=[['Проект',t.project],['Срок',t.due&&V.short(t.due)],['План',M.planLabel(t.plan)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
+    const rows=M.assignments(t);
+    const assignments=Object.entries(assignmentKinds).map(([kind,label])=>{
+      const group=rows.filter(a=>a.kind===kind);
+      return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
+    }).join('');
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${V.badge(t.stage)} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button>${M.senders(t).length?`<button type="button" data-mail-task="${esc(id)}">Письмо отправителю</button>`:''}</div></section>`);
+  }
+  function contacts(edit='') {
+    const p=People.normalize(state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
+    const field=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(p[key])}" ${attrs}></label>`;
+    const mail=[['Сигма',p.sigma],['Альфа',p.alpha]].flatMap(([label,address])=>People.addresses({sigma:address}).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
+    openUtility('Справочник людей',`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc(row.position||row.team||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div><form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый контакт'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">Сохранить контакт</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
+  }
+  function draftMail(t,{assignment,person,sendersOnly=false}={}) {
+    const withMail=state.contacts.filter(p=>People.addresses(p).length);
+    const has=id=>withMail.some(p=>p.id===id);
+    const rows=M.assignments(t).filter(a=>a.status==='open'&&has(a.person));
+    const row=assignment||(person||sendersOnly?null:rows.find(a=>a.kind==='wait')||rows.find(a=>a.kind==='sent'));
+    const recipient=person||row?.person||M.senders(t).find(has);
+    if(sendersOnly&&!recipient){alert('Нет отправителя с почтовым адресом. Проверьте поле «Кто прислал» и справочник.');return;}
+    if((person||assignment)&&!has(recipient)){alert('У выбранного человека нет почтового адреса. Добавьте его в справочнике.');return;}
+    const both=row?.kind==='sent', contacts=withMail.filter(p=>!sendersOnly||M.senders(t).includes(p.id));
+    const selected=People.addresses(contacts.find(p=>p.id===recipient)).slice(0,both?2:1).join(', ');
+    const options=contacts.flatMap(p=>{
+      const values=People.addresses(p);
+      return [...values.map(a=>[a,`${p.name} · ${a}`]),...(values.length>1?[[values.join(', '),`${p.name} · оба адреса`]]:[])];
+    });
+    const focus=row?.text?`${row.kind==='wait'?'Ожидаю':'Что нужно сделать'}: ${row.text.slice(0,650)}`:standaloneExpectation(t)&&`Ожидаю: ${standaloneExpectation(t).slice(0,650)}`;
+    const {plan:formPlan}=view==='editor'&&$('#task-form')?T.readFields($('#task-form')):{};
+    const plan=M.planLabel(formPlan===undefined?t.plan:formPlan);
+    const subject=(assignment&&row.kind==='sent'?`Поручение: ${t.title}`:t.title).slice(0,180);
+    const instruction=[focus,row?.due&&`Срок поручения: ${row.due}`,row&&`Статус поручения: ${assignmentStatuses[row.status]||row.status}`].filter(Boolean).join('\n');
+    const context=[`Задача: ${t.title}`,`Стадия: ${M.stages[t.stage]||M.stages.inbox}`,t.project&&`Проект: ${t.project}`,t.due&&`Срок задачи: ${t.due}`,plan&&`План: ${plan}`,t.done&&`Что сделано: ${t.done.slice(0,280)}`,t.next&&t.next!==row?.text&&`Следующий шаг: ${t.next.slice(0,280)}`,t.context&&`Краткое описание: ${t.context.slice(0,420)}`].filter(Boolean).join('\n');
+    const body=['Здравствуйте!',instruction,context].filter(Boolean).join('\n\n');
+    openUtility('Черновик письма',`<form id="mail-form"><label>Получатель <select name="to" required>${opt('','Выбрать адрес',selected)}${options.map(([a,label])=>opt(a,label,selected)).join('')}</select></label><label>Тема<input name="subject" value="${esc(subject)}" maxlength="180"></label><label>Текст / выбранный фрагмент<textarea name="body" rows="12" maxlength="3000">${esc(body.slice(0,3000))}</textarea></label><p class="empty">Откроется Outlook, если он выбран почтовым приложением по умолчанию. Проверьте адресатов и текст перед отправкой. Вложения добавляются вручную.</p><button class="primary">Открыть в почте ↗</button></form>`);
+  }
+
+  function drill(code,trigger) {
+    const [,a,b]=code.split('|'), subset=state.tasks.filter(t=>[a,b].includes(t.id));
+    const local=trigger.closest('[data-stat-view]')?.querySelector('[data-stat-drill]');
+    if(local) {
+      statTriggers.set(trigger.closest('[data-stat-view]'),trigger);
+      local.querySelector('[data-stat-title]').textContent='Связанные задачи';
+      local.querySelector('[data-stat-list]').innerHTML=V.list(subset,t=>`<p>${esc(t.next || t.project)}</p>`);
+      local.hidden=false; local.querySelector('[data-stat-title]').focus(); return;
+    }
+    $('#drill-title').textContent='Связанные задачи'; $('#drill-list').innerHTML=V.list(subset,t=>`<p>${esc(t.next || t.project)}</p>`); $('#drill').hidden=false;
+    $('#drill').scrollIntoView({block:'nearest'});
+  }
+  document.addEventListener('click',e=>{
+    if(view==='timeline') {
+      const mini=$('[data-timeline-mini][open]');
+      if(mini&&!e.composedPath().includes(mini)) mini.open=false;
+    }
+    const b=e.target.closest('button'); if(!b) return; const d=b.dataset;
+    if(b.closest('#task-help .example')) $('#utility').close();
+    if(d.dashboardJump) {
+      const report=$(`.dashboard-report[data-stat-view="${d.dashboardJump}"]`);
+      report.open=true; report.querySelector('summary').focus(); report.scrollIntoView({block:'start'});
+    }
+    else if(d.dashboardAll) for(const report of document.querySelectorAll('.dashboard-report')) report.open=d.dashboardAll==='open';
+
+
+    else if(d.statPick!==undefined) statDrill(Number(d.statPick),b);
+    else if(d.statReset!==undefined) {
+      const root=b.closest('[data-stat-view]'); delete statisticFilters[root.dataset.statView];
+      renderStatistics(root); root.querySelector('[data-stat-reset]').focus({preventScroll:true});
+    }
+    else if(d.cardSignal) cardSignal(d.signalTask,d.cardSignal);
+    else if(d.planEdit && view==='timeline') editPlan(d.planEdit);
+    else if(d.task) {
+      if(b.closest('#calendar-day-tasks')) $('#utility').close();
+      previewTask(d.task);
+    }
+    else if(d.editTask) { $('#utility').close(); openTask(d.editTask); }
+    else if(d.addStage) openTask(null,d.addStage);
+    else if(d.moreLane) {
+      const limits=ui.laneLimits ||= {}, stage=d.moreLane, previous=limits[stage]||12;
+      limits[stage]=previous+12; render();
+      $(`[data-stage="${stage}"] .ticket:nth-of-type(${previous+1}) button`)?.focus({preventScroll:true});
+    }
+    else if(d.filterStage) { $('#stage-filter').value=$('#stage-filter').value===d.filterStage?'':d.filterStage; render(); }
+
+    else if(d.week!==undefined) { ui.week=Number(d.week)?(ui.week||0)+Number(d.week):0; render(); }
+    else if(d.timelineSave!==undefined) savePlans();
+    else if(d.timelineReset!==undefined) discardPlans();
+    else if(d.timelineStep!==undefined) {
+      const context=makeContext(), step=Number(d.timelineStep);
+      ui.timelineDate=step?T.shift(T.dateFor(context),step):context.today;
+      render(); $(`[data-timeline-step="${step}"]`).focus({preventScroll:true});
+    }
+    else if(d.timelineSelect||d.timelineTarget) {
+      const date=d.timelineSelect||d.timelineTarget;
+      if(view!=='timeline'||!M.validDay(date)) return;
+      ui.timelineDate=date; render();
+      const target=d.timelineSelect?$('[data-timeline-mini] summary'):$(`[data-timeline-busy="${d.timelineBusy}"]:not(:disabled)`);
+      (target||$('[data-timeline-picker]')).focus({preventScroll:true});
+    }
+    else if(d.calendarScale) { ui.calendarScale=d.calendarScale; render(); }
+    else if(d.calendarStep!==undefined) { ui.calendarAnchor=K.shift(makeContext(),Number(d.calendarStep)); render(); }
+    else if(d.calendarMonthOpen) {
+      ui.calendarAnchor=d.calendarMonthOpen; ui.calendarScale='month'; render();
+      $('[data-calendar-scale="month"]').focus({preventScroll:true});
+    }
+    else if(d.timelineOpen) {
+      $('#utility').close();
+      ui.timelineDate=d.timelineOpen; view='timeline'; render(); window.scrollTo(0,0);
+      awaitingView='timeline'; send({navigate:'timeline'});
+      $('[data-timeline-picker]').focus({preventScroll:true});
+    }
+    else if(d.calendarDay) {
+      openUtility(K.dateTitle(d.calendarDay),K.agenda(d.calendarDay,makeContext()));
+    }
+    else if(d.person) { ui.person=d.person; render(); }
+    else if(d.drill) drill(d.drill,b);
+
+
+    else if(d.contactEdit) contacts(d.contactEdit);
+    else if(d.addAssignment) {
+      const rows=b.previousElementSibling;
+      if(document.querySelectorAll('#editor .assignment-editor').length>=1000) { alert('Достигнут лимит числа поручений.'); return; }
+      rows.insertAdjacentHTML('beforeend',assignmentRow());
+      rows.lastElementChild.querySelector('select').focus();
+    }
+    else if(d.mailTask) {
+      const t=get(d.mailTask);if(!t)return;
+      if(d.mailRow!==undefined){const assignment=M.assignments(t)[Number(d.mailRow)];if(assignment)draftMail(t,{assignment});}
+      else draftMail(t,{sendersOnly:true});
+    }
+    else if(d.assignmentMail!==undefined) {
+      const element=b.closest('.assignment-editor'), fieldset=element.closest('fieldset');
+      const assignment={kind:fieldset.dataset.assignmentKind,...Object.fromEntries([...element.querySelectorAll('[data-assignment-field]')].map(el=>[el.dataset.assignmentField,el.value]))};
+      if(!assignment.person||!assignment.text.trim()){alert('Выберите ответственного и введите текст поручения.');return;}
+      draftMail({...draft,...formValues()},{assignment});
+    }
+    else if(d.removeAssignment!==undefined) {
+      const row=b.closest('.assignment-editor');
+      (row.nextElementSibling?.querySelector('select') || row.closest('fieldset').querySelector('[data-add-assignment]')).focus();
+      row.remove();
+    }
+    else if(d.fileOpen) { const f=draft.files.find(f=>f.id===d.fileOpen); download(f.name,new Blob([Uint8Array.from(atob(f.data),c=>c.charCodeAt(0))],{type:'application/octet-stream'})); }
+    else if(d.fileRemove) { const f=draft.files.find(f=>f.id===d.fileRemove); draft.files=draft.files.filter(x=>x!==f); draft.events.push(event('file',`Убрано: ${f.name}`)); showFiles(); }
+    else if(d.fileContext) { const body=draft.files.find(x=>x.id===d.fileContext).mail.body, input=$('#task-form [name="context"]'); input.value=[input.value,body].filter(Boolean).join('\n\n').slice(0,100000); alert('Текст добавлен в контекст карточки.'); }
+    else if(d.action) ({
+      new:()=>openTask(), close:()=>leaveEditor(), 'close-quick':()=>$('#quick-dialog').close(), 'close-utility':()=>$('#utility').close(),
+      clear:()=>{ $('#search').value=''; $('#stage-filter').value=''; if(view==='board') boardFilters.reset(); render(); },
+      'close-drill':()=>{ $('#drill').hidden=true; }, contacts:()=>contacts(), outlook:()=>$('#outlook-file').click(),
+      'close-stat-drill':()=>{ const root=b.closest('[data-stat-view]'); root.querySelector('[data-stat-drill]').hidden=true; statTriggers.get(root)?.focus({preventScroll:true}); },
+      draft:()=>draftMail({...draft,...formValues()}),
+      'draft-sender':()=>draftMail({...draft,...formValues()},{sendersOnly:true})
+    }[d.action])?.();
+  });
+
+  document.addEventListener('change', async e=>{
+    const x=e.target;
+    if(x.hasAttribute('data-timeline-picker')) {
+      if(M.validDay(x.value)) { ui.timelineDate=x.value; render(); $('[data-timeline-picker]').focus({preventScroll:true}); }
+      else x.value=T.dateFor(makeContext());
+    }
+    if(x.id==='outlook-file' && x.files[0]) {
+      const file=x.files[0]; x.value='';
+      if(!/\.msg$/i.test(file.name)) { alert('Выберите сообщение Outlook с расширением .msg.'); return; }
+      if(view!=='editor') openTask();
+      await addFiles([file],{quickImport:true});
+    }
+    if(x.id==='dashboard-project') { dashboardProject=x.value; render(); $('#dashboard-project').focus({preventScroll:true}); }
+    if(x.dataset.statFilter) {
+      const key=x.dataset.statFilter, root=x.closest('[data-stat-view]');
+      (statisticFilters[root.dataset.statView] ||= {})[key]=x.value;
+      renderStatistics(root); root.querySelector(`[data-stat-filter="${key}"]`).focus({preventScroll:true});
+    }
+    if(x.dataset.ui) { ui[x.dataset.ui]=x.value; render(); }
+    if(x.id==='add-files') { const files=[...x.files]; x.value=''; await addFiles(files); }
+
+    if(x.dataset.fileTransfer && x.value) {
+      const dest=x.value, file=draft.files.find(f=>f.id===x.dataset.fileTransfer), start=get(draft.id);
+      const valid=start?.files.some(f=>f.id===file.id);
+      if(!valid) { x.value=''; alert('Сначала сохраните карточку с новым вложением.'); return; }
+      if(change(draft.id,(item,next)=>{ const target=get(dest,next); if(!target) return false; item.files=item.files.filter(f=>f.id!==file.id); target.files.push(file); item.events.push(event('transfer',`Перенесено в «${target.title}»: ${file.name}`)); target.events.push(event('transfer',`Получено из «${item.title}»: ${file.name}`)); })) {
+        draft.files=draft.files.filter(f=>f.id!==file.id); draft.events.push(get(draft.id).events.at(-1)); showFiles(); alert('Материал перенесён в другую задачу.');
+      }
+    }
+  });
+  document.addEventListener('submit',e=>{
+    if(e.target.id==='plan-form') {
+      e.preventDefault();
+      const t=get(e.target.dataset.planTask), {plan,error}=T.readFields(e.target);
+      if(!t||error) return;
+      $('#utility').close();
+      proposePlan(t,plan);
+    } else if(e.target.id==='contact-form') {
+      e.preventDefault(); const values=Object.fromEntries(new FormData(e.target)), id=e.target.dataset.edit || M.uid();
+      for(const key of Object.keys(values))values[key]=values[key].trim();
+      values.name=[values.firstName,values.lastName].filter(Boolean).join(' ');
+      if(!values.firstName||values.name.length>150) { alert('Введите имя. Имя и фамилия вместе — до 150 символов.'); return; }
+      const next=structuredClone(state), p=next.contacts.find(p=>p.id===id);
+      if(p) Object.assign(p,values); else next.contacts.push({id,...values});
+      if(commit(next)) {
+        for(const field of document.querySelectorAll('#task-form [data-contact-picker]')) {
+          field.innerHTML=contactOptions([...field.selectedOptions].map(o=>o.value),field.multiple);
+        }
+        contacts(id); alert('Контакт сохранён.');
+      }
+    } else if(e.target.id==='mail-form') {
+      e.preventDefault(); const {to,subject,body}=Object.fromEntries(new FormData(e.target));
+      const uri=People.mailto(to,subject,body);
+      if(!uri) { alert('Выберите корректный почтовый адрес.'); return; }
+      location.href=uri;
+    }
+  });
+  document.addEventListener('paste',e=>{
+    if(view==='editor' && !planReview.open && !$('#utility').open && !$('#quick-dialog').open && e.clipboardData?.files.length) { e.preventDefault(); addFiles([...e.clipboardData.files]); }
+  });
+  document.addEventListener('dragover',e=>{
+    const target=e.target.closest('#file-zone'); if(!target) return;
+    e.preventDefault(); document.querySelectorAll('.drop-target').forEach(n=>{if(n!==target)n.classList.remove('drop-target');}); target.classList.add('drop-target');
+  });
+  document.addEventListener('dragleave',e=>{const t=e.target.closest('.drop-target'); if(t && !t.contains(e.relatedTarget))t.classList.remove('drop-target');});
+  document.addEventListener('drop',e=>{
+    const target=e.target.closest('#file-zone'); if(!target) return; e.preventDefault();
+    target.classList.remove('drop-target'); addFiles([...e.dataTransfer.files]);
+  });
+  document.body.inert=true;
+  (async()=>{
+    try {
+      if(sandbox) {
+        $('#storage').textContent='Демо · изменения до обновления';
+
+        return;
+      }
+      let timeout;
+      try { db=await Promise.race([openDatabase(),new Promise((_,reject)=>{ timeout=setTimeout(reject,1800); })]); }
+      finally { clearTimeout(timeout); }
+      const raw=await transact('readonly',store=>store.get('main'));
+      if(raw && !localRaw) {
+        const cached=M.decode(raw);
+        if(taskFileStatus==='file') {if(taskJSON(cached)!==taskFileRaw)taskRecovery=M.encode(cached);}
+        else state=cached;
+      }
+      $('#storage').textContent=raw||localRaw?'Сохранено локально':'Локально · IndexedDB';
+    } catch (_) { $('#storage').textContent=localRaw?'Сохранено локально':'Локально · доступен экспорт'; }
+    finally {
+      if(taskFileStatus==='file'){
+        if(localRaw&&taskJSON(M.decode(localRaw))!==taskFileRaw)taskRecovery=M.encode(M.decode(localRaw));
+        $('#storage').textContent=taskRecovery?'Загружен tasks-data.js · есть резервная версия':'Загружен tasks-data.js';
+      }
+      if(!sandbox){
+        if(pendingDiskTasks)try {
+          const next=M.decode(M.encode({...pendingDiskTasks,contacts:diskContacts||cachedContacts||state.contacts}));
+          if(next.sample)throw Error('Демофайл');
+          delete next.contactsExternal;
+          if(taskJSON(state)!==taskJSON(next)&&(localRaw||state.tasks.length))taskRecovery=M.encode(state);
+          state=next;taskFileRaw=taskJSON(next);taskFileStatus='file';
+          $('#storage').textContent=taskRecovery?'Загружен tasks-data.js · есть резервная версия':'Загружен tasks-data.js';
+        }catch{}
+        const people=cachedContacts||state.contacts;
+        if(diskContacts&&cachedContacts&&contactsJSON(people)!==contactsJSON(diskContacts))contactRecovery=people;
+        const selected=diskContacts||cachedContacts;
+        if(selected)try{state=M.decode(M.encode({...state,contacts:selected}));}catch{contactFileStatus='invalid';diskContacts=null;$('#storage').textContent='Справочник несовместим со ссылками на людей в задачах';}
+      }
+      render(); document.body.inert=false; initialized=true; send({ready:true,status:status(),backupRecovery:!!taskRecovery,contactRecovery:!!contactRecovery});
+    }
+  })();
+})();
