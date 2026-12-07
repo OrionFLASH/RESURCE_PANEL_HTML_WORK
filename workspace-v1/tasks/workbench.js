@@ -986,7 +986,9 @@
         return W.action(tasks,t,added.id,'start',clicked);
       }
       const stages=W.items(t),s=stages.find(x=>x.id===key);if(!s)return false;
-      t.workStages=stages;s.title=title;
+      const now=Date.now(), sessions=s.sessions.map((period,i)=>({start:at(`sessionStart${i}`),end:period.end===null?null:at(`sessionEnd${i}`)}));
+      if(sessions.some(({start,end})=>!Number.isFinite(start)||start>now||(end!==null&&(!Number.isFinite(end)||end>now||end<start))))return false;
+      t.workStages=stages;s.title=title;s.sessions=sessions;
       for(const [k,v] of Object.entries({plan,due}))if(v===undefined)delete s[k];else s[k]=v;
       return true;
     });

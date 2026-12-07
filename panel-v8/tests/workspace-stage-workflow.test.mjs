@@ -80,8 +80,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     assert.equal(await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).count(),0);
 
     const done=app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`);
-    if(await done.locator('.work-disclosure').getAttribute('open')===null)await done.locator('.work-disclosure summary').click();
-    await done.locator('[data-work-stage=main]').getByRole('button',{name:'Возобновить этап',exact:true}).click();
+    await done.locator('[data-work-stage=main]').getByRole('button',{name:'Вернуть в работу',exact:true}).click();
     await active.waitFor();
     assert.equal(await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).count(),0);
     await active.locator('.task-title').click();
