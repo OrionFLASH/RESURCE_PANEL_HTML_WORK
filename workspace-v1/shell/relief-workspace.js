@@ -18,7 +18,7 @@
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=28'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=29'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   function rpc(operation,raw,contactsRaw){

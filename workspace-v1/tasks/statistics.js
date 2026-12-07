@@ -26,6 +26,33 @@
   const queue=(items,line)=>V.list(items.slice(0,5),line);
   const openTask=t=>t.stage!=='done';
   const overdue=(t,today)=>openTask(t)&&t.due&&t.due<today;
+  function stageTotals(tasks,since,now) {
+    const all=[], worked=[], waiting=[];
+    let elapsed=0;
+    for(const t of tasks) for(const stage of M.work.items(t)) {
+      const time=stage.sessions.reduce((sum,{start,end})=>sum+Math.max(0,Math.min(end??now,now)-Math.max(start,since)),0);
+      const row={t,stage,elapsed:time};
+      all.push(row);
+      if(time>0) worked.push(row);
+      if(stage.status==='paused'&&stage.request) waiting.push(row);
+      elapsed+=time;
+    }
+    return {count:all.length,all,worked,waiting,elapsed,byStatus:group(all,row=>row.stage.status)};
+  }
+  const duration=ms=>{
+    const seconds=Math.floor(ms/1000);
+    return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+  };
+  function stageSummary({tasks,since,now,periodLabel,button}) {
+    const result=stageTotals(tasks,since,now), statuses=M.work.statuses;
+    const cell=(name,rows,value)=>`<td>${button&&rows.length?button(name,[...new Set(rows.map(({t})=>t))],value,{className:'table-number',html:esc(value)}):esc(value)}</td>`;
+    const row=(label,items)=>{
+      const worked=items.filter(item=>item.elapsed>0), elapsed=items.reduce((sum,item)=>sum+item.elapsed,0);
+      return `<tr><th scope="row">${esc(label)}</th>${cell(label,items,items.length)}${cell(`${label} · с фактической работой`,worked,worked.length)}${cell(`${label} · фактическое время`,worked,duration(elapsed))}</tr>`;
+    };
+    const detail=result.worked.length?`<details><summary>Фактическое время по этапам · ${result.worked.length}</summary><div class="report-scroll" tabindex="0" role="region" aria-label="Фактическое время по этапам"><table class="mini-stat-table"><thead><tr><th scope="col">Задача</th><th scope="col">Этап</th><th scope="col">Текущий статус</th><th scope="col">Факт, ч:мм:сс</th></tr></thead><tbody>${result.worked.sort((a,b)=>b.elapsed-a.elapsed).map(({t,stage,elapsed})=>`<tr><td>${V.open(t)}</td><th scope="row">${esc(stage.title)}</th><td>${esc(statuses[stage.status])}</td><td>${duration(elapsed)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+    return panel('work-stage-stats','Этапы работы',esc(periodLabel),`<div class="report-scroll" tabindex="0" role="region" aria-label="Сводка по этапам работы"><table class="mini-stat-table"><thead><tr><th scope="col">Текущий статус</th><th scope="col">Всего этапов</th><th scope="col">С работой в периоде</th><th scope="col">Факт за период, ч:мм:сс</th></tr></thead><tbody>${Object.entries(statuses).map(([key,label])=>row(label,result.byStatus.get(key)||[])).join('')}${row('Все этапы',result.all)}</tbody></table></div>${caption(`Ждут данные от человека: ${button&&result.waiting.length?button('Этапы с запросом данных',[...new Set(result.waiting.map(({t})=>t))],result.waiting.length,{html:String(result.waiting.length)}):result.waiting.length}. Это часть этапов на паузе, а не дополнительный статус. Статусы показаны на текущий момент. Время и число этапов с работой учитывают только интервалы внутри периода; этап с несколькими интервалами считается один раз.${button?' По нажатию — список уникальных задач.':''}`)}${detail}`);
+  }
   function delegationSummary({tasks,today}) {
     let total=0, open=0, late=0;
     for(const t of tasks) for(const a of M.assignments(t)) {
@@ -39,7 +66,7 @@
     return `<section class="panel delegation-stat" aria-labelledby="delegation-stat-title"><h2 id="delegation-stat-title">Делегированные подзадачи</h2><p>Текущий срез по выбранным задачам. Просроченные входят в число открытых.</p><ul>${values.map(([label,n])=>`<li>${label}: <strong>${n}</strong></li>`).join('')}</ul></section>`;
   }
   const report={
-    board({tasks,filter,now,button,ids}) {
+    board({tasks,filter,today,now,button,ids}) {
       const period=Number(filter.period || 14), mode=filter.mode || 'flow';
       const end=Date.parse(`${M.day(now)}T00:00Z`), start=end-(period-1)*M.DAY;
       const result=M.stats(tasks,start,now);
@@ -53,13 +80,14 @@
       const started=tasks.filter(t=>t.created>=start&&t.created<=now);
       const reopened=ids(new Set([...result.transitions].filter(([key])=>key.startsWith('done:')).flatMap(([,edge])=>[...edge.ids])));
       const metrics=strip(metric(button,'Поступило за период',started),metric(button,'Завершено за период',ids(result.completed.keys())),metric(button,'Повторно открыто',reopened,'После стадии «Готово»','warn'),`<div class="stat-kpi"><strong>${result.median===null?'—':`${round(result.median)} дн.`}</strong><span>Медиана до завершения</span></div>`);
-      const occupancy=panel('stage-load','Очередь по стадиям','Текущий срез · задач',horizontal(stageEntries.map(([key,label])=>bar(button,label,tasks.filter(t=>t.stage===key),tasks.length,key))));
+      const lanes=tasks.map(t=>[t,today?M.work.lanes(t,today):[t.stage]]);
+      const occupancy=panel('stage-load','Очередь по стадиям','Текущий срез · задача может быть в нескольких стадиях',horizontal(stageEntries.map(([key,label])=>bar(button,label,lanes.filter(([,stages])=>stages.includes(key)).map(([t])=>t),tasks.length,key))));
       const pathRows=[...result.transitions].sort((a,b)=>b[1].count-a[1].count).slice(0,6).map(([key,edge])=>{
         const [a,b]=key.split(':'), label=`${M.stages[a]} → ${M.stages[b]}`;
         return button(`${label} · переходов`,ids(edge.ids),edge.count,{className:`transition-chip ${a==='done'?'warn':''}`,html:`<span>${esc(label)}</span><b>${edge.count}</b>`});
       });
       const paths=panel('routes','Частые маршруты','До 6 направлений · число переходов',`<div class="transition-chips">${pathRows.join('')||V.empty('Переходов в периоде нет.')}</div>`);
-      const bottom=split(occupancy,paths);
+      const bottom=stageSummary({tasks,since:start,now,periodLabel:dateRange,button})+split(occupancy,paths);
       if(mode==='matrix') {
         const max=Math.max(1,...[...result.transitions.values()].map(v=>v.count));
         const matrix=stageEntries.map(([a,from])=>`<tr><th scope="row">${V.badge(a)}</th>${stageEntries.map(([b,to])=>{
@@ -206,5 +234,5 @@
     const html=report[view]({...context,button,ids});
     return {html,selection};
   }
-  window.TaskStatistics={titles,render,delegationSummary};
+  window.TaskStatistics={titles,render,delegationSummary,stageTotals,stageSummary};
 })();

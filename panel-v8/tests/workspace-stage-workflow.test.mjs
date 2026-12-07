@@ -1,0 +1,78 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {chromium,webkit} from 'playwright';
+
+test('Stage-driven task workflow follows the start date and completes every started stage before reopening',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950},timezoneId:'Europe/Moscow'});
+    page.setDefaultTimeout(4000);
+    await page.clock.install({time:new Date('2026-12-07T12:00:00+03:00')});
+    const entry=process.env.WORKSPACE_ROOT?pathToFileURL(join(process.env.WORKSPACE_ROOT,'index.html')):new URL('../../workspace-v1/index.html',import.meta.url);
+    entry.search='mode=demo';entry.hash='demo';
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(entry.href);
+    const app=page.frameLocator('#tasks-pane');
+    const title='Проверить этапный маршрут';
+    const future='2026-12-08';
+
+    await app.locator('.lane[data-stage=inbox] [data-add-stage]').click();
+    await app.getByLabel('Название',{exact:true}).fill(title);
+    await app.locator('#editor [name=startDate]').fill(future);
+    await app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+
+    const card=app.locator(`.lane[data-stage=inbox] [data-task-key]`).filter({has:app.getByRole('button',{name:title,exact:true})});
+    await card.waitFor();
+    const id=await card.getAttribute('data-task-key');
+    assert.equal(await app.locator(`.lane[data-stage=ready] [data-task-key="${id}"]`).count(),0);
+
+    await card.getByRole('button',{name:title,exact:true}).click();
+    await app.locator('#utility [data-edit-task]').click();
+    await app.locator('#editor [name=startDate]').fill('2026-12-07');
+    await app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+    await app.locator(`.lane[data-stage=ready] [data-task-key="${id}"]`).waitFor();
+    assert.equal(await app.locator(`.lane[data-stage=inbox] [data-task-key="${id}"]`).count(),0);
+
+    const ready=app.locator(`.lane[data-stage=ready] [data-task-key="${id}"]`);
+    await ready.locator('[data-work-op=begin]').click();
+    const workDialog=app.locator('#work-dialog');
+    await workDialog.locator('[name=title]').fill('Подготовить проверку');
+    await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+
+    const active=app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`);
+    const mainStage=active.locator('[data-work-stage]').filter({hasText:'Подготовить проверку'});
+    await mainStage.locator('[data-work-op=pause]').waitFor();
+
+    await active.getByRole('button',{name:'Добавить этап',exact:true}).click();
+    await workDialog.locator('[name=title]').fill('Сверить результат');
+    await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+
+    const taskStages=app.locator(`[data-task-key="${id}"] [data-work-stage]`);
+    assert.equal(await taskStages.filter({hasText:'Подготовить проверку'}).getAttribute('data-work-status'),'paused');
+    assert.equal(await taskStages.filter({hasText:'Сверить результат'}).getAttribute('data-work-status'),'running');
+    await app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`).waitFor();
+    await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).waitFor();
+
+    const secondStage=taskStages.filter({hasText:'Сверить результат'});
+    await secondStage.locator('[data-work-op=finish]').click();
+    await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).waitFor();
+    assert.equal(await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).count(),0);
+
+    const firstStage=app.locator(`[data-task-key="${id}"] [data-work-stage]`).filter({hasText:'Подготовить проверку'});
+    await firstStage.locator('[data-work-op=start]').click();
+    await firstStage.locator('[data-work-op=finish]').click();
+    await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).waitFor();
+    assert.equal(await app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`).count(),0);
+    assert.equal(await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).count(),0);
+
+    const done=app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`);
+    if(!await done.locator('.work-disclosure').getAttribute('open').then(value=>value!==null))await done.locator('.work-disclosure summary').click();
+    await done.locator('[data-work-op=add]').click();
+    await workDialog.locator('[name=title]').fill('Повторная проверка');
+    await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+    await active.waitFor();
+    assert.equal(await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).count(),0);
+  }finally{await browser.close();}
+});

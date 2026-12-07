@@ -15,7 +15,7 @@
   const sortOptions={manual:'Как на доске',due:'По сроку',new:'Сначала новые',old:'Сначала старые',title:'По названию'};
   const orders={due:(a,b)=>(a.due||'9999').localeCompare(b.due||'9999'),new:(a,b)=>b.created-a.created,old:(a,b)=>a.created-b.created,title:(a,b)=>compare(a.title,b.title)};
   function untriaged(t) {
-    return t.stage==='inbox'&&t.priority==='normal'&&!t.plan&&!senders(t).length&&!assignments(t).length&&!t.files.length
+    return t.stage==='inbox'&&t.priority==='normal'&&!t.plan&&!t.startDate&&!senders(t).length&&!assignments(t).length&&!t.files.length
       &&!['type','project','due','follow','depends','done','next','expect','notes'].some(key=>t[key]?.trim())
       &&!t.events.some(event=>event.kind==='move');
   }
@@ -32,9 +32,9 @@
       ['priority','↑','Приоритет',pairs(priorities),t=>[t.priority]],
       ['source','↳','Источник',pairs(channels),t=>[t.source]],
       ['person','◎','Ответственный',[...owner,['','Не назначен']],t=>{const ids=assignments(t).filter(a=>a.kind==='sent'&&a.status==='open').map(a=>a.person);return ids.length?ids:[''];}],
-      ['plan','▤','Планирование',[['timed','В расписании'],['date','Дата без времени'],['none','Без плана']],t=>[t.plan?.start?'timed':t.plan?'date':'none']],
+      ['plan','▤','Планирование',[['timed','В расписании'],['date','Дата без времени'],['none','Без плана']],t=>[...(t.plan?.start?['timed']:[]),...(t.startDate||t.plan&&!t.plan.start?['date']:[]),...(!t.plan&&!t.startDate?['none']:[])]],
       ['files','▣','Вложения',[['yes','Есть вложения'],['no','Нет вложений']],t=>[t.files.length?'yes':'no']],
-      ['stage','▥','Стадия',pairs(stages),t=>[t.stage]],
+      ['stage','▥','Стадия',pairs(stages),t=>TaskModel.work.lanes(t,today)],
       ['triage',null,'Разбор',[['new','Неразобранные']],t=>untriaged(t)?['new']:[]]
     ];
   }
@@ -65,7 +65,8 @@
       const focus=document.activeElement;
       const field=focus?.dataset.facetRange, selection=focus?.dataset.facetValue;
       const scroll=criteria.scrollTop;
-      const counts=pairs(stages).map(([id,label])=>[id,label,rows.filter(t=>t.stage===id).length]);
+      const {today}=getData();
+      const counts=pairs(stages).map(([id,label])=>[id,label,rows.filter(t=>TaskModel.work.lanes(t,today).includes(id)).length]);
       const max=Math.max(1,...counts.map(row=>row[2]));
       panel.querySelector('.facet-distribution').innerHTML=counts.map(([id,label,n])=>`<div class="${id}"><span>${label}</span><meter min="0" max="${max}" value="${n}" aria-label="${label}: ${n}"></meter><b>${n}</b></div>`).join('');
       panel.querySelector('.facet-total').textContent=`${rows.length} из ${all.length}`;

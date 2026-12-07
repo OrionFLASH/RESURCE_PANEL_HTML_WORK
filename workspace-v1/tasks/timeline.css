@@ -43,6 +43,15 @@ body[data-view=timeline] #search { min-width:0; max-width:100%; }
 .timeline-slot { position:absolute; top:var(--slot-y); height:var(--slot-h); left:calc(100% / var(--slot-count) * var(--slot-index)); width:calc(100% / var(--slot-count) - 3px); display:flex; flex-direction:column; pointer-events:auto; border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:6px; background:var(--surface); overflow:hidden; z-index:1; }
 .timeline-slot[data-overlap] { border-left-color:var(--danger); }
 .timeline-slot { width:calc(100% / var(--slot-count) * var(--slot-span) - 3px); }
+.timeline-actual-slot { border-inline-start-style:double; border-inline-start-width:4px; background:color-mix(in srgb,var(--accent) 13%,var(--surface)); }
+.timeline-actual-content { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"time edit" "subject subject"; align-content:start; align-items:center; column-gap:4px; padding:0 4px; font-size:.73rem; line-height:1.15; }
+.timeline-actual-content :is(time,strong,.task-title) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.timeline-actual-content time { grid-area:time; font-variant-numeric:tabular-nums; }
+.timeline-actual-subject { grid-area:subject; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:4px; }
+.timeline-slot .timeline-actual-content .task-title { display:block; min-height:0; margin:0; padding:0; cursor:pointer; font-size:inherit; line-height:inherit; }
+.timeline-actual-content .timeline-correct { grid-area:edit; min-height:0; margin:0; padding:0 3px; line-height:1; }
+.timeline-actual-total { margin:4px 8px; color:var(--muted); font-size:.82rem; }
+.timeline-actual-total time { font-variant-numeric:tabular-nums; }
 .timeline-slot .slot-edge { flex:0 0 7px; width:100%; min-height:0; border:0; border-radius:0; padding:0; background:color-mix(in srgb,var(--accent) 20%,transparent); cursor:ns-resize; touch-action:none; }
 .timeline-slot .slot-edge:focus-visible { outline-offset:-2px; }
 .timeline-batch { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
@@ -161,6 +170,7 @@ body[data-view=timeline] #search { min-width:0; max-width:100%; }
 .timeline-list li { display:flex; align-items:center; gap:8px; padding:3px; }
 .timeline-list li .slot-plan { margin-inline-start:auto; }
 .timeline-list .task-title { min-width:0; }
+.timeline-untimed-label { margin:6px 3px 0; color:var(--muted); font-size:.8rem; }
 #editor-plan { grid-column:1/-1; }
 .plan-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); gap:8px; }
 .plan-error,.plan-warning { color:var(--danger); }

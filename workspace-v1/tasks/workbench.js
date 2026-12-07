@@ -98,6 +98,7 @@
     if(unsaved || pendingWrites || (!confirmed && (dirtyEditor()||planDrafts.size))) { e.preventDefault(); e.returnValue=''; }
   });
   function commit(next) {
+    syncStages(next);
     let raw;
     try { raw = M.encode(next); M.decode(raw); } catch (e) { alert(e.message); return false; }
     const peopleChanged=contactsJSON(next.contacts)!==contactsJSON(state.contacts);
@@ -194,6 +195,18 @@
       ...M.senders(t).map(id=>people.get(id)),...M.assignments(t).flatMap(a=>[people.get(a.person),a.text])].join(' ').toLocaleLowerCase('ru').includes(q)));
   }
   const localDay = date => M.day(date.getTime() - date.getTimezoneOffset() * 60000);
+  function syncStages(snapshot,now=Date.now()) {
+    const today=W.dateKey(new Date(now));
+    for(const t of snapshot.tasks)M.move(t,W.lanes(t,today)[0],now);
+  }
+  function refreshStages() {
+    if(!initialized)return;
+    const now=Date.now(),today=W.dateKey(new Date(now));
+    if(state.tasks.some(t=>W.lanes(t,today)[0]!==t.stage))commit(structuredClone(state));
+  }
+  setInterval(refreshStages,15000);
+  document.addEventListener('visibilitychange',refreshStages);
+  addEventListener('focus',refreshStages);
   const boardFilters=WorkspaceBoardFilters.mount({panel:$('#task-filters'),trigger:$('#board-filter-button'),chips:$('#board-filter-chips'),
     getData:()=>({all:state.tasks,people:state.contacts,today:localDay(new Date())}),render,onToggle:boardFiltersOpen=>send({boardFiltersOpen})});
   function visible() {
@@ -252,7 +265,11 @@
     $('#drill').hidden=true;
     if(editing) {
       $('#quick').hidden=true;
-      if(draft&&$('#editor-work'))$('#editor-work').innerHTML=WV.panel(get(draft.id)||draft,'editor');
+      if(draft&&$('#editor-work')){
+        const item=get(draft.id)||draft;
+        $('#editor-work').innerHTML=WV.panel(item,'editor',false,'',state.contacts);
+        const stage=$('[data-editor-stage]');if(stage)stage.innerHTML=W.lanes(item,W.dateKey(new Date())).map(V.badge).join(' ');
+      }
       return;
     }
     const def = definitions.find(([id])=>id===view), base=searchVisible(), tasks=board?boardFilters.filter(base):base;
@@ -414,7 +431,7 @@
   function quickTask() { if(!$('#quick-dialog').open) $('#quick-dialog').showModal(); }
   $('#quick-form').addEventListener('submit', e=>{
     e.preventDefault(); const title=e.currentTarget.elements.title.value.trim(); if(!title) { alert('Введите текст задачи.'); return; }
-    const next=structuredClone(state); next.tasks.unshift(M.task({title}));
+    const next=structuredClone(state); next.tasks.unshift(M.task({title,stageWorkflow:true}));
     if (commit(next)) { e.currentTarget.reset(); $('#quick-dialog').close(); alert('Задача добавлена во входящие.'); }
   });
   $('#search').addEventListener('input', render);
@@ -427,7 +444,9 @@
     $(`[data-lane-sort="${laneSort}"]`).focus({preventScroll:true});
   });
   function moveBoardTask(id,stage,{notify=true}={}) {
-    if(view!=='board'||!Object.hasOwn(M.stages,stage)||get(id)?.stage===stage)return false;
+    const task=get(id);
+    if(view!=='board'||!task||!Object.hasOwn(M.stages,stage)||task.stage===stage)return false;
+    if(W.managed(task)){alert('Стадия меняется по дате начала и действиям с этапами.');return false;}
     if(draft?.id===id&&dirtyEditor()){alert('У этой задачи есть черновик. Сначала сохраните или отмените его.');return;}
     const moved=change(id,(item,next)=>{
       M.move(item,stage);
@@ -443,7 +462,7 @@
   boardSurface.addEventListener('pointerdown',e=>{
     if(view!=='board'||e.button!==0||!e.isPrimary||e.target.closest('select,input,a,summary,button:not(.task-title)'))return;
     const card=e.target.closest('.lane .ticket');
-    if(card)boardDrag={card,pointer:e.pointerId,x:e.clientX,y:e.clientY,source:card.closest('.lane')};
+    if(card&&!W.managed(get(card.dataset.taskKey)))boardDrag={card,pointer:e.pointerId,x:e.clientX,y:e.clientY,source:card.closest('.lane')};
   });
   boardSurface.addEventListener('dragstart',e=>{if(e.target.closest('.lane .ticket'))e.preventDefault();});
   document.addEventListener('pointermove',e=>{
@@ -570,8 +589,8 @@
     const area=(key,label,attrs='')=>`<label>${label}<textarea name="${key}" aria-label="${label}" maxlength="100000" ${attrs}>\n${esc(draft[key])}</textarea></label>`;
     const rows=M.assignments(draft);
     const projectField=`<div class="project-field"><label for="task-project">Проект<input id="task-project" name="project" maxlength="150" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-project-list" value="${esc(draft.project)}"></label><ul id="task-project-list" role="listbox" aria-label="Ранее использованные проекты" hidden></ul></div>`;
-    const stageField=id?select('stage','Стадия',Object.entries(M.stages)):`<div><small>Стадия новой задачи</small><div>${V.badge('inbox')}</div></div>`;
-    $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${select('type','Тип задачи',[['','Не указан'],...Object.entries(M.types)])}${projectField}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
+    const stageField=id&&!W.managed(draft)?select('stage','Стадия',Object.entries(M.stages)):`<div><small>${id?'Стадия по этапам':'Стадия новой задачи'}</small><div data-editor-stage>${V.badge(draft.stage)}</div></div>`;
+    $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${select('type','Тип задачи',[['','Не указан'],...Object.entries(M.types)])}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
       <div class="form-block" id="editor-plan"><h3>План работы · отдельно от срока</h3>${T.fields(draft.plan)}</div>
       <section class="form-block" id="editor-work"></section>
       <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
@@ -635,6 +654,8 @@
     while(dependency) { if(seen.has(dependency)) { alert('Зависимости образуют цикл.'); return; } seen.add(dependency); dependency=get(dependency,next)?.depends; }
     delete values.stage;
     const item={...draft,...values,title};
+    if(!old||item.startDate||W.managed(old))item.stageWorkflow=true;
+    if(!item.startDate)delete item.startDate;
     if(old?.workStages)item.workStages=old.workStages;
     else if(old)delete item.workStages;
     if(!item.type) delete item.type;
@@ -643,8 +664,9 @@
       if(plan) item.plan=plan;
       else delete item.plan;
     }
-    item.events=[...draft.events];
-    M.move(item,ts);
+    item.events=[...(old?.events||draft.events)];
+    if(old)item.stage=old.stage;
+    if(!W.managed(item))M.move(item,ts);
     if(old) { item.events.push(event('edit','Карточка обновлена')); next.tasks[next.tasks.indexOf(old)]=item; }
     else next.tasks.unshift(item);
     const save=()=>{ if(commit(next)) { leaveEditor(origin.view,undefined,true); alert('Задача сохранена.'); } };
@@ -774,22 +796,22 @@
   }
   function previewTask(id) {
     const t=get(id); if(!t) return;
-    const stages=view==='board'?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
+    const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
-    const details=[['Проект',t.project],['Срок',t.due&&V.short(t.due)],['План',M.planLabel(t.plan)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
+    const details=[['Проект',t.project],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',t.due&&V.short(t.due)],['План',M.planLabel(t.plan)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
     const rows=M.assignments(t);
     const assignments=Object.entries(assignmentKinds).map(([kind,label])=>{
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${V.badge(t.stage)} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.panel(t)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">Письмо по задаче</button></div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">Письмо по задаче</button></div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
   function removeContact(id){
     const person=state.contacts.find(p=>p.id===id);
     if(!person)return;
-    const used=t=>M.senders(t).includes(id)||M.assignments(t).some(row=>row.person===id)||[t.from,t.sent,t.waitFor].includes(id);
+    const used=t=>M.senders(t).includes(id)||M.assignments(t).some(row=>row.person===id)||W.items(t).some(s=>s.request?.person===id)||[t.from,t.sent,t.waitFor].includes(id);
     if(state.tasks.some(used)||[...document.querySelectorAll('#task-form [data-contact-picker]')].some(field=>field.value===id)){
       alert('Сотрудник используется в задачах или черновике. Сначала измените связанные задачи.');return;
     }
@@ -889,12 +911,13 @@
     const key=b.dataset.workStage||b.closest('[data-work-stage]')?.dataset.workStage, op=b.dataset.workOp;
     const s=W.items(t).find(x=>x.id===key), index=Number(b.dataset.workIndex);
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
-    if(['add','edit','correct'].includes(op)){
-      const quick=op==='add'&&mode==='board';
+    if(!get(id)&&['begin','request'].includes(op)){alert('Сначала сохраните задачу.');return;}
+    if(['add','begin','edit','correct','request'].includes(op)){
+      const quick=op==='begin'||(op==='add'&&(mode==='board'||t.stage==='done'));
       pendingWork={id,key,index,op,quick,clicked:Date.now()};
       $('#work-error').hidden=true;
-      $('#work-dialog-title').textContent=op==='add'?'Добавить этап':op==='correct'?'Уточнить фактическое время':'Настроить этап';
-      $('#work-dialog-body').innerHTML=WV.form(op,s,s?.sessions[index],quick);
+      $('#work-dialog-title').textContent=op==='begin'?'В работу':op==='add'?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':'Настроить этап';
+      $('#work-dialog-body').innerHTML=WV.form(op,s,s?.sessions[index],quick,state.contacts);
       workDialog.showModal();$('#work-stage-form input').focus();return;
     }
     if(!get(id)){alert('Сначала сохраните задачу, затем запустите или завершите этап.');return;}
@@ -909,10 +932,19 @@
     const at=k=>values.get(k)?new Date(values.get(k)).getTime():undefined;
     const ok=applyWork(id,(tasks,t)=>{
       if(op==='correct')return W.correct(tasks,t,key,index,at('start'),at('end')??null);
+      if(op==='request'){
+        const s=W.items(t).find(stage=>stage.id===key),person=values.get('person'),text=values.get('text').trim();
+        if(!s||!text||!state.contacts.some(p=>p.id===person))return false;
+        if(s.status==='running'&&!W.action(tasks,t,key,'pause',clicked))return false;
+        if(s.status!=='paused')return false;
+        s.request={person,text};return true;
+      }
       const title=values.get('title').trim(),plan=at('plan'),due=at('due');
       if(!title||[plan,due].some(v=>v!==undefined&&!Number.isFinite(v))||(plan!==undefined&&due!==undefined&&due<plan))return false;
-      if(op==='add'){
-        const added=W.add(t,title,plan,due);
+      if(op==='add'||op==='begin'){
+        const first=op==='begin'&&!t.workStages;
+        if(first)t.workStages=[{id:'main',title,status:'ready',sessions:[]}];
+        const added=first?t.workStages[0]:W.add(t,title,plan,due);
         if(!added)return false;
         if(!quick)return true;
         return W.action(tasks,t,added.id,'start',clicked);
@@ -1184,6 +1216,7 @@
         if(selected)try{state=M.decode(M.encode({...state,contacts:selected}));}catch{contactFileStatus='invalid';diskContacts=null;$('#storage').textContent='Справочник несовместим со ссылками на людей в задачах';}
       }
       render(); document.body.inert=false; initialized=true; send({ready:true,status:status(),backupRecovery:!!taskRecovery,contactRecovery:!!contactRecovery});
+      refreshStages();
     }
   })();
 })();

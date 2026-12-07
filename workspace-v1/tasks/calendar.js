@@ -31,6 +31,61 @@
   const mode=ui=>ui.calendarScale||'week';
   const anchor=({ui,today})=>ui.calendarAnchor||today;
   const basis=ui=>ui.calendarBasis||'due';
+  const W=TaskModel.work;
+  const hasWork=t=>W.items(t).some(stage=>stage.sessions.length);
+  const scheduledStart=t=>t.startDate&&!hasWork(t)?t.startDate:undefined;
+  const localMidnight=d=>+new Date(`${d}T00:00`);
+  const offsetDay=(d,n)=>day(timestamp(d)+n*DAY);
+  function workMinutes({start,end}) {
+    const a=new Date(start), b=new Date(end);
+    const minute=d=>d.getHours()*60+d.getMinutes();
+    return [minute(a),W.dateKey(a)===W.dateKey(b)?minute(b):1440];
+  }
+  function workInterval(row) {
+    const [start,end]=workMinutes(row);
+    return `${TaskModel.clock(start)}–${row.running?'сейчас':TaskModel.clock(end)}`;
+  }
+  function projectWork(ctx,from,to) {
+    const begin=localMidnight(from), finish=localMidnight(to);
+    const actual=W.byDay(ctx.tasks,ctx.now,begin,finish);
+    // A just-started timer (or a corrected zero-length session) still belongs on its start day.
+    const changed=new Set();
+    for(const t of ctx.tasks) for(const stage of W.items(t)) for(const [index,p] of stage.sessions.entries()) {
+      const {start}=p, end=p.end??ctx.now;
+      if(start!==end||!(start>=begin&&start<finish)) continue;
+      const key=W.dateKey(new Date(start));
+      if(!actual.has(key)) actual.set(key,[]);
+      const rows=actual.get(key);
+      if(rows.some(row=>row.t===t&&row.stage===stage&&row.index===index)) continue;
+      rows.push({t,stage,index,start,end,running:p.end===null});
+      changed.add(key);
+    }
+    for(const key of changed) actual.get(key).sort((a,b)=>a.start-b.start);
+    return actual;
+  }
+  function workIndex(ctx,from,to) {
+    const actual=projectWork(ctx,from,to);
+    const entries=new Map();
+    for(const t of ctx.tasks) {
+      const date=scheduledStart(t);
+      if(date&&from<=date&&date<to) {
+        if(!entries.has(date)) entries.set(date,[]);
+        entries.get(date).push({t});
+      }
+    }
+    for(const [date,rows] of actual) entries.set(date,[...(entries.get(date)||[]),...rows]);
+    return entries;
+  }
+  function workRange(ctx) {
+    const a=anchor(ctx), scale=mode(ctx.ui), start=monthStart(a,scale);
+    if(scale==='year') return [start,startOfMonth(start,12)];
+    if(scale==='quarter') return [startOfMonth(start,-3),startOfMonth(start,6)];
+    const next=startOfMonth(start,1);
+    if(scale==='month') return [start,next];
+    const week=TaskViews.weekDays(a), after=offsetDay(week[6],1);
+    return [week[0]<start?week[0]:start,after>next?after:next];
+  }
+  const workTasks=rows=>[...new Map(rows.map(row=>[row.t.id,row.t])).values()];
   function assignmentDates(ctx) {
     const dates=new Map();
     if(basis(ctx.ui)==='due') for(const t of ctx.tasks) for(const [i,a] of assignments(t).entries()) if(a.due) {
@@ -50,7 +105,7 @@
   };
   function nav(ctx) {
     const {esc,opt}=TaskViews;
-    return `<div class="calendar-scales" role="group" aria-label="Масштаб календаря">${scales.map(([id,label])=>`<button type="button" data-calendar-scale="${id}" aria-pressed="${mode(ctx.ui)===id}">${label}</button>`).join('')}</div><label class="calendar-basis">Даты <select data-ui="calendarBasis" aria-label="Даты">${opt('due','Сроки',basis(ctx.ui))}${opt('plan','Плановые даты',basis(ctx.ui))}${opt('done','Завершения',basis(ctx.ui))}</select></label><div class="calendar-pager" role="group" aria-label="Период календаря"><button type="button" data-calendar-step="-1" aria-label="Предыдущий период">‹</button><strong data-current-period aria-live="polite">${esc(title(ctx))}</strong><button type="button" data-calendar-step="1" aria-label="Следующий период">›</button><button type="button" data-calendar-step="0">Сегодня</button></div>`;
+    return `<div class="calendar-scales" role="group" aria-label="Масштаб календаря">${scales.map(([id,label])=>`<button type="button" data-calendar-scale="${id}" aria-pressed="${mode(ctx.ui)===id}">${label}</button>`).join('')}</div><label class="calendar-basis">Даты <select data-ui="calendarBasis" aria-label="Даты">${opt('due','Сроки',basis(ctx.ui))}${opt('work','Начало и факт работы',basis(ctx.ui))}${opt('plan','Плановые даты',basis(ctx.ui))}${opt('done','Завершения',basis(ctx.ui))}</select></label><div class="calendar-pager" role="group" aria-label="Период календаря"><button type="button" data-calendar-step="-1" aria-label="Предыдущий период">‹</button><strong data-current-period aria-live="polite">${esc(title(ctx))}</strong><button type="button" data-calendar-step="1" aria-label="Следующий период">›</button><button type="button" data-calendar-step="0">Сегодня</button></div>`;
   }
   function shift(ctx,dir) {
     if(!dir) return ctx.today;
@@ -73,22 +128,28 @@
     }).join('')+(items.length>limit?`<button class="calendar-more" type="button" data-calendar-day="${d}">Ещё поручений: ${items.length-limit}</button>`:'');
   }
   const weekdaysRow=()=>weekdays.map(x=>`<span class="calendar-weekday">${x}</span>`).join('');
-  function monthGrid(d,ctx,dates,delegations,mini=false,detail=false) {
+  function workEntries(rows,d,limit=Infinity) {
+    const {esc,open}=TaskViews;
+    return rows.slice(0,limit).map(row=>`<div class="calendar-work-entry" ${row.stage?'data-calendar-work-session':'data-calendar-start-date'}>${row.stage?`<time>${workInterval(row)}</time><strong>${esc(row.stage.title)}</strong>`:'<small>Начало без времени</small>'}${open(row.t)}</div>`).join('')+(rows.length>limit?`<button class="calendar-more" type="button" data-calendar-day="${d}">Ещё записей: ${rows.length-limit}</button>`:'');
+  }
+  function monthGrid(d,ctx,dates,delegations,mini=false,detail=false,work) {
     const {esc,compact}=TaskViews, days=monthDays(d), editable=basis(ctx.ui)==='due';
     return `<div class="${mini?'calendar-mini-grid':'calendar-month-grid'}">${weekdaysRow()}${'<span class="calendar-pad" aria-hidden="true"></span>'.repeat(padding(days[0]))}${days.map((date,i)=>{
       const items=dates.get(date)||[], delegated=delegations.get(date)||[];
       const count=items.length;
       if(mini) return dateButton(date,count,delegated.length,ctx,i+1,false,detail);
-      const visible=items.slice(0,2).map(t=>compact(t,ctx)).join('');
-      return `<div class="calendar-month-cell${date===ctx.today?' calendar-today':''}" data-month-date="${date}"${editable?` data-date="${date}"`:''}>${dateButton(date,count,delegated.length,ctx,i+1,true)}${visible}${count>2?`<button class="calendar-more" type="button" data-calendar-day="${date}" aria-label="${esc(dateTitle(date))} · показать все ${count} задач">+${count-2} задач</button>`:''}${assignmentEntries(delegated,ctx,date,1)}</div>`;
+      const visible=work?workEntries(work.get(date)||[],date,2):items.slice(0,2).map(t=>compact(t,ctx)).join('')+(count>2?`<button class="calendar-more" type="button" data-calendar-day="${date}" aria-label="${esc(dateTitle(date))} · показать все ${count} задач">+${count-2} задач</button>`:'');
+      return `<div class="calendar-month-cell${date===ctx.today?' calendar-today':''}" data-month-date="${date}"${editable?` data-date="${date}"`:''}>${dateButton(date,count,delegated.length,ctx,i+1,true)}${visible}${assignmentEntries(delegated,ctx,date,1)}</div>`;
     }).join('')}</div>`;
   }
   function render(ctx) {
     const {card,list,esc,weekDays}=TaskViews;
-    const a=anchor(ctx), scale=mode(ctx.ui), by=basis(ctx.ui), editable=by==='due', dates=index(ctx.tasks,by);
+    const a=anchor(ctx), scale=mode(ctx.ui), by=basis(ctx.ui), editable=by==='due';
+    const range=by==='work'?workRange(ctx):null, work=range?workIndex(ctx,...range):null;
+    const dates=work?new Map([...work].map(([date,rows])=>[date,workTasks(rows)])):index(ctx.tasks,by);
     const delegations=assignmentDates(ctx);
-    overviewRecords={dates,delegations,ui:ctx.ui};
-    const description=editable?'Сроки задач и поручений':by==='plan'?'Плановые даты · изменить расписание можно в ленте дня':'Фактические переходы в «Готово»';
+    overviewRecords={dates,delegations,ui:ctx.ui,by,range,work};
+    const description=editable?'Сроки задач и поручений':by==='plan'?'Плановые даты · изменить расписание можно в ленте дня':by==='work'?'Даты начала без времени и фактические интервалы этапов':'Фактические переходы в «Готово»';
     const loadLegend=`<div class="calendar-load-key"><span>Задач в день</span><span data-load="0">0</span><span data-load="1">1–2</span><span data-load="2">3–4</span><span data-load="3">5+</span>${editable?'<span class="calendar-assignment-key">есть поручения</span>':''}</div>`;
     if(['quarter','year'].includes(scale)) {
       const start=monthStart(a,scale);
@@ -107,21 +168,25 @@
     const peopleNames=new Map(ctx.people.map(p=>[p.id,p.name]));
     const week=scale==='week'?`<section data-calendar-week><div class="calendar-section-title"><div><h2>Неделя · ${esc(title(ctx))}</h2><p>${description}${editable?' · сроки меняются в редакторе':''}</p></div></div><div class="calendar">${weekDays(a).map((d,i)=>{
       const items=dates.get(d)||[], delegated=delegations.get(d)||[];
-      return `<section class="calendar-day${d===ctx.today?' current':''}"${editable?` data-date="${d}"`:''}><div class="section-head"><span>${weekdays[i]}</span>${dateButton(d,items.length,delegated.length,ctx,Number(d.slice(8)))}</div>${items.map(t=>card(t,ctx)).join('')}${assignmentEntries(delegated,ctx,d,3,peopleNames)}</section>`;
+      return `<section class="calendar-day${d===ctx.today?' current':''}"${editable?` data-date="${d}"`:''}><div class="section-head"><span>${weekdays[i]}</span>${dateButton(d,items.length,delegated.length,ctx,Number(d.slice(8)))}</div>${work?workEntries(work.get(d)||[],d):items.map(t=>card(t,ctx)).join('')}${assignmentEntries(delegated,ctx,d,3,peopleNames)}</section>`;
     }).join('')}</div></section>`:'';
     const unscheduled=editable?ctx.tasks.filter(t=>!t.due):[];
-    return `${week}<section data-calendar-month><div class="calendar-section-title"><div><h2>${esc(monthTitle(a))}</h2><p>${description} · нажмите день, чтобы открыть список</p></div>${loadLegend}</div><div class="calendar-month-scroll" tabindex="0" role="region" aria-label="Календарь месяца">${monthGrid(a,ctx,dates,delegations)}</div></section>${unscheduled.length?`<details class="panel calendar-unscheduled"><summary>Без срока · ${unscheduled.length}</summary>${list(unscheduled,undefined,ctx)}</details>`:''}`;
+    return `${week}<section data-calendar-month><div class="calendar-section-title"><div><h2>${esc(monthTitle(a))}</h2><p>${description} · нажмите день, чтобы открыть список</p></div>${loadLegend}</div><div class="calendar-month-scroll" tabindex="0" role="region" aria-label="Календарь месяца">${monthGrid(a,ctx,dates,delegations,false,false,work)}</div></section>${unscheduled.length?`<details class="panel calendar-unscheduled"><summary>Без срока · ${unscheduled.length}</summary>${list(unscheduled,undefined,ctx)}</details>`:''}`;
   }
   function agenda(d,ctx) {
-    const {list,assignmentList}=TaskViews, by=basis(ctx.ui), {items,delegated}=records(d,ctx);
-    return `<button type="button" data-timeline-open="${d}">Открыть ленту дня</button><p class="empty">${by==='done'?'Завершения':by==='plan'?'Задачи с планом на эту дату':'Задачи со сроком на эту дату'} · ${items.length}</p><div id="calendar-day-tasks">${items.length?list(items,undefined,ctx):''}${delegated.length?`<section class="calendar-agenda-assignments"><h3>Сроки поручений · ${delegated.length}</h3>${assignmentList(delegated,ctx,new Map(ctx.people.map(p=>[p.id,p.name])))}</section>`:''}</div>`;
+    const {list,assignmentList}=TaskViews, by=basis(ctx.ui), {items,delegated,work}=records(d,ctx);
+    return `<button type="button" data-timeline-open="${d}">Открыть ленту дня</button><p class="empty">${by==='work'?'Начало и факт работы':by==='done'?'Завершения':by==='plan'?'Задачи с планом на эту дату':'Задачи со сроком на эту дату'} · ${items.length}</p><div id="calendar-day-tasks">${work?workEntries(work,d):items.length?list(items,undefined,ctx):''}${delegated.length?`<section class="calendar-agenda-assignments"><h3>Сроки поручений · ${delegated.length}</h3>${assignmentList(delegated,ctx,new Map(ctx.people.map(p=>[p.id,p.name])))}</section>`:''}</div>`;
   }
   let overviewRecords;
   // Share the indexes with the hover preview and the click agenda.
   function records(d,ctx) {
-    const cache=overviewRecords;
-    if(cache&&cache.ui===ctx.ui) return {items:cache.dates.get(d)||[],delegated:cache.delegations.get(d)||[]};
-    return {items:index(ctx.tasks,basis(ctx.ui)).get(d)||[],delegated:assignmentDates(ctx).get(d)||[]};
+    const cache=overviewRecords, by=basis(ctx.ui);
+    if(cache&&cache.ui===ctx.ui&&cache.by===by&&(!cache.range||(cache.range[0]<=d&&d<cache.range[1]))) return {items:cache.dates.get(d)||[],delegated:cache.delegations.get(d)||[],work:cache.work?.get(d)||(cache.work?[]:null)};
+    if(by==='work') {
+      const work=workIndex(ctx,d,offsetDay(d,1)).get(d)||[];
+      return {items:workTasks(work),delegated:[],work};
+    }
+    return {items:index(ctx.tasks,by).get(d)||[],delegated:assignmentDates(ctx).get(d)||[]};
   }
-  window.WorkspaceCalendar={nav,shift,render,dateTitle,agenda,records,monthTitle,startOfMonth,monthDays,padding,weekdays};
+  window.WorkspaceCalendar={nav,shift,render,dateTitle,agenda,records,monthTitle,startOfMonth,monthDays,padding,weekdays,hasWork,scheduledStart,projectWork,workMinutes,workInterval};
 })();

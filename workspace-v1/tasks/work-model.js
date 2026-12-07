@@ -4,6 +4,17 @@
   const items=t=>t.workStages||[{id:'main',title:'Работа по задаче',status:'ready',sessions:[]}];
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
   const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||items(t).some(s=>s.sessions.length);
+  function lanes(t,today){
+    if(!managed(t))return [t.stage];
+    const stages=items(t), result=[];
+    if(stages.some(s=>s.status==='running'))result.push('active');
+    if(stages.some(s=>s.status==='paused'))result.push('waiting');
+    if(result.length)return result;
+    if(stages.some(s=>s.status==='done'&&s.sessions.length))return ['done'];
+    if(stages.some(s=>s.sessions.length))return ['ready'];
+    return [t.startDate&&t.startDate<=today?'ready':'inbox'];
+  }
   const current=tasks=>{
     for(const t of tasks){const stage=items(t).find(s=>s.status==='running');if(stage)return {t,stage};}
   };
@@ -17,6 +28,7 @@
       const seen=new Set();
       for(const s of stages){
         if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||[s.plan,s.due].some(v=>v!==undefined&&!stamp(v))||(s.plan!==undefined&&s.due!==undefined&&s.due<s.plan))return false;
+        if(s.request!==undefined&&(!s.request||typeof s.request.person!=='string'||!s.request.person||typeof s.request.text!=='string'||!s.request.text.trim()||s.request.text.length>1000||s.status!=='paused'))return false;
         seen.add(s.id);
         const open=s.status==='running';
         if(open!==(s.sessions.at(-1)?.end===null)||((open||s.status==='paused')&&!s.sessions.length)||(s.status==='ready'&&s.sessions.length))return false;
@@ -44,6 +56,7 @@
       if(s.status==='running')s.sessions.at(-1).end=now;
       s.status={pause:'paused',finish:'done',cancel:'cancelled'}[op];
     }
+    if(op!=='pause')delete s.request;
     t.workStages=stages;return true;
   }
   function add(t,title,plan,due){
@@ -61,7 +74,7 @@
   }
   function byDay(tasks,now=Date.now(),from=-Infinity,to=Infinity){
     const days=new Map();
-    for(const t of tasks)for(const stage of items(t))for(const p of stage.sessions){
+    for(const t of tasks)for(const stage of items(t))for(const [index,p] of stage.sessions.entries()){
       const end=Math.min(p.end??now,to);
       let start=Math.max(p.start,from);
       while(start<end){
@@ -70,7 +83,7 @@
         if(!(boundary>start))break;
         const stop=Math.min(end,boundary);
         if(!days.has(key))days.set(key,[]);
-        days.get(key).push({t,stage,start,end:stop,running:p.end===null&&stop===now});start=stop;
+        days.get(key).push({t,stage,index,start,end:stop,running:p.end===null&&stop===now});start=stop;
       }
     }
     for(const day of days.values())day.sort((a,b)=>a.start-b.start);
@@ -84,13 +97,14 @@
       if(!periods.length)continue;
       const first=periods.reduce((a,p)=>Math.min(a,p.start),Infinity);
       if(first<since||first>now)continue;
-      const plan=t.plan?new Date(`${t.plan.date}T${t.plan.start||'00:00'}`).getTime():null;
-      const delta=plan===null?null:t.plan.start?Math.floor(first/60000)-Math.floor(plan/60000):Math.round((Date.parse(dateKey(new Date(first)))-Date.parse(t.plan.date))/86400000)*1440;
+      const plannedDay=t.startDate||t.plan?.date, timed=!t.startDate&&t.plan?.start;
+      const plan=plannedDay?new Date(`${plannedDay}T${timed||'00:00'}`).getTime():null;
+      const delta=plan===null?null:timed?Math.floor(first/60000)-Math.floor(plan/60000):Math.round((Date.parse(dateKey(new Date(first)))-Date.parse(plannedDay))/86400000)*1440;
       rows.push({t,first,plan,delta});
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey};
+  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

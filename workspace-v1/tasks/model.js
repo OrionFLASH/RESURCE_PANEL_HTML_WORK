@@ -137,6 +137,8 @@
     for (const t of s.tasks) {
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       if (Object.hasOwn(t,'plan') && planError(t.plan)) fail();
+      if (Object.hasOwn(t,'startDate') && !validDay(t.startDate)) fail();
+      if (Object.hasOwn(t,'stageWorkflow') && typeof t.stageWorkflow!=='boolean') fail();
       if (Object.hasOwn(t,'type') && !Object.hasOwn(types,t.type)) fail();
       const hasSenders = Object.hasOwn(t, 'senders'), hasAssignments = Object.hasOwn(t, 'assignments');
       const legacyContact = (field, replaced) => (replaced && !Object.hasOwn(t, field)) || t[field] === '' || contactIds.has(t[field]);
@@ -157,6 +159,7 @@
       }
     }
     if (!work.valid(s.tasks)) fail();
+    if (s.tasks.some(t=>work.items(t).some(stage=>stage.request&&!contactIds.has(stage.request.person)))) fail();
     const dependencies = new Map(s.tasks.map(t => [t.id, t.depends]));
     const visited = new Set();
     for (const t of s.tasks) {

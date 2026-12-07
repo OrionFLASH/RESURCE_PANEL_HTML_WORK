@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const M=TaskModel, V=TaskViews, {esc}=V;
+  const K=WorkspaceCalendar, W=M.work;
   const pixels=2, dayMinutes=1440;
   const shift=(date,days)=>{
     const next=M.day(Date.parse(date)+days*M.DAY);
@@ -56,15 +57,16 @@
     return ends.length;
   }
   function laneGroup(group,count,ctx,allTimed) {
-    return group.map(({t,start,end,visibleEnd,lane,overlap})=>{
-      const right=group.reduce((edge,other)=>other.lane>lane&&other.start<visibleEnd&&other.visibleEnd>start?Math.min(edge,other.lane):edge,count);
+    return group.map(({t,start,end,visibleEnd,lane,overlap,actual})=>{
+      const right=group.reduce((edge,other)=>other.lane>lane&&Math.min(other.start,dayMinutes-15)<visibleEnd&&other.visibleEnd>Math.min(start,dayMinutes-15)?Math.min(edge,other.lane):edge,count);
       const style=`--slot-y:${Math.min(start,dayMinutes-15)*pixels}px;--slot-h:${(visibleEnd-Math.min(start,dayMinutes-15))*pixels}px;--slot-index:${lane};--slot-count:${count};--slot-span:${right-lane}`;
+      if(actual) return actualSlot(actual,style);
       const id=esc(t.id), title=esc(t.title), interval=`${M.clock(start)}–${M.clock(end)}`;
       const pending=ctx.planDrafts?.has(t.id), stage=esc(M.stages[t.stage]);
       const description=t.stage==='done'&&t.done?['Результат',t.done,'result']:t.next?['Далее',t.next,'next']:t.done?['Сделано',t.done,'result']:null;
       const hiddenOverlap=pending&&!overlap&&allTimed.some(other=>other.id!==t.id&&M.minuteOf(other.plan.start)<end&&M.minuteOf(other.plan.start)+other.plan.minutes>start);
       overlap=overlap||hiddenOverlap;
-      return `<article class="timeline-slot ${t.stage}" aria-label="${title} · ${stage}${overlap?' · есть пересечение':''}" data-slot="${id}" data-start="${start}" data-end="${end}"${overlap?' data-overlap':''}${pending?' data-slot-pending':''} style="${style}">
+      return `<article class="timeline-slot timeline-plan-slot ${t.stage}" aria-label="План · ${title} · ${stage}${overlap?' · есть пересечение':''}" data-slot="${id}" data-start="${start}" data-end="${end}"${overlap?' data-overlap':''}${pending?' data-slot-pending':''} style="${style}">
         <button type="button" class="slot-edge" data-plan-edit="${id}" data-slot-drag="start" aria-label="Изменить начало: ${title}"></button>
         <div class="slot-content"><div class="slot-layout"><div class="slot-identity">
           <div class="slot-toolbar"><button type="button" class="slot-time" data-slot-drag="move" data-plan-edit="${id}" aria-label="Перенести слот: ${title}, ${interval}">${interval}</button>${signal(t,'stage',`Стадия: ${M.stages[t.stage]}`,`<i></i><span>${stage}</span>`,`badge ${t.stage}`)}<div class="slot-flags">${deadlineIcon(t,ctx)}${overlap?signal(t,'conflict','Пересечение по времени','◫','slot-conflict'):''}${pending?signal(t,'draft','Черновик расписания','●','slot-draft-label'):''}<button type="button" class="slot-plan" data-plan-edit="${id}" aria-label="Изменить план: ${title}" title="Изменить план">${planIcon}</button></div></div>
@@ -75,38 +77,55 @@
       </article>`;
     }).join('');
   }
+  function actualSlot(row,style) {
+    const {t,stage,index}=row, interval=K.workInterval(row), stageTitle=esc(stage.title);
+    const correction=Number.isInteger(index)?`<button class="timeline-correct" type="button" data-work-op="correct" data-work-index="${index}" data-work-stage="${esc(stage.id)}" aria-label="Изменить время: ${stageTitle}, ${interval}" title="Изменить время">✎</button>`:'';
+    return `<article class="timeline-slot timeline-actual-slot" data-work-session data-work-task="${esc(t.id)}" data-work-mode="timeline" style="${style}" aria-label="Факт · ${esc(t.title)} · ${stageTitle} · ${interval}"><div class="timeline-actual-content"><time title="Фактическое время: ${interval}">${interval}</time>${correction}<div class="timeline-actual-subject"><strong title="${stageTitle}">${stageTitle}</strong><span title="${esc(t.title)}">${V.open(t)}</span></div></div></article>`;
+  }
   const rows=items=>items.length?`<ul class="timeline-list">${items.map(t=>`<li>${V.badge(t.stage)}${V.open(t)}${edit(t)}</li>`).join('')}</ul>`:V.empty('Нет задач.');
+  const startRows=items=>items.length?`<ul class="timeline-list" data-timeline-start-date>${items.map(t=>`<li>${V.badge(t.stage)}${V.open(t)}</li>`).join('')}</ul>`:'';
   const hourLines=Array.from({length:24},(_,h)=>`<div class="timeline-hour" aria-hidden="true"><span>${M.clock(h*60)}</span></div>`).join('');
   const dateLabel=date=>WorkspaceCalendar.dateTitle(date);
-  function plansByDay(tasks) {
+  function tasksByDay(tasks,dateOf) {
     const days=new Map();
-    for(const t of tasks) if(t.plan) {
-      const date=t.plan.date;
+    for(const t of tasks) {
+      const date=dateOf(t);
+      if(!date) continue;
       if(!days.has(date)) days.set(date,[]);
       days.get(date).push(t);
     }
     return days;
   }
-  function summary(dated) {
+  const plansByDay=tasks=>tasksByDay(tasks,t=>t.plan?.date);
+  const uniqueTasks=tasks=>[...new Map(tasks.map(t=>[t.id,t])).values()];
+  function summary(dated,starts,actual) {
     const {busy,overlap}=M.planLoad(dated.map(t=>t.plan));
     const minutes=n=>n>=60?`${Math.floor(n/60)} ч${n%60?` ${n%60} мин`:''}`:`${n} мин`;
     const timed=dated.filter(t=>t.plan.start).length;
-    const untimed=dated.length-timed;
-    return `<strong data-plan-busy="${busy}">Занято: ${minutes(busy)}</strong><span data-plan-overlap="${overlap}">Пересечения: ${minutes(overlap)}</span><span>Со временем: ${timed}</span>${untimed?`<button type="button" data-timeline-show-untimed>Без времени: ${untimed}</button>`:'<span>Без времени: 0</span>'}<details class="timeline-stage-details"><summary>По стадиям</summary><div class="timeline-stages" aria-label="Задачи на дату по стадиям">${Object.entries(M.stages).map(([id,label])=>`<span class="timeline-stage ${id}" data-plan-stage="${id}">${label}: ${dated.filter(t=>t.stage===id).length}</span>`).join('')}</div></details>`;
+    const untimed=uniqueTasks([...starts,...dated.filter(t=>!t.plan.start)]).length;
+    const tasks=uniqueTasks([...dated,...starts,...actual.map(row=>row.t)]);
+    return `<strong data-plan-busy="${busy}" title="Занято по плановым слотам">Занято: ${minutes(busy)}</strong><span data-plan-overlap="${overlap}" title="Пересечения плановых слотов">Пересечения: ${minutes(overlap)}</span><span>Со временем: ${timed}</span>${untimed?`<button type="button" data-timeline-show-untimed>Без времени: ${untimed}</button>`:'<span>Без времени: 0</span>'}<details class="timeline-stage-details"><summary>По стадиям</summary><div class="timeline-stages" aria-label="Задачи на дату по стадиям">${Object.entries(M.stages).map(([id,label])=>`<span class="timeline-stage ${id}" data-plan-stage="${id}">${label}: ${tasks.filter(t=>t.stage===id).length}</span>`).join('')}</div></details>`;
   }
-  function renderDay(date,dated,ctx,next=false) {
+  function renderDay(date,dated,starts,actual,ctx,next=false) {
     const allTimed=(ctx.timelineAllByDay?.get(date)||[]).filter(t=>t.plan.start);
-    const timed=dated.filter(t=>t.plan.start).map(t=>{
+    const planned=dated.filter(t=>t.plan.start).map(t=>{
       const start=M.minuteOf(t.plan.start), end=start+t.plan.minutes;
       return {t,start,end,visibleEnd:Math.max(end,Math.min(start,dayMinutes-15)+15)};
     }).sort((a,b)=>a.start-b.start||b.end-a.end);
     const untimed=dated.filter(t=>!t.plan.start);
-    const groups=[];
-    let end=0, maxEnd=0, longest;
-    for(const slot of timed) {
-      // Find actual overlaps separately from visual lanes (short cards have a minimum height).
+    // Plan overlap warnings still compare plans only, not estimated work against actual work.
+    let maxEnd=0, longest;
+    for(const slot of planned) {
       if(slot.start<maxEnd) slot.overlap=longest.overlap=true;
       if(slot.end>maxEnd) { maxEnd=slot.end; longest=slot; }
+    }
+    const timed=[...planned,...actual.map(row=>{
+      const [start,end]=K.workMinutes(row);
+      return {t:row.t,start,end,actual:row,visibleEnd:Math.max(end,Math.min(start,dayMinutes-15)+15)};
+    })].sort((a,b)=>a.start-b.start||b.end-a.end);
+    const groups=[];
+    let end=0;
+    for(const slot of timed) {
       const top=Math.min(slot.start,dayMinutes-15);
       if(!groups.length||top>=end) groups.push([]);
       groups.at(-1).push(slot);
@@ -114,16 +133,19 @@
     }
     const now=new Date(ctx.now), nowMinute=now.getHours()*60+now.getMinutes();
     const counts=groups.map(assignLanes);
-    const actual=ctx.timelineActual?.get(date);
-    const firstMinute=actual?.length?'':timed.length?Math.max(0,timed[0].start-30):untimed.length?'':450;
+    const total=actual.reduce((sum,row)=>sum+row.end-row.start,0);
+    const actualTotal=actual.length?`<div class="timeline-actual-total">Фактическая работа · <time${actual.some(row=>row.running)?` data-work-base="${total}" data-work-anchor="${ctx.now}"`:''}>${ReliefWorkViews.duration(total)}</time></div>`:'';
+    const count=uniqueTasks([...dated,...starts,...actual.map(row=>row.t),...(ctx.timelineWorkPlans.get(date)||[]).map(row=>row.t)]).length;
+    const untimedCount=uniqueTasks([...untimed,...starts]).length;
+    const firstMinute=starts.length?'':timed.length?Math.max(0,timed[0].start-30):untimed.length?'':450;
     return `<section class="timeline-day" ${next?'data-timeline-next':'data-timeline-day'}="${date}" data-first-minute="${firstMinute}">
-      <header class="timeline-day-heading"><h3>${date===ctx.today?'Сегодня · ':''}${esc(dateLabel(date))}</h3><span>${dated.length?`Задач: ${dated.length}`:'Нет задач'}</span></header>
-      <div class="timeline-day-untimed">${ReliefWorkViews.day(actual,ctx.timelineWorkPlans?.get(date),ctx.now)}${untimed.length?`<details class="timeline-unscheduled" data-timeline-untimed><summary>Без времени · ${untimed.length}</summary>${rows(untimed)}</details>`:''}</div>
+      <header class="timeline-day-heading"><h3>${date===ctx.today?'Сегодня · ':''}${esc(dateLabel(date))}</h3><span>${count?`Задач: ${count}`:'Нет задач'}</span></header>
+      <div class="timeline-day-untimed">${untimedCount?`<details class="timeline-unscheduled" data-timeline-untimed${starts.length?' open':''}><summary>Без времени · ${untimedCount}</summary>${starts.length?`<p class="timeline-untimed-label">Дата начала</p>${startRows(starts)}`:''}${untimed.length?`${starts.length?'<p class="timeline-untimed-label">План без времени</p>':''}${rows(untimed)}`:''}</details>`:''}${actualTotal}${ReliefWorkViews.day([],ctx.timelineWorkPlans.get(date),ctx.now)}</div>
       <div class="timeline-clock" style="--hour-height:${60*pixels}px;--timeline-lanes:${Math.max(1,...counts)}">${hourLines}<div class="timeline-slots">${groups.map((group,i)=>laneGroup(group,counts[i],ctx,allTimed)).join('')}${date===ctx.today?`<div class="timeline-now" style="top:${nowMinute*pixels}px" aria-label="Текущее время: ${M.clock(nowMinute)}"></div>`:''}</div></div>
     </section>`;
   }
   function render(ctx) {
-    const date=dateFor(ctx), backlog=ctx.tasks.filter(t=>!t.plan);
+    const date=dateFor(ctx), backlog=ctx.tasks.filter(t=>!t.plan&&!t.startDate&&!K.hasWork(t));
 
     const pending=ctx.planDrafts?.size||0;
     return `<section class="timeline" aria-label="Лента дня" data-timeline-date="${date}"><header class="timeline-heading"><div class="timeline-days" role="group" aria-label="Дата ленты">
@@ -145,9 +167,9 @@
     const step=(dir,label,sign)=>`<button type="button" data-timeline-month-step="${dir}" aria-label="${label}"${M.validDay(K.startOfMonth(month,dir))?'':' disabled'}>${sign}</button>`;
     return `<div class="timeline-month-nav">${step(-1,'Предыдущий месяц','‹')}<strong aria-live="polite">${esc(K.monthTitle(month))}</strong>${step(1,'Следующий месяц','›')}</div>
       <div class="timeline-month-grid">${K.weekdays.map(day=>`<span>${day}</span>`).join('')}${'<span aria-hidden="true"></span>'.repeat(K.padding(dates[0]))}${dates.map(d=>{
-        const count=days.get(d)?.length||0;
+        const count=days(d);
         return `<button type="button" data-timeline-select="${d}" data-timeline-count="${count}" aria-pressed="${d===selected}"${d===today?' aria-current="date"':''} aria-label="${esc(`${dateLabel(d)} · задач: ${count}`)}"><span>${Number(d.slice(8))}</span><small aria-hidden="true">${count||'—'}</small></button>`;
-      }).join('')}</div><p>Число в ячейке — задачи с планом по фильтрам, «—» — нет задач. Рамка — выбранный день.</p>`;
+      }).join('')}</div><p>Число в ячейке — задачи с датой начала, планом или фактической работой по текущим фильтрам. Рамка — выбранный день.</p>`;
   }
   function captureScroll(root) {
     const panel=root.querySelector('.timeline-scroll'), date=dateForDOM(root);
@@ -156,25 +178,49 @@
   }
   function mountScroll(root,ctx,previous) {
     const timeline=root.querySelector('.timeline'), panel=timeline.querySelector('.timeline-scroll');
-    const date=dateFor(ctx), days=plansByDay(ctx.tasks);
-    const first=new Date(`${shift(date,-370)}T00:00`), last=new Date(`${shift(date,371)}T00:00`);
-    ctx.timelineActual=TaskModel.work.byDay(ctx.tasks,ctx.now,+first,+last);
+    const date=dateFor(ctx), days=plansByDay(ctx.tasks), starts=tasksByDay(ctx.tasks,K.scheduledStart);
+    // Project only the months we render. The navigation index below uses interval endpoints.
+    const actualMonths=new Map();
+    function actualFor(d) {
+      const month=K.startOfMonth(d);
+      if(!actualMonths.has(month)) {
+        if(actualMonths.size>=4) actualMonths.delete(actualMonths.keys().next().value);
+        actualMonths.set(month,K.projectWork(ctx,month,K.startOfMonth(month,1)));
+      }
+      return actualMonths.get(month).get(d)||[];
+    }
     ctx.timelineWorkPlans=new Map();
-    for(const t of ctx.tasks)for(const stage of TaskModel.work.items(t)){
+    const actualRanges=[];
+    for(const t of ctx.tasks)for(const stage of W.items(t)){
+      for(const {start,end} of stage.sessions) {
+        const stop=end??ctx.now;
+        if(stop<start) continue;
+        actualRanges.push([W.dateKey(new Date(start)),W.dateKey(new Date(Math.max(start,stop-1)))]);
+      }
       if(stage.status==='cancelled')continue;
       for(const [at,label] of [[stage.plan,'Начало'],[stage.due,'Срок']]){
         if(at===undefined)continue;
-        const day=TaskModel.work.dateKey(new Date(at));
+        const day=W.dateKey(new Date(at));
         if(!ctx.timelineWorkPlans.has(day))ctx.timelineWorkPlans.set(day,[]);
         ctx.timelineWorkPlans.get(day).push({t,stage,label,at});
       }
     }
     for(const rows of ctx.timelineWorkPlans.values())rows.sort((a,b)=>a.at-b.at);
     ctx.timelineAllByDay=ctx.planDrafts?.size?plansByDay(ctx.all):null;
-    const occupied=[...new Set([...days.keys(),...ctx.timelineActual.keys(),...ctx.timelineWorkPlans.keys()])].sort();
+    const occupied=[...new Set([...days.keys(),...starts.keys(),...ctx.timelineWorkPlans.keys()])].sort();
+    function busyDay(d,dir) {
+      let nearest=dir<0?occupied.findLast(day=>day<d):occupied.find(day=>day>d);
+      const adjacent=shift(d,dir);
+      for(const [first,last] of actualRanges) {
+        const candidate=dir<0?(last<adjacent?last:adjacent):(first>adjacent?first:adjacent);
+        if(first<=candidate&&candidate<=last&&candidate!==d&&(!nearest||(dir<0?candidate>nearest:candidate<nearest))) nearest=candidate;
+      }
+      return nearest;
+    }
+    const dayHtml=(d,next=false)=>renderDay(d,days.get(d)||[],starts.get(d)||[],actualFor(d),ctx,next);
     const block=d=>{
       const next=shift(d,1);
-      return `<div class="timeline-pair" data-timeline-pair="${d}">${renderDay(d,days.get(d)||[],ctx)}${next!==d?renderDay(next,days.get(next)||[],ctx,true):''}</div>`;
+      return `<div class="timeline-pair" data-timeline-pair="${d}">${dayHtml(d)}${next!==d?dayHtml(next,true):''}</div>`;
     };
     panel.innerHTML=[...new Set([-2,-1,0,1,2].map(n=>shift(date,n)))].sort().map(block).join('');
     const initial=sectionFor(panel,date), clock=initial.querySelector('.timeline-clock');
@@ -184,7 +230,8 @@
     if(keep) panel.scrollLeft=previous.left;
     const mini=timeline.querySelector('[data-timeline-mini]'), monthBody=mini.querySelector('.timeline-month');
     let month;
-    const fillMonth=()=>{ monthBody.innerHTML=renderMonth(month,timeline.dataset.timelineDate,ctx.today,days); };
+    const dateCount=d=>uniqueTasks([...(days.get(d)||[]),...(starts.get(d)||[]),...actualFor(d).map(row=>row.t),...(ctx.timelineWorkPlans.get(d)||[]).map(row=>row.t)]).length;
+    const fillMonth=()=>{ monthBody.innerHTML=renderMonth(month,timeline.dataset.timelineDate,ctx.today,dateCount); };
     mini.addEventListener('toggle',()=>{
       if(!mini.open) return;
       month=WorkspaceCalendar.startOfMonth(timeline.dataset.timelineDate);
@@ -216,10 +263,10 @@
       ctx.ui.timelineDate=d;
       timeline.dataset.timelineDate=d;
       timeline.querySelector('[data-timeline-picker]').value=d;
-      timeline.querySelector('.timeline-summary').innerHTML=summary(days.get(d)||[]);
+      timeline.querySelector('.timeline-summary').innerHTML=summary(days.get(d)||[],starts.get(d)||[],actualFor(d));
       for(const button of timeline.querySelectorAll('[data-drop-day]')) button.dataset.dropDay=shift(d,Number(button.dataset.timelineStep));
       for(const button of timeline.querySelectorAll('[data-timeline-busy]')) {
-        const target=button.dataset.timelineBusy==='-1'?occupied.findLast(day=>day<d):occupied.find(day=>day>d);
+        const target=busyDay(d,Number(button.dataset.timelineBusy));
         button.disabled=!target;
         button.dataset.timelineTarget=target||'';
         button.title=target?dateLabel(target):'Нет подходящей даты';
