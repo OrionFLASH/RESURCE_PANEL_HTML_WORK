@@ -8,7 +8,7 @@
     tip.id='workspace-hover'; tip.className='workspace-hover'; tip.setAttribute('role','tooltip'); tip.hidden=true;
     document.body.append(tip);
     let active=null, timer, closeTimer, described;
-    const blocksPreview=node=>node?.closest?.('.lane .work-disclosure')||node?.closest?.('.lane .ticket:has(.work-disclosure[open])');
+    const blocksPreview=node=>node?.closest?.('.board .ticket');
     const clear=()=>{clearTimeout(timer);clearTimeout(closeTimer);};
     const hide=()=>{
       clear();
@@ -61,7 +61,6 @@
       if(target===e.target&&target.matches(':focus-visible'))schedule(target);
     });
     document.addEventListener('focusout',e=>{if(active===e.target)hide();});
-    document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-slot]')) hide();},true);
     document.addEventListener('click',hide,true);
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active){const visible=!tip.hidden;hide();if(visible){e.preventDefault();e.stopPropagation();}}},true);
     window.addEventListener('scroll',hide,true);
@@ -74,7 +73,7 @@
   function task(t,ctx) {
     const {badge,dueMark,signals}=TaskViews, rows=TaskModel.assignments(t);
     const next=excerpt(t.next||'');
-    return detail(t.title,`<div class="hover-meta">${badge(t.stage)} ${dueMark(t,signals(t,ctx))}${t.priority==='high'?'<span class="task-urgent">↑ Срочная</span>':''}</div>${t.plan?`<p>План: ${esc(TaskModel.planLabel(t.plan))}</p>`:''}${t.project?`<p>Проект: ${esc(t.project)}</p>`:''}${next?`<p><strong>Следующий шаг:</strong> ${esc(next)}</p>`:''}${rows.length?`<p>Открытых поручений: ${rows.filter(a=>a.status==='open').length} из ${rows.length}</p>`:''}<small>Нажмите, чтобы открыть задачу</small>`);
+    return detail(t.title,`<div class="hover-meta">${badge(t.stage)} ${dueMark(t,signals(t,ctx))}${t.priority==='high'?'<span class="task-urgent">↑ Срочная</span>':''}</div>${t.project?`<p>Проект: ${esc(t.project)}</p>`:''}${next?`<p><strong>Следующий шаг:</strong> ${esc(next)}</p>`:''}${rows.length?`<p>Открытых поручений: ${rows.filter(a=>a.status==='open').length} из ${rows.length}</p>`:''}<small>Нажмите, чтобы открыть задачу</small>`);
   }
   function assignment(a,t,ctx) {
     const {assignmentLabel,assignmentFacts}=TaskViews;
@@ -89,7 +88,7 @@
     const shown=cards.length&&orders.length?[cards[0],orders[0],cards[1]||orders[1]].filter(Boolean):[...cards,...orders].slice(0,3);
     const rest=items.length+delegated.length-shown.length;
     const byDue=!ctx.ui.calendarBasis||ctx.ui.calendarBasis==='due';
-    const overdue=byDue?items.filter(t=>t.stage!=='done'&&d<ctx.today).length+delegated.filter(([,a])=>a.status==='open'&&d<ctx.today).length:0;
+    const overdue=byDue?items.filter(t=>!['done','cancelled'].includes(t.stage)&&d<ctx.today).length+delegated.filter(([,a])=>a.status==='open'&&d<ctx.today).length:0;
     return detail(WorkspaceCalendar.dateTitle(d),`<div class="hover-meta"><strong>${done?'Завершений':'Задач'}: ${items.length}</strong>${byDue?`<strong>Поручений: ${delegated.length}</strong>`:''}${overdue?`<span class="task-deadline" data-deadline="overdue">Просрочено: ${overdue}</span>`:''}</div>${shown.length?`<ul>${shown.join('')}</ul>`:'<p>На эту дату записей нет.</p>'}${rest?`<small>Ещё ${rest} · нажмите дату для полного списка</small>`:shown.length?'<small>Нажмите дату для полного списка</small>':''}`);
   }
   window.WorkspaceHover={mount,detail,task,assignment,date};

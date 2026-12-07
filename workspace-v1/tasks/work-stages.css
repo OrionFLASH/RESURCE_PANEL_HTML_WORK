@@ -12,6 +12,8 @@
 .work-stage{padding:.42rem .55rem;border:1px solid var(--line);border-inline-start:3px solid var(--line);border-radius:8px;background:var(--sheet);min-width:0}
 .work-stage[data-work-status=running]{border-inline-start-color:var(--accent);background:var(--mint)}
 .work-stage[data-work-status=paused]{border-inline-start-color:#ad8031}
+.work-stage:has(.work-stage-delay:not([hidden])){border-inline-start-color:var(--task-amber)}
+.work-stage-delay:not([hidden]){display:block;width:fit-content;max-width:100%;margin:3px 0 0;padding:2px 5px;border-radius:4px;background:color-mix(in srgb,var(--task-amber) 13%,var(--sheet));color:var(--task-amber);font-size:.72rem;font-weight:650}
 .work-stage header,.work-actions,.work-sessions li{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .45rem;min-width:0}
 .work-stage header strong{overflow-wrap:anywhere;min-width:0;flex:1 0 100%}
 .work-stage header time{margin-inline-start:auto}

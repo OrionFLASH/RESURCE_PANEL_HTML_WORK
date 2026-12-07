@@ -9,6 +9,7 @@
   setInterval(()=>{
     const now=Date.now();
     for(const clock of document.querySelectorAll('[data-work-anchor]'))clock.textContent=WV.duration(Number(clock.dataset.workBase)+Math.max(0,now-Number(clock.dataset.workAnchor)));
+    WV.refreshStageDelays(now);
   },1000);
   const definitions = [...V.definitions,['statistics','▥','Статистика','Движение задач, проекты, сроки, зависимости и люди — в одном месте.']];
   const $ = s => document.querySelector(s);
@@ -36,7 +37,9 @@
     try{const raw=localStorage.getItem(contactsKey);if(raw)cachedContacts=People.decode(raw);}catch{}
   }
   const contactsJSON=rows=>JSON.stringify(People.archive(rows));
-  const taskJSON=s=>M.encode({...s,contacts:[]});
+  // Compare exported datasets, not object insertion order or optional empty directories.
+  const taskJSON=s=>JSON.stringify({tasks:s.tasks,taskTypes:s.taskTypes||[],projects:s.projects||[]},(_,v)=>
+    v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
   const hasTaskData=s=>Boolean(s.tasks.length||s.taskTypes?.length||s.projects?.length);
   try {
     const raw = !sandbox && localStorage.getItem(memoryKey);
@@ -96,10 +99,10 @@
   addEventListener('beforeunload',e=>{
     const confirmed=confirmedModeExit;
     confirmedModeExit=false;
-    if(unsaved || pendingWrites || (!confirmed && (dirtyEditor()||planDrafts.size))) { e.preventDefault(); e.returnValue=''; }
+    if(unsaved || pendingWrites || (!confirmed && dirtyEditor())) { e.preventDefault(); e.returnValue=''; }
   });
-  function commit(next) {
-    syncStages(next);
+  function commit(next,deriveStages=true) {
+    if(deriveStages)syncStages(next);
     let raw;
     try { raw = M.encode(next); M.decode(raw); } catch (e) { alert(e.message); return false; }
     const peopleChanged=contactsJSON(next.contacts)!==contactsJSON(state.contacts);
@@ -119,71 +122,6 @@
     return commit(next);
   }
 
-  const planReview=$('#plan-confirmation');
-  const planDrafts=new Map();
-  const withPlan=t=>planDrafts.has(t.id)?{...t,plan:planDrafts.get(t.id)}:t;
-  let planAction;
-  function dismissPlanReview() {
-    planAction=undefined;
-    if(planReview.open) planReview.close();
-  }
-  planReview.addEventListener('cancel',e=>{ e.preventDefault(); dismissPlanReview(); });
-  $('[data-plan-cancel]').addEventListener('click',dismissPlanReview);
-  $('[data-plan-confirm]').addEventListener('click',()=>{
-    const apply=planAction;
-    dismissPlanReview();
-    apply?.();
-  });
-  function confirmPlan(t,next,apply,{fromEditor=false}={}) {
-    hideHover();
-    $('#plan-confirmation-body').innerHTML=T.review(t,next,state.tasks,fromEditor);
-    planAction=apply;
-    planReview.showModal();
-  }
-  function proposePlan(t,plan,keepDate=false) {
-    if(T.samePlan(withPlan(t).plan,plan)) return;
-    if(T.samePlan(t.plan,plan)) planDrafts.delete(t.id); else planDrafts.set(t.id,plan);
-    if(!keepDate&&plan?.date&&plan.date!==T.dateFor(makeContext())) ui.timelineDate=plan.date;
-    render();
-  }
-  function discardPlans() { planDrafts.clear(); render(); }
-  function savePlans() {
-    const next=structuredClone(state);
-    for(const [id,plan] of planDrafts) {
-      const t=get(id,next);
-      if(!t) return false;
-      if(plan) t.plan=plan; else delete t.plan;
-    }
-    if(!commit(next)) return false;
-    discardPlans();
-    alert('Изменения плана сохранены. Дедлайны не изменены.');
-    return true;
-  }
-  function leaveTimeline(after) {
-    if(!planDrafts.size) {after();return;}
-    const details=[...planDrafts].map(([id,plan])=>{
-      const t=get(id); return `<li><strong>${esc(t.title)}</strong><br>${esc(M.planLabel(t.plan)||'Без плана')} → ${esc(M.planLabel(plan)||'Без плана')}</li>`;
-    }).join('');
-    openUtility('Несохранённые изменения',`<p>Сохранить изменения расписания перед уходом?</p><ul class="timeline-diff">${details}</ul><div class="pills"><button type="button" data-timeline-leave="stay">Остаться</button><button type="button" data-timeline-leave="discard">Выйти без сохранения</button><button type="button" class="primary" data-timeline-leave="save">Сохранить и выйти</button></div>`);
-    for(const button of $('#utility-body').querySelectorAll('[data-timeline-leave]')) button.onclick=()=>{
-      const action=button.dataset.timelineLeave;
-      if(action==='save'&&!savePlans()) return;
-      if(action==='discard') discardPlans();
-      $('#utility').close();
-      if(action!=='stay') after();
-    };
-    $('[data-timeline-leave=stay]').focus();
-  }
-  function editPlan(id) {
-    const t=get(id);
-    if(!t) return;
-    openUtility('Изменение плана',`<form id="plan-form" data-plan-task="${esc(id)}" novalidate><h3>${esc(t.title)}</h3>${T.fields(withPlan(t).plan||{date:T.dateFor(makeContext())})}<button class="primary">Применить к ленте</button></form>`);
-    $('#plan-form [name="planDate"]').focus();
-  }
-  T.mountDrag($('#surface'),(id,plan,keepDate)=>{
-    const t=get(id);
-    if(t&&view==='timeline'&&!planReview.open) proposePlan(t,plan,keepDate);
-  });
 
   const event = (kind,text) => ({at:Date.now(),kind,text});
   const assignmentKinds = {sent:'Кому отправлено',wait:'От кого ждём'};
@@ -220,7 +158,7 @@
   }
   function makeContext(tasks=visible()) {
     const date=new Date();
-    return {tasks:view==='timeline'?tasks.map(withPlan):tasks,all:view==='timeline'&&planDrafts.size?state.tasks.map(withPlan):state.tasks,ui,people:state.contacts,today:localDay(date),now:date.getTime(),planDrafts};
+    return {tasks,filterCancelled:view==='board'&&boardFilters.showsCancelled(),all:state.tasks,ui,people:state.contacts,today:localDay(date),now:date.getTime()};
   }
   function dashboardContext(context=makeContext()) {
     if(dashboardProject && !context.all.some(t=>(t.project||'Без проекта')===dashboardProject)) dashboardProject='';
@@ -262,6 +200,9 @@
     const board=view==='board';
     if(!board) boardFilters.close(false,{refresh:false,focus:false});
     $('#board-filter-button').hidden=!board;
+    $('#board-cancelled').hidden=!board;
+    $('#board-cancelled').setAttribute('aria-pressed',String(Boolean(ui.showCancelled)));
+    $('#board-cancelled').textContent=`Отменено · ${state.tasks.filter(t=>t.stage==='cancelled').length}`;
     $('#stage-control').hidden=board;
     if(!board) $('#board-filter-chips').hidden=true;
     const editing=view==='editor';
@@ -308,7 +249,12 @@
     else {
       const surface=$('#surface'), scroll=view==='timeline'?T.captureScroll(surface):null;
       const backlog=surface.querySelector('[data-timeline-backlog]')?.open;
+      const weekStep=document.activeElement?.closest('.calendar-week-pager [data-calendar-step]')?.dataset.calendarStep;
       surface.innerHTML=V.render(view,context);
+      if(view==='calendar') {
+        K.mountMonth(surface);
+        if(weekStep!==undefined) surface.querySelector(`.calendar-week-pager [data-calendar-step="${weekStep}"]`)?.focus({preventScroll:true});
+      }
       if(view==='timeline') {
         T.mountScroll(surface,context,scroll);
         if(backlog!==undefined) surface.querySelector('[data-timeline-backlog]').open=backlog;
@@ -340,6 +286,10 @@
   const send=message=>window.parent.postMessage({channel,...message},'*');
   const status=()=>$('#storage').textContent;
   const tokens=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
+  function checkBackupDrafts(){
+    if(dirtyEditor()||pendingFiles||$('#quick-dialog').open||$('#work-dialog').open||$('#utility:modal :is(#contact-form,#mail-form)'))
+      throw Error('Сначала сохраните или отмените черновики задачи, этапа или контакта.');
+  }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent || e.data?.channel!==channel) return;
     const {theme,palette,glass,view:next,command}=e.data;
@@ -356,7 +306,13 @@
             else if(operation==='contacts-recovery')result={raw:contactRecovery&&contactsJSON(contactRecovery)};
             else if(operation==='contacts-discard') {localStorage.setItem(contactsKey,contactsJSON(state.contacts));contactRecovery=null;result={local:true};}
             else if(operation==='recovery') result={raw:taskRecovery};
-            else if(operation==='validate'||operation==='restore') {
+            else if(operation==='draft-check') {
+              checkBackupDrafts();
+              result={};
+            }
+            else if(['validate','restore','reread-preview','reread-apply'].includes(operation)) {
+              const installed=operation.startsWith('reread-');
+              const preview=operation==='validate'||operation==='reread-preview';
               const book=contactsRaw?People.decode(contactsRaw):null;
               let next;
               if(!raw) {
@@ -366,24 +322,42 @@
               else {
                 let parsed;
                 try{parsed=JSON.parse(raw);}catch{}
-                if(parsed?.contactsExternal||book) {
+                if(installed||parsed?.contactsExternal||book) {
                   const data=parsed||M.decode(raw);
-                  next=M.decode(M.encode({...data,contacts:book||state.contacts}));
+                  try{next=M.decode(M.encode({...data,contacts:book||state.contacts}));}
+                  catch(error){if(parsed?.contactsExternal&&!book)throw Error(`${error.message} Проверьте, что необходимые контакты уже есть в справочнике, или используйте общую копию.`);throw error;}
                   delete next.contactsExternal;
                 }else if(raw===taskRecovery&&diskContacts){const data=M.decode(raw);next=M.decode(M.encode({...data,contacts:state.contacts}));}
                 else next=M.decode(raw);
               }
               if(next.sample!==sandbox) throw Error('Рабочие и демонстрационные копии задач не смешиваются.');
-              if(operation==='validate') M.decode(M.encode(next));
+              if(preview) M.decode(M.encode(next));
               if(operation==='restore') {
-                if(dirtyEditor()||planDrafts.size) throw Error('Сначала сохраните или отмените черновики задач.');
+                checkBackupDrafts();
                 if(raw===taskRecovery)taskRecovery=null;
                 if(book)contactRecovery=null;
                 if(!commit(next)) throw Error('Не удалось применить снимок задач.');
                 if(book&&!sandbox)try{localStorage.setItem(contactsKey,contactsJSON(next.contacts));}catch{}
                 await writes;
               }
-              result={tasks:next.tasks.length,contacts:next.contacts.length,local:!unsaved&&!contactRecovery,...(operation==='validate'?{before:state,after:next}:{})};
+              if(operation==='reread-apply') {
+                checkBackupDrafts();
+                const changedPeople=contactsJSON(next.contacts)!==contactsJSON(state.contacts);
+                const useBook=Boolean(book)||changedPeople;
+                if(useBook&&(contactRecovery||changedPeople))localStorage.setItem(contactsKey,contactsJSON(next.contacts));
+                const save=raw&&(taskRecovery||taskJSON(next)!==taskJSON(state)||changedPeople);
+                if(raw){taskRecovery=null;taskFileRaw=taskJSON(next);taskFileStatus='file';}
+                if(useBook)contactRecovery=null;
+                if(book){diskContacts=book;contactFileStatus='file';}
+                if(save&&!commit(next,false))throw Error('Не удалось применить рабочие JS задач и контактов.');
+                if(!raw&&changedPeople){state=next;render();send({backupChanged:'contacts'});}
+                await writes;
+                if(raw&&!unsaved)$('#storage').textContent='Загружен tasks-data.js';
+                send({status:status()});
+              }
+              result={tasks:next.tasks.length,contacts:next.contacts.length,local:installed?(!raw||!unsaved):!unsaved&&!contactRecovery,
+                ...(preview?{before:state,after:next}:{}),
+                ...(installed&&preview?{savedTasks:raw&&taskRecovery?M.decode(taskRecovery):null,savedContacts:book&&contactRecovery?contactRecovery:null}:{})};
             } else if(operation==='discard-recovery') {
               taskRecovery=null;persist(M.encode(state));await writes;
               result={local:!unsaved};
@@ -394,7 +368,7 @@
       }
       else if(command==='note-to-task') {
         const {title,context}=e.data.note||{};
-        if(dirtyEditor()||planDrafts.size||typeof title!=='string'||typeof context!=='string'){send({noteTask:'blocked'});return;}
+        if(dirtyEditor()||typeof title!=='string'||typeof context!=='string'){send({noteTask:'blocked'});return;}
         openTask(undefined,false);
         $('#task-form [name=title]').value=title.slice(0,180);
         $('#task-form [name=context]').value=context.slice(0,100000);
@@ -403,8 +377,8 @@
       else if(command==='hide-hover') { hideHover(); boardFilters.close(false,{focus:false}); }
       else if(command==='close-board-filters') boardFilters.close(false,{focus:false});
       else if(command==='open-board-filters'&&view==='board'&&!$('#task-filters').open) boardFilters.open();
-      else if(command==='leave'&&view==='editor') { dismissPlanReview(); leaveEditor(e.data.destination,e.data.section,false,true); }
-      else if(command==='leave'&&view==='timeline') leaveTimeline(async()=>{
+      else if(command==='leave'&&view==='editor') leaveEditor(e.data.destination,e.data.section,false,true);
+      else if(command==='leave'&&view==='timeline') void (async()=>{
         const {destination,section}=e.data;
         if(destination==='mode') {
           await writes;
@@ -412,8 +386,7 @@
           confirmedModeExit=true; send({switchMode:true});
         }
         else send({navigate:destination,section});
-      });
-      else if(planReview.open) return;
+      })();
       else ({contacts,help:taskHelp,legend:cardLegend,quick:quickTask})[command]?.();
       return;
     }
@@ -425,8 +398,6 @@
     if(awaitingView&&awaitingView!==next) return;
     awaitingView='';
     if(next!==view) {
-      dismissPlanReview();
-      if($('#utility').open&&$('#plan-form')) $('#utility').close();
       if(next==='editor') openTask(undefined,false);
       else { view=next; render(); window.scrollTo(0,0); }
     }
@@ -440,6 +411,7 @@
     if (commit(next)) { e.currentTarget.reset(); $('#quick-dialog').close(); alert('Задача добавлена во входящие.'); }
   });
   $('#search').addEventListener('input', render);
+  $('#board-cancelled').addEventListener('click',()=>{ui.showCancelled=!ui.showCancelled;render();});
   $('#stage-filter').addEventListener('change', render);
   $('#surface').addEventListener('change',e=>{
     const {laneSort}=e.target.dataset;
@@ -450,7 +422,7 @@
   });
   function moveBoardTask(id,stage,{notify=true}={}) {
     const task=get(id);
-    if(view!=='board'||!task||!Object.hasOwn(M.stages,stage)||task.stage===stage)return false;
+    if(view!=='board'||!task||stage==='cancelled'||!Object.hasOwn(M.stages,stage)||task.stage===stage)return false;
     if(W.managed(task)){alert('Стадия меняется по дате начала и действиям с этапами.');return false;}
     if(draft?.id===id&&dirtyEditor()){alert('У этой задачи есть черновик. Сначала сохраните или отмените его.');return;}
     const moved=change(id,(item,next)=>{
@@ -462,7 +434,21 @@
     return moved;
   }
   const boardSurface=$('#surface');
-  let boardDrag, blockBoardClick=false;
+  let boardDrag, blockBoardClick=false, boardPreviewTimer;
+  const boardCardAt=node=>{
+    if(view!=='board'||node.closest('a,select,input,textarea,summary,label,button:not(.task-title)'))return null;
+    return node.closest('.board .ticket');
+  };
+  boardSurface.addEventListener('mousedown',e=>{
+    if(e.button===0&&e.detail===2&&boardCardAt(e.target))e.preventDefault();
+  });
+  boardSurface.addEventListener('dblclick',e=>{
+    const card=boardCardAt(e.target);
+    if(e.button!==0||blockBoardClick||!card)return;
+    clearTimeout(boardPreviewTimer);
+    e.preventDefault();
+    openTask(card.dataset.taskKey);
+  });
   const laneAt=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('.lane');
   boardSurface.addEventListener('pointerdown',e=>{
     if(view!=='board'||e.button!==0||!e.isPrimary||e.target.closest('select,input,a,summary,button:not(.task-title)'))return;
@@ -475,7 +461,7 @@
     if(view!=='board'||!d.card.isConnected){endBoardDrag();return;}
     if(!d.ghost){
       if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<6)return;
-      hideHover();boardSurface.setPointerCapture(e.pointerId);
+      clearTimeout(boardPreviewTimer);hideHover();boardSurface.setPointerCapture(e.pointerId);
       d.card.classList.add('ticket-dragging');
       d.ghost=document.createElement('div');d.ghost.className='ticket-drag-ghost';
       d.ghost.textContent=d.card.querySelector('.task-title').textContent;document.body.append(d.ghost);
@@ -567,7 +553,6 @@
     });
   }
   function openTask(id, navigate=true) {
-    if(view==='timeline'&&planDrafts.size) {leaveTimeline(()=>openTask(id,navigate));return;}
     if(draft&&dirtyEditor()) {
       view='editor';render();window.scrollTo(0,editorScroll);
       if(id&&id!==draft.id)alert('Открыт прежний черновик. Чтобы открыть другую задачу, сохраните или отмените его.');
@@ -592,9 +577,8 @@
     const directoryButton=(key,label)=>`<button type="button" class="directory-add" data-directory="${key}" aria-label="${label}" title="${label}"><span aria-hidden="true">+</span></button>`;
     const projectField=`<div class="directory-field project-field"><div class="directory-caption"><label for="task-project">Проект</label>${directoryButton('project','Добавить проект')}</div><input id="task-project" name="project" maxlength="150" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-project-list" value="${esc(draft.project)}"><ul id="task-project-list" role="listbox" aria-label="Проекты из справочника и задач" hidden></ul></div>`;
     const typeField=`<div class="directory-field"><div class="directory-caption"><label for="task-type">Тип задачи</label>${directoryButton('type','Добавить тип')}</div><select id="task-type" name="type">${[['','Не указан'],...M.typeChoices(state)].map(([value,label])=>opt(value,label,draft.type)).join('')}</select></div>`;
-    const stageField=id&&!W.managed(draft)?select('stage','Стадия',Object.entries(M.stages)):`<div><small>${id?'Стадия по этапам':'Стадия новой задачи'}</small><div data-editor-stage>${V.badge(draft.stage)}</div></div>`;
+    const stageField=id&&!W.managed(draft)?select('stage','Стадия',Object.entries(M.stages).filter(([key])=>key!=='cancelled')):`<div><small>${id?'Стадия по этапам':'Стадия новой задачи'}</small><div data-editor-stage>${V.badge(draft.stage)}</div></div>`;
     $('#editor-body').innerHTML=`<div class="form-block" id="editor-basics"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
-      ${draft.plan?`<details class="form-block" id="editor-plan"><summary>Ранее заданный почасовой план</summary>${T.fields(draft.plan)}</details>`:''}
       <section class="form-block" id="editor-work"></section>
       <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
       <div class="form-block assignment-block"><h3>Кто за что отвечает</h3>
@@ -645,13 +629,8 @@
   }
   $('#task-form').addEventListener('submit', e=>{
     e.preventDefault();
-    if(planReview.open) return;
     if(pendingFiles) { alert('Дождитесь завершения импорта.'); return; }
     const values=formValues(), title=values.title.trim(); if(!title) { alert('Введите название.'); return; }
-    const legacyPlan=$('#editor-plan');
-    const {plan,error}=legacyPlan?T.readFields(legacyPlan):{plan:undefined,error:''};
-    if(error) { $('#editor-plan [name="planDate"]').focus(); return; }
-    for(const key of ['planDate','planStart','planMinutes']) delete values[key];
     const next=structuredClone(state), old=get(draft.id,next), ts=old?values.stage:'inbox';
     let dependency=values.depends;
     const seen=new Set([draft.id]);
@@ -670,19 +649,12 @@
     if(old?.workStages)item.workStages=old.workStages;
     else if(old)delete item.workStages;
     if(!item.type) delete item.type;
-    const planChanged=!T.samePlan(old?.plan,plan);
-    if(planChanged) {
-      if(plan) item.plan=plan;
-      else delete item.plan;
-    }
     item.events=[...(old?.events||draft.events)];
     if(old)item.stage=old.stage;
     if(!W.managed(item))M.move(item,ts);
     if(old) { item.events.push(event('edit','Карточка обновлена')); next.tasks[next.tasks.indexOf(old)]=item; }
     else next.tasks.unshift(item);
-    const save=()=>{ if(commit(next)) { leaveEditor(origin.view,undefined,true); alert('Задача сохранена.'); } };
-    if(planChanged) confirmPlan({...item,plan:old?.plan},plan,save,{fromEditor:true});
-    else save();
+    if(commit(next)) { leaveEditor(origin.view,undefined,true); alert('Задача сохранена.'); }
   });
   const raster=new Set(['image/png','image/jpeg','image/gif','image/webp','image/bmp']);
   const b64=bytes=>{ let out=''; for(let i=0;i<bytes.length;i+=16384) out+=String.fromCharCode(...bytes.subarray(i,i+16384)); return btoa(out); };
@@ -804,39 +776,16 @@
     const group=(title,rows)=>`<section><h3>${title}</h3><ul>${rows.join('')}</ul></section>`;
     const stages={inbox:'Новую задачу ещё нужно разобрать.',ready:'Можно начинать работу.',active:'Работа начата.',waiting:'Ожидается ответ или результат.',done:'Работа завершена.'};
     const deadlines=[['!','overdue','Просрочено'],['◷','today','Срок сегодня'],['◷','soon','Срок близко'],['◷','normal','Срок не наступил'],['✓','normal','Задача завершена']];
-    openUtility('Легенда карточек',`<p>В Ленте дня нажмите на стадию, чтобы увидеть последний переход, или на значок срока, чтобы узнать дедлайн.</p><div class="card-legend">
+    openUtility('Легенда карточек',`<p>Цвета стадий, сроков и приоритетов на карточках задач.</p><div class="card-legend">
       ${group('Стадии',Object.keys(stages).map(key=>row(V.badge(key),M.stages[key],stages[key])))}
       ${group('Срок и срочность',deadlines.map(([icon,key,label])=>row(`<span class="task-deadline" data-deadline="${key}">${icon}</span>`,label,'')).concat(row('<span class="task-urgent">↑</span>','Высокий приоритет','Справочный признак. Приоритет меняется в редакторе.')))}
-      ${group('Расписание',[row(T.planIcon,'Изменить план','Открывает форму даты и времени. Дедлайн не меняется.'),row('◫','Пересечение','Показывает задачи, запланированные на то же время.'),row('●','Черновик','Показывает старый и новый интервал. Не сохраняет изменения.'),row('↕','Время и границы','Перетащите карточку целиком или за край. Нажатие на время открывает форму плана.')])}
       ${group('Источник и возраст',[row('· ✉ ≡ ◇','Источник','Ручной ввод, почта, чат или встреча соответственно. Отдельного действия нет.'),row('▂▃▅▇','Возраст','Время от создания до текущего дня или последнего завершения. Шкала справочная.')])}</div>`);
-  }
-  function cardSignal(id,kind) {
-    const saved=get(id);
-    if(!saved) return;
-    const t=withPlan(saved), title=`<h3>${esc(t.title)}</h3>`;
-    const open=`<button type="button" data-task="${esc(id)}">Открыть задачу</button>`;
-    if(kind==='deadline') {
-      openUtility('Срок задачи',`${title}<p>${esc(T.deadlineInfo(t,makeContext()).label)}</p>${t.due?`<p>Дедлайн: ${esc(t.due.split('-').reverse().join('.'))}</p>`:''}<p>Перенос меняет расписание, не дедлайн.</p>${open}`);
-    } else if(kind==='stage') {
-      const last=t.events.findLast(item=>item.kind==='move');
-      openUtility('Стадия задачи',`${title}<p>${V.badge(t.stage)}</p>${last?`<p>Последний переход: ${esc(M.stages[last.from])} → ${esc(M.stages[last.to])} · ${esc(new Date(last.at).toLocaleString('ru-RU'))}</p>`:'<p>Переходов между стадиями пока нет.</p>'}${open}`);
-    } else if(kind==='draft') {
-      openUtility('Черновик расписания',`${title}<p>Было: ${esc(M.planLabel(saved.plan)||'Без плана')}</p><p>Стало: ${esc(M.planLabel(t.plan)||'Без плана')}</p><p>Для записи нажмите «Подтвердить изменения» над лентой.</p>`);
-    } else if(kind==='conflict'&&t.plan?.start) {
-      const start=M.minuteOf(t.plan.start), end=start+t.plan.minutes;
-      const conflicts=state.tasks.map(withPlan).filter(other=>{
-        if(other.id===id||other.plan?.date!==t.plan.date||!other.plan.start) return false;
-        const begin=M.minuteOf(other.plan.start);
-        return begin<end&&begin+other.plan.minutes>start;
-      });
-      openUtility('Пересечение по времени',`${title}<p>${esc(M.planLabel(t.plan))}</p>${conflicts.length?`<ul class="legend-conflicts">${conflicts.map(other=>`<li>${V.open(other)}<small>${esc(M.planLabel(other.plan))}</small></li>`).join('')}</ul>`:'<p>Пересечений больше нет.</p>'}`);
-    }
   }
   function previewTask(id) {
     const t=get(id); if(!t) return;
-    const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
+    const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
-    const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',t.due&&V.short(t.due)],['План',M.planLabel(t.plan)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
+    const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',t.due&&V.short(t.due)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
     const rows=M.assignments(t);
     const assignments=Object.entries(assignmentKinds).map(([kind,label])=>{
       const group=rows.filter(a=>a.kind===kind);
@@ -904,11 +853,9 @@
       return [...values.map(a=>[a,`${p.name} · ${a}`]),...(values.length>1?[[values.join(', '),`${p.name} · оба адреса`]]:[])];
     });
     const focus=row?.text?`${row.kind==='wait'?'Ожидаю':'Что нужно сделать'}: ${row.text.slice(0,650)}`:standaloneExpectation(t)&&`Ожидаю: ${standaloneExpectation(t).slice(0,650)}`;
-    const {plan:formPlan}=view==='editor'&&$('#editor-plan')?T.readFields($('#editor-plan')):{};
-    const plan=M.planLabel(formPlan===undefined?t.plan:formPlan);
     const subject=(assignment&&row.kind==='sent'?`Поручение: ${t.title}`:t.title).slice(0,180);
     const instruction=[focus,row?.due&&`Срок поручения: ${row.due}`,row&&`Статус поручения: ${assignmentStatuses[row.status]||row.status}`].filter(Boolean).join('\n');
-    const context=[`Задача: ${t.title}`,`Стадия: ${M.stages[t.stage]||M.stages.inbox}`,t.project&&`Проект: ${t.project}`,t.due&&`Срок задачи: ${t.due}`,plan&&`План: ${plan}`,t.done&&`Что сделано: ${t.done.slice(0,280)}`,t.next&&t.next!==row?.text&&`Следующий шаг: ${t.next.slice(0,280)}`,t.context&&`Краткое описание: ${t.context.slice(0,420)}`].filter(Boolean).join('\n');
+    const context=[`Задача: ${t.title}`,`Стадия: ${M.stages[t.stage]||M.stages.inbox}`,t.project&&`Проект: ${t.project}`,t.due&&`Срок задачи: ${t.due}`,t.done&&`Что сделано: ${t.done.slice(0,280)}`,t.next&&t.next!==row?.text&&`Следующий шаг: ${t.next.slice(0,280)}`,t.context&&`Краткое описание: ${t.context.slice(0,420)}`].filter(Boolean).join('\n');
     const body=['Здравствуйте!',instruction,context].filter(Boolean).join('\n\n');
     const picker=(field,label)=>`<label>${label}<select data-mail-add="${field}">${opt('','Выбрать человека и адрес')}${options.map(([a,text])=>opt(a,text)).join('')}</select></label>`;
     openUtility('Черновик письма',`<form id="mail-form"><label>Кому<input name="to" required value="${esc(selected)}" placeholder="Адреса через запятую"></label>${missing.length?`<p class="empty">Нет адреса в справочнике: ${esc(missing.join(', '))}.</p>`:''}<div class="fields two"><label>Копия (Cc)<input name="cc" placeholder="Адреса через запятую"></label>${picker('cc','Добавить в копию из справочника')}</div><label>Тема<input name="subject" value="${esc(subject)}" maxlength="180"></label><label>Текст / выбранный фрагмент<textarea name="body" rows="9" maxlength="3000">${esc(body.slice(0,3000))}</textarea></label><p class="empty">Откроется почтовое приложение по умолчанию. Проверьте адресатов и текст; вложения добавляются вручную.</p><button class="primary">Открыть в почте ↗</button></form>`);
@@ -951,7 +898,7 @@
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
     if(!get(id)&&['begin','request'].includes(op)){alert('Сначала сохраните задачу.');return;}
     if(['add','begin','edit','correct','request'].includes(op)){
-      const quick=op==='begin'||(op==='add'&&Boolean(get(id))&&mode==='board'&&t.stage!=='done');
+      const quick=op==='begin'||(op==='add'&&Boolean(get(id))&&mode==='board'&&!['done','cancelled'].includes(t.stage));
       pendingWork={id,key,index,op,quick,clicked:Date.now()};
       $('#work-error').hidden=true;
       $('#work-dialog-title').textContent=op==='begin'?'В работу':op==='add'?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':'Настроить этап';
@@ -1025,9 +972,16 @@
       const root=b.closest('[data-stat-view]'); delete statisticFilters[root.dataset.statView];
       renderStatistics(root); root.querySelector('[data-stat-reset]').focus({preventScroll:true});
     }
-    else if(d.cardSignal) cardSignal(d.signalTask,d.cardSignal);
-    else if(d.planEdit && view==='timeline') editPlan(d.planEdit);
     else if(d.task) {
+      const card=boardCardAt(b);
+      if(card&&e.detail>0) {
+        clearTimeout(boardPreviewTimer);
+        // Give the second click time to arrive before the modal intercepts it.
+        if(e.detail===1)boardPreviewTimer=setTimeout(()=>{
+          if(view==='board'&&card.isConnected&&!document.querySelector('dialog[open]'))previewTask(d.task);
+        },750);
+        return;
+      }
       if(b.closest('#calendar-day-tasks')) $('#utility').close();
       previewTask(d.task);
     }
@@ -1041,8 +995,6 @@
     else if(d.filterStage) { $('#stage-filter').value=$('#stage-filter').value===d.filterStage?'':d.filterStage; render(); }
 
     else if(d.week!==undefined) { ui.week=Number(d.week)?(ui.week||0)+Number(d.week):0; render(); }
-    else if(d.timelineSave!==undefined) savePlans();
-    else if(d.timelineReset!==undefined) discardPlans();
     else if(d.timelineStep!==undefined) {
       const context=makeContext(), step=Number(d.timelineStep);
       ui.timelineDate=step?T.shift(T.dateFor(context),step):context.today;
@@ -1160,13 +1112,7 @@
     }
   });
   document.addEventListener('submit',e=>{
-    if(e.target.id==='plan-form') {
-      e.preventDefault();
-      const t=get(e.target.dataset.planTask), {plan,error}=T.readFields(e.target);
-      if(!t||error) return;
-      $('#utility').close();
-      proposePlan(t,plan);
-    } else if(e.target.id==='contact-form') {
+    if(e.target.id==='contact-form') {
       e.preventDefault(); const values=Object.fromEntries(new FormData(e.target)), id=e.target.dataset.edit || M.uid();
       for(const key of Object.keys(values))values[key]=values[key].trim();
       values.mobile=People.formatMobile(values.mobile);
@@ -1205,7 +1151,7 @@
     }
   });
   document.addEventListener('paste',e=>{
-    if(view==='editor' && !planReview.open && !$('#utility').open && !$('#quick-dialog').open && e.clipboardData?.files.length) { e.preventDefault(); addFiles([...e.clipboardData.files]); }
+    if(view==='editor' && !$('#utility').open && !$('#quick-dialog').open && e.clipboardData?.files.length) { e.preventDefault(); addFiles([...e.clipboardData.files]); }
   });
   document.addEventListener('dragover',e=>{
     const target=e.target.closest('#file-zone'); if(!target) return;

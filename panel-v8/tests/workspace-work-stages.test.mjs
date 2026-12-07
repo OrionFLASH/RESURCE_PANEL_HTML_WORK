@@ -53,7 +53,14 @@ test('Quick work stages start on click and show the same actual time across view
     assert.match(await finished.locator('[data-work-clock]').textContent(),/^00:07:/);
     await detail.getByRole('button',{name:'Закрыть данные'}).click();
     await page.getByRole('button',{name:'Лента дня',exact:true}).click();
-    await app.locator('[data-work-session]').filter({hasText:'Проверить расчёт'}).first().waitFor();
+    const actual=app.locator('[data-work-session]').filter({hasText:'Проверить расчёт'}).first();
+    await actual.getByText('Завершён',{exact:true}).waitFor();
+    await actual.locator('.timeline-actual-parent').getByText('Готово',{exact:true}).waitFor();
+    assert.ok(await actual.evaluate(el=>{
+      const parent=el.querySelector('.timeline-actual-parent').getBoundingClientRect(), stage=el.querySelector('.timeline-actual-stage').getBoundingClientRect();
+      return parent.left<stage.left&&parent.width<stage.width&&parent.height===stage.height;
+    }));
+    assert.match(await actual.locator('.timeline-actual-duration').textContent(),/^00:04:/);
     await app.getByText('План и сроки этапов · 2',{exact:true}).first().waitFor();
     await page.getByRole('button',{name:'Статистика',exact:true}).click();
     await app.getByText('Учёт рабочего времени',{exact:true}).click();

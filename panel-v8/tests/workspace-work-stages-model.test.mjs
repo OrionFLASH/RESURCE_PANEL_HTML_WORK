@@ -6,7 +6,7 @@ const at=(hour,minute=0)=>new Date(2026,11,7,hour,minute).getTime();
 const snapshot=tasks=>({...M.demo(at(9)),tasks});
 
 test('Stage sessions pause, resume and switch without double-counting or moving the task deadline',()=>{
-  const a=M.task({title:'First',due:'2026-12-09',plan:{date:'2026-12-07',start:'09:00',minutes:60}},at(8));
+  const a=M.task({title:'First',due:'2026-12-09',startDate:'2026-12-07'},at(8));
   const b=M.task({title:'Second'},at(8));
   const W=M.work;
   assert.equal(W.items(a)[0].title,'Работа по задаче');

@@ -185,6 +185,17 @@
     document.dispatchEvent(new CustomEvent('relief-notes-source',{detail:!!recovery}));
   })();
   window.ReliefKnowledge={open,
+    hasDraft:()=>Boolean(draft||pending||saving),
+    prepareInstalled:async raw=>{
+      await open();
+      const next=S.decode(raw), encoded=S.encode(next), saved=recovery;
+      return {before:notes,after:next,saved,apply:async()=>{
+        if(draft||pending||saving)throw Error('Сначала сохраните или отмените черновик памятки.');
+        if((saved!==null||S.encode(notes)!==encoded)&&!await S.save(next))throw Error('Не удалось обновить копию памяток в браузере; памятки не заменены.');
+        notes=next;recovery=null;fileRaw=encoded;fileStatus='file';loadOK=true;render();status('Загружен notes-data.js');
+        document.dispatchEvent(new CustomEvent('relief-backup-change',{detail:{dataset:'notes',local:true}}));
+      }};
+    },
     source:async()=>{await open();return {file:fileStatus,recovery:recovery!==null,browser:fileStatus!=='file'&&notes.length>0,different:fileRaw?fileRaw!==S.encode(notes):notes.length>0};},
     recovery:async()=>{await open();return recovery===null?null:S.encode(recovery);},
     discardRecovery:async()=>{await open();recovery=null;await commit(notes);return feedback.textContent==='Сохранено локально';},

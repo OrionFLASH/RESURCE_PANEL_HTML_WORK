@@ -15,7 +15,7 @@
   const sortOptions={manual:'Как на доске',due:'По сроку',new:'Сначала новые',old:'Сначала старые',title:'По названию'};
   const orders={due:(a,b)=>(a.due||'9999').localeCompare(b.due||'9999'),new:(a,b)=>b.created-a.created,old:(a,b)=>a.created-b.created,title:(a,b)=>compare(a.title,b.title)};
   function untriaged(t) {
-    return t.stage==='inbox'&&t.priority==='normal'&&!t.plan&&!t.startDate&&!senders(t).length&&!assignments(t).length&&!t.files.length
+    return t.stage==='inbox'&&t.priority==='normal'&&!t.startDate&&!TaskModel.work.items(t).some(s=>s.plan!==undefined||s.due!==undefined)&&!senders(t).length&&!assignments(t).length&&!t.files.length
       &&!['type','project','due','follow','depends','done','next','expect','notes'].some(key=>t[key]?.trim())
       &&!t.events.some(event=>event.kind==='move');
   }
@@ -27,12 +27,15 @@
     return [
       ['type','◇','Тип задачи',[...types,unset],t=>[t.type||'']],
       ['project','▦','Проект',[...project,['','Без проекта']],t=>[t.project]],
-      ['due','◷','Срок выполнения',[['late','Просрочено'],['today','Сегодня'],['next',`Следующие ${f.next} дн.`],['none','Без срока']],t=>[!t.due?'none':t.stage==='done'?'':t.due<today?'late':t.due===today?'today':t.due<=edge?'next':'']],
+      ['due','◷','Срок выполнения',[['late','Просрочено'],['today','Сегодня'],['next',`Следующие ${f.next} дн.`],['none','Без срока']],t=>[!t.due?'none':['done','cancelled'].includes(t.stage)?'':t.due<today?'late':t.due===today?'today':t.due<=edge?'next':'']],
       ['age','≡','Создано',[['recent',`За ${f.age} дн.`],['older',`Раньше этого периода`]],t=>[created(t)>=oldest?'recent':'older']],
       ['priority','↑','Приоритет',pairs(priorities),t=>[t.priority]],
       ['source','↳','Источник',pairs(channels),t=>[t.source]],
       ['person','◎','Ответственный',[...owner,['','Не назначен']],t=>{const ids=assignments(t).filter(a=>a.kind==='sent'&&a.status==='open').map(a=>a.person);return ids.length?ids:[''];}],
-      ['plan','▤','Планирование',[['timed','В расписании'],['date','Дата без времени'],['none','Без плана']],t=>[...(t.plan?.start?['timed']:[]),...(t.startDate||t.plan&&!t.plan.start?['date']:[]),...(!t.plan&&!t.startDate?['none']:[])]],
+      ['plan','▤','Даты начала',[['timed','Запланированы этапы'],['date','Назначена дата начала задачи'],['none','Без даты начала']],t=>{
+        const planned=TaskModel.work.items(t).some(s=>s.status!=='cancelled'&&s.plan!==undefined);
+        return [...(planned?['timed']:[]),...(t.startDate?['date']:[]),...(!planned&&!t.startDate?['none']:[])];
+      }],
       ['files','▣','Вложения',[['yes','Есть вложения'],['no','Нет вложений']],t=>[t.files.length?'yes':'no']],
       ['stage','▥','Стадия',pairs(stages),t=>TaskModel.work.lanes(t,today)],
       ['triage',null,'Разбор',[['new','Неразобранные']],t=>untriaged(t)?['new']:[]]
@@ -148,7 +151,7 @@
       const button=e.target.closest('[data-facet-remove]'); if(!button) return;
       toggle(button.dataset.facetRemove,button.dataset.value); (chips.querySelector('button')||trigger).focus({preventScroll:true});
     });
-    return {open,close,update,filter:base=>select(base,allGroups(current()),current()),reset:()=>{applied=initial();if(draft) draft=initial();}};
+    return {open,close,update,showsCancelled:()=>current().values.stage?.includes('cancelled'),filter:base=>select(base,allGroups(current()),current()),reset:()=>{applied=initial();if(draft) draft=initial();}};
   }
   window.WorkspaceBoardFilters={mount,sortOptions,orders};
 })();

@@ -13,13 +13,13 @@
   });
 </script>
 <link rel="stylesheet" href="catalog/panel.css">
-<link rel="stylesheet" href="catalog/concepts.css?v=4">
+<link rel="stylesheet" href="catalog/concepts.css?v=5">
 <link rel="stylesheet" href="catalog/directions.css">
 <link rel="stylesheet" href="catalog/variations.css?v=2">
 <link rel="stylesheet" href="catalog/relief.css?v=2">
 <link rel="stylesheet" href="shell/relief-workspace.css?v=5">
 <link rel="stylesheet" href="knowledge/knowledge.css?v=3">
-<link rel="stylesheet" href="backup/backup.css?v=5">
+<link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
 <link rel="stylesheet" href="shell/density.css?v=1">
 </head>
@@ -122,8 +122,8 @@
       <header class="backup-header"><h2 id="backup-title">Резервные копии</h2><button class="control" id="backup-help-open" type="button">Как пользоваться</button></header>
       <div class="backup-statebar"><strong id="backup-state" role="status"></strong><span id="backup-changed"></span><small id="backup-local"></small></div>
       <section class="backup-card" aria-labelledby="backup-js-title">
-        <h3 id="backup-js-title">Рабочие файлы для запуска</h3>
-        <p>Скачайте изменённые файлы, замените одноимённые в <code>data/</code> и обновите страницу.</p>
+        <div class="backup-header"><h3 id="backup-js-title">Рабочие файлы для запуска</h3><button class="control" id="backup-reread" type="button">Перечитать рабочие JS</button></div>
+        <p>Скачайте изменённые файлы, замените одноимённые в <code>data/</code> и нажмите «Перечитать рабочие JS».</p>
         <div id="backup-files-state" class="backup-files">
           <div class="backup-file"><div><strong>Задачи</strong><small id="backup-source-tasks"></small></div><div class="backup-actions"><button class="control backup-primary" type="button" data-js="tasks" aria-describedby="backup-update-tasks">Скачать tasks-data.js</button><span class="backup-file-update" id="backup-update-tasks" data-file-update="tasks" hidden>Скачать и заменить</span></div><div class="backup-actions backup-recovery"><button class="control" type="button" data-recover="tasks" hidden>Восстановить задачи из браузера</button><button class="control" type="button" data-discard="tasks" hidden>Оставить задачи из файла</button></div></div>
           <div class="backup-file"><div><strong>Памятки</strong><small id="backup-source-notes"></small></div><div class="backup-actions"><button class="control backup-primary" type="button" data-js="notes" aria-describedby="backup-update-notes">Скачать notes-data.js</button><span class="backup-file-update" id="backup-update-notes" data-file-update="notes" hidden>Скачать и заменить</span></div><div class="backup-actions backup-recovery"><button class="control" type="button" data-recover="notes" hidden>Восстановить памятки из браузера</button><button class="control" type="button" data-discard="notes" hidden>Оставить памятки из файла</button></div></div>
@@ -131,6 +131,7 @@
           <div class="backup-file"><div><strong>Каталог ссылок</strong><small id="backup-links-state" role="status"></small></div><div class="backup-actions"><button id="backup-links-download" class="control backup-primary" type="button" aria-describedby="backup-update-links" disabled>Скачать links.js</button><span class="backup-file-update" id="backup-update-links" data-file-update="links" hidden>Скачать и заменить</span></div></div>
           <div class="backup-file"><div><strong>Настройки показа ссылок</strong><small id="backup-source-display-settings" role="status"></small></div><div class="backup-actions"><button class="control backup-primary" type="button" data-js="display-settings" aria-describedby="backup-update-display-settings">Скачать display-settings.js</button><span class="backup-file-update" id="backup-update-display-settings" data-file-update="display-settings" hidden>Скачать и заменить</span></div></div>
         </div>
+        <div id="backup-download-instructions" hidden><p><strong>После скачивания:</strong> в папке сайта рядом с <code>index.html</code> замените файлы по этим путям. Имя должно совпасть точно — уберите суффикс «(1)», если он появился.</p><ul id="backup-download-list" aria-label="Пути для скачанных JS"></ul></div>
       </section>
       <div class="backup-grid">
         <section class="backup-card" aria-labelledby="backup-export-title">
@@ -142,17 +143,18 @@
         </section>
         <section class="backup-card" aria-labelledby="backup-import-title">
           <h3 id="backup-import-title">Восстановление</h3>
-          <p>Выберите JSON или рабочий JS. Изменения применятся только после проверки и подтверждения.</p>
-          <label class="control backup-picker">Выбрать файл копии<input id="backup-file" type="file" accept=".json,.js" aria-label="Выбрать файл копии"></label>
+          <p>Только JSON. Сначала сравните данные, затем подтвердите восстановление.</p>
+          <div class="backup-actions"><label class="control backup-picker">Все данные · JSON<input id="backup-file-all" data-restore="all" type="file" accept=".json,application/json" aria-label="Восстановить все данные из JSON"></label></div>
+          <div class="backup-actions"><label class="control backup-picker">Задачи · JSON<input id="backup-file-tasks" data-restore="tasks" type="file" accept=".json,application/json" aria-label="Восстановить задачи из JSON"></label><label class="control backup-picker">Памятки · JSON<input id="backup-file-notes" data-restore="notes" type="file" accept=".json,application/json" aria-label="Восстановить памятки из JSON"></label><label class="control backup-picker">Контакты · JSON<input id="backup-file-contacts" data-restore="contacts" type="file" accept=".json,application/json" aria-label="Восстановить контакты из JSON"></label></div>
 
         </section>
       </div>
       <p id="backup-notice" role="status"></p>
       <dialog id="backup-review" class="backup-dialog backup-review" aria-labelledby="backup-review-title"><header><h3 id="backup-review-title">Сравнение перед восстановлением</h3><strong id="backup-review-name"></strong><p id="backup-review-tasks"></p><p id="backup-review-notes"></p><p id="backup-review-warning"></p></header><div id="backup-diff" tabindex="0" aria-label="Список отличий"></div><footer class="backup-actions"><button class="control" id="backup-cancel" type="button">Отмена</button><button class="control backup-primary" id="backup-confirm" type="button">Подтвердить восстановление</button></footer></dialog>
       <dialog id="backup-help" class="backup-dialog" aria-labelledby="backup-help-title"><header><h3 id="backup-help-title">Как пользоваться резервными копиями</h3></header><div class="backup-help-content">
-        <section><h4>Обновить файлы запуска</h4><ol><li>Сохраните карточки, памятки, ссылки и черновики Ленты дня. Скачайте выделенные JS.</li><li>Замените одноимённые файлы в <code>data/</code> внутри папки сайта. Уберите суффикс «(1)», если его добавил браузер. Используйте только файлы из доверенного «Рельефа».</li><li>Обновите страницу. Рабочий JS имеет приоритет; отличающуюся копию браузера можно сравнить и выбрать.</li></ol></section>
+        <section><h4>Обновить файлы запуска</h4><ol><li>Сохраните карточки, памятки, ссылки и черновики Ленты дня. Скачайте выделенные JS.</li><li>Замените одноимённые файлы в <code>data/</code> рядом с <code>index.html</code>. Уберите суффикс «(1)», если его добавил браузер. Используйте только файлы из доверенного «Рельефа».</li><li>Нажмите «Перечитать рабочие JS». Сравните содержимое перед заменой данных браузера. Файл-заглушка со значением <code>null</code> не очищает набор; для очистки нужен корректный пустой снимок.</li></ol></section>
         <section><h4>Хранить и переносить архив</h4><p>Храните датированные JSON в защищённой папке. Не храните рабочие копии в Git: архив не зашифрован. Каталог ссылок и оформление в JSON не входят. Для ссылок сохраняйте отдельно <code>links.js</code>.</p></section>
-        <section><h4>Проверить перед восстановлением</h4><p>Сначала скачайте копию текущих данных. При переносе рабочих JS переносите <code>contacts-data.js</code> вместе с задачами, чтобы сохранить связи. Новый справочник должен содержать используемые контакты. При импорте из файла памятки объединяются.</p></section>
+        <section><h4>Проверить перед восстановлением</h4><p>Сначала скачайте копию текущих данных. При переносе задач со связанными контактами используйте общий JSON или переносите вместе <code>tasks-data.js</code> и <code>contacts-data.js</code>. Отдельные архивы меняют только выбранный набор; памятки из JSON объединяются.</p></section>
       </div><footer><button class="control" id="backup-help-close" type="button">Закрыть справку</button></footer></dialog>
     </section>
   </main>
@@ -299,17 +301,17 @@
 <script src="data/links.js" onerror="window.RP_LINKS_MISSING = true"></script>
 <script src="catalog/version.js"></script>
 <script src="data/display-settings.js"></script>
-<script src="catalog/display-settings.js"></script>
-<script src="catalog/panel.js?v=4"></script>
+<script src="catalog/display-settings.js?v=2"></script>
+<script src="catalog/panel.js?v=6"></script>
 <script src="catalog/concepts.js?v=7"></script>
 <script src="catalog/editor-pages.js"></script>
 <script src="data/notes-data.js"></script>
 <script src="contacts/contacts.js?v=4"></script>
 <script src="knowledge/knowledge-store.js?v=3"></script>
-<script src="knowledge/knowledge.js?v=5"></script>
+<script src="knowledge/knowledge.js?v=6"></script>
 <script src="backup/backup-diff.js?v=3"></script>
-<script src="backup/backup.js?v=9"></script>
-<script src="shell/relief-workspace.js?v=39"></script>
+<script src="backup/backup.js?v=11"></script>
+<script src="shell/relief-workspace.js?v=47"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
 <script src="pencil/bug_report_zip.js"></script>

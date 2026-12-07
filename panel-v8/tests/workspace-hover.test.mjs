@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('../../node_modules/playwright');
 
-test('Task and date hover previews are concise, dismissible and preserve click behavior',async()=>{
+test('Kanban cards do not show overlays; toolbar and calendar previews still work',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900}});
@@ -13,20 +13,19 @@ test('Task and date hover previews are concise, dismissible and preserve click b
     const app=page.frameLocator('#tasks-pane'), tip=app.getByRole('tooltip');
     const card=app.locator('.ticket[data-task-key=demo-4]');
     await card.hover({position:{x:8,y:8}});
-    await tip.getByText(/Просрочено/).waitFor();
-    await tip.getByText('Ожидание',{exact:true}).waitFor();
-    assert.equal(await tip.locator('button,input').count(),0);
-    await page.keyboard.press('Escape');
-    await tip.waitFor({state:'hidden'});
+    await page.waitForTimeout(350);
+    assert.equal(await tip.isVisible(),false);
     const task=card.locator('.task-title');
     await task.focus();
-    await tip.getByText(/Просрочено/).waitFor();
+    await page.waitForTimeout(350);
+    assert.equal(await tip.isVisible(),false);
     await task.click();
     await tip.waitFor({state:'hidden'});
     await app.getByRole('dialog',{name:'Просмотр задачи'}).waitFor();
     await app.getByRole('button',{name:'Закрыть данные'}).click();
     await card.locator('[data-hover-assignment]').first().hover();
-    await tip.getByText(/Илья Волков/).waitFor();
+    await page.waitForTimeout(350);
+    assert.equal(await tip.isVisible(),false);
     await app.locator('#search').hover();
     await tip.getByText(/Поиск по задачам/).waitFor();
     await page.locator('[data-task-view=calendar]').click();
@@ -60,8 +59,8 @@ test('Kanban hover cannot cover work stage controls or reappear inside an expand
     const app=page.frameLocator('#tasks-pane'), tip=app.locator('#workspace-hover');
     const card=app.locator('.ticket[data-task-key=demo-4]');
     await card.locator('.task-title').hover();
-    await tip.waitFor();
-    assert.equal(await tip.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+    await page.waitForTimeout(350);
+    assert.equal(await tip.isVisible(),false);
     const summary=card.locator('.work-disclosure > summary');
     await summary.hover();
     await tip.waitFor({state:'hidden'});

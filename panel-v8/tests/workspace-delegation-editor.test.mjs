@@ -51,7 +51,8 @@ test('Editor persists repeated assignments and legacy data; preview and search u
     return TaskModel.encode({version:1,sample:false,tasks:[legacy,isolated],contacts});
   });
   await page.getByRole('button',{name:'Резервные копии',exact:true}).click();
-  await page.getByLabel('Выбрать файл копии').setInputFiles({name:'tasks.json',mimeType:'application/json',buffer:Buffer.from(snapshot)});
+  const archive={format:'relief-workspace-backup-v1',mode:'work',tasks:JSON.parse(snapshot),notes:{format:'relief-knowledge-v1',notes:[]}};
+  await page.locator('#backup-file-all').setInputFiles({name:'tasks.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(archive))});
   await page.getByRole('button',{name:'Подтвердить восстановление'}).click();
   await page.getByText(/Восстановление завершено/).waitFor();
   await page.getByRole('button',{name:'Канбан',exact:true}).click();
