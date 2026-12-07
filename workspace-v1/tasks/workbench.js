@@ -373,7 +373,7 @@
       else if(command==='note-to-task') {
         const {title,context}=e.data.note||{};
         if(dirtyEditor()||planDrafts.size||typeof title!=='string'||typeof context!=='string'){send({noteTask:'blocked'});return;}
-        openTask(undefined,undefined,false);
+        openTask(undefined,false);
         $('#task-form [name=title]').value=title.slice(0,180);
         $('#task-form [name=context]').value=context.slice(0,100000);
         send({noteTask:'opened'});
@@ -405,7 +405,7 @@
     if(next!==view) {
       dismissPlanReview();
       if($('#utility').open&&$('#plan-form')) $('#utility').close();
-      if(next==='editor') openTask(undefined,undefined,false);
+      if(next==='editor') openTask(undefined,false);
       else { view=next; render(); window.scrollTo(0,0); }
     }
     if(initialized) send({rendered:view,status:status(),hint:definitions.find(([id])=>id===view)?.[3]||'Заполните карточку и сохраните задачу.'});
@@ -546,11 +546,11 @@
       else if(!list.hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}
     });
   }
-  function openTask(id, stage, navigate=true) {
-    if(view==='timeline'&&planDrafts.size) {leaveTimeline(()=>openTask(id,stage,navigate));return;}
+  function openTask(id, navigate=true) {
+    if(view==='timeline'&&planDrafts.size) {leaveTimeline(()=>openTask(id,navigate));return;}
     if(draft&&dirtyEditor()) {
       view='editor';render();window.scrollTo(0,editorScroll);
-      if(id&&id!==draft.id||stage)alert('Открыт прежний черновик. Чтобы открыть другую задачу, сохраните или отмените его.');
+      if(id&&id!==draft.id)alert('Открыт прежний черновик. Чтобы открыть другую задачу, сохраните или отмените его.');
       if(navigate){awaitingView='editor';send({navigate:'editor'});}
       return;
     }
@@ -560,7 +560,7 @@
     send({editorDraft:false});
     draft=structuredClone(item);
     view='editor';
-    if (stage) M.move(draft,stage);
+
     generation++; pendingFiles=0;
     $('#task-key').textContent=id ? `#${id.slice(0,8).toUpperCase()} · ${M.stages[draft.stage]}` : 'НОВАЯ ЗАДАЧА';
     $('#editor-title').textContent=id ? 'Редактирование задачи' : 'Новая задача';
@@ -570,7 +570,8 @@
     const area=(key,label,attrs='')=>`<label>${label}<textarea name="${key}" aria-label="${label}" maxlength="100000" ${attrs}>\n${esc(draft[key])}</textarea></label>`;
     const rows=M.assignments(draft);
     const projectField=`<div class="project-field"><label for="task-project">Проект<input id="task-project" name="project" maxlength="150" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-project-list" value="${esc(draft.project)}"></label><ul id="task-project-list" role="listbox" aria-label="Ранее использованные проекты" hidden></ul></div>`;
-    $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${select('stage','Стадия',Object.entries(M.stages))}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${select('type','Тип задачи',[['','Не указан'],...Object.entries(M.types)])}${projectField}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
+    const stageField=id?select('stage','Стадия',Object.entries(M.stages)):`<div><small>Стадия новой задачи</small><div>${V.badge('inbox')}</div></div>`;
+    $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${select('type','Тип задачи',[['','Не указан'],...Object.entries(M.types)])}${projectField}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
       <div class="form-block" id="editor-plan"><h3>План работы · отдельно от срока</h3>${T.fields(draft.plan)}</div>
       <section class="form-block" id="editor-work"></section>
       <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
@@ -628,7 +629,7 @@
     const {plan,error}=T.readFields($('#editor-plan'));
     if(error) { $('#editor-plan [name="planDate"]').focus(); return; }
     for(const key of ['planDate','planStart','planMinutes']) delete values[key];
-    const next=structuredClone(state), old=get(draft.id,next), ts=values.stage;
+    const next=structuredClone(state), old=get(draft.id,next), ts=old?values.stage:'inbox';
     let dependency=values.depends;
     const seen=new Set([draft.id]);
     while(dependency) { if(seen.has(dependency)) { alert('Зависимости образуют цикл.'); return; } seen.add(dependency); dependency=get(dependency,next)?.depends; }
@@ -960,7 +961,7 @@
       previewTask(d.task);
     }
     else if(d.editTask) { $('#utility').close(); openTask(d.editTask); }
-    else if(d.addStage) openTask(null,d.addStage);
+    else if(d.addStage==='inbox') openTask();
     else if(d.moreLane) {
       const limits=ui.laneLimits ||= {}, stage=d.moreLane, previous=limits[stage]||12;
       limits[stage]=previous+12; render();

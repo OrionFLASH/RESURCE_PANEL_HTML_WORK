@@ -83,7 +83,7 @@
         const set=tasks.filter(t=>t.stage===id), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||'manual';
         if(orders[order]) set.sort(orders[order]);
         const chunk=set.slice(0,limit);
-        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span><button data-add-stage="${id}" aria-label="Добавить: ${label}">+</button></div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select>${chunk.map(t=>card(t,cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id)))).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}</section>`;
+        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span>${id==='inbox'?'<button type="button" data-add-stage="inbox" aria-label="Создать задачу во входящих">+</button>':''}</div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select>${chunk.map(t=>card(t,cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id)))).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}</section>`;
       }).join('')}</div>`;
     },
 
