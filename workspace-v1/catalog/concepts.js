@@ -808,6 +808,15 @@
     restart();
   }
 
+  function selectSection(id) {
+    if (state.menu) ui.closeLayer();
+    state.section = id;
+    state.choice = id;
+    state.view = id ? "layout" : "sections";
+    paintViews();
+    restart();
+  }
+
   function handleAction(event) {
     const button = event.target.closest("button[data-action], button[data-menu]");
     if (!button) return;
@@ -855,14 +864,7 @@
       case "view": changeView(id); break;
       case "availability": setAvailability(id); break;
       case "choose": choose(id); break;
-      case "section":
-        if (state.menu) ui.closeLayer();
-        state.section = id;
-        state.choice = id;
-        state.view=id?'layout':'sections';
-        paintViews();
-        restart();
-        break;
+      case "section": selectSection(id); break;
       case "page":
         state.page += Number(id);
         resetSelection();
@@ -1052,7 +1054,12 @@
       observer.observe(target, { subtree: true, childList: true, attributes: true });
     }
     new ResizeObserver(scheduleRender).observe($("#catalog"));
-    document.addEventListener("relief-links-shown", repaint);
+    document.addEventListener("relief-links-shown", (event) => {
+      const { section } = event.detail;
+      const overview = state.view === "layout" && !state.section && !state.choice;
+      if (section === undefined || (section === "" && overview)) repaint();
+      else selectSection(section);
+    });
     window.addEventListener("resize", setViewport);
     window.visualViewport?.addEventListener("resize", setViewport);
     setViewport();

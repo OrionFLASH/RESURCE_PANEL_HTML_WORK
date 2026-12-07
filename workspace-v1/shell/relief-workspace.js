@@ -77,7 +77,7 @@
     const style=getComputedStyle(document.body);
     post({view,theme:document.documentElement.dataset.theme,glass:document.body.hasAttribute('data-relief-glass'),palette:Object.fromEntries(tokenNames.map(k=>[k,style.getPropertyValue('--'+k).trim()]))});
   }
-  function choose(next,id=view) {
+  function choose(next,id=view,section) {
     const changed=area!==next;
     if(area==='tasks'&&next!=='tasks') post({command:'close-board-filters'});
     if(next!=='tasks'||id!=='board') document.body.removeAttribute('data-board-filters-open');
@@ -109,7 +109,7 @@
     } else if(area==='links') links.open=true;
     for(const b of $('task-sections').children) b.setAttribute('aria-pressed',String(taskMode&&b.dataset.taskView===view));
     if(area!=='links') for(const b of $('link-sections').querySelectorAll('button')) b.setAttribute('aria-pressed','false');
-    if(changed&&area==='links') document.dispatchEvent(new Event('relief-links-shown'));
+    if(changed&&area==='links') document.dispatchEvent(new CustomEvent('relief-links-shown',{detail:{section}}));
     if(changed) requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
   }
   frame.addEventListener('load',sync);
@@ -141,8 +141,7 @@
     }
     if(area==='tasks'&&typeof e.data.navigate==='string') {
       if(e.data.navigate==='links') {
-        choose('links','board');
-        if(e.data.section!==undefined) [...$('link-sections').querySelectorAll('button')].find(b=>b.dataset.id===e.data.section)?.click();
+        choose('links','board',e.data.section);
       } else if(['knowledge','backup','backup-compare'].includes(e.data.navigate)) {
         choose(e.data.navigate==='backup-compare'?'backup':e.data.navigate,'board');
         if(e.data.navigate==='backup-compare')backup.compare();
@@ -186,9 +185,11 @@
     }
     if(button?.dataset.taskCommand) post({command:button.dataset.taskCommand});
 
-    if(button?.dataset.action==='section' && button.closest('#link-sections')) {
-      if(area==='tasks'&&guarded) { e.stopImmediatePropagation(); post({command:'leave',destination:'links',section:button.dataset.id}); }
-      else choose('links');
+    if(area!=='links'&&button?.dataset.action==='section'&&button.closest('#link-sections')) {
+      e.stopImmediatePropagation();
+      const section=button.dataset.id;
+      if(area==='tasks'&&guarded) post({command:'leave',destination:'links',section});
+      else choose('links',view,section);
     }
     if(e.target.closest('#links-nav > summary') && area!=='links') {
       e.preventDefault();

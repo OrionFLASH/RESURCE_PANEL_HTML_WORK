@@ -58,6 +58,7 @@ test('Returning from Kanban keeps route cards and All sections at their visible 
  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
  try {
   const page=await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(6000);
   await page.route(/^https?:\/\//,route=>route.abort());
   await page.goto(new URL('../../workspace-v1/index.html',import.meta.url).href);
   const links=page.locator('#links-nav > summary');
@@ -78,8 +79,15 @@ test('Returning from Kanban keeps route cards and All sections at their visible 
   await waitForLayout();
   assert.equal(await rowHeight(),visibleRowHeight,'Hidden catalog must not replace the visible row height');
 
+  await allSections.click();
+  assert.equal(await grid.getAttribute('data-style'),'routes','Returning via All sections must keep the overview');
+  assert.equal(await cardHeight('.link-panel'),routesHeight);
+
+  await page.getByRole('button',{name:'Канбан',exact:true}).click();
+  await kanban.waitFor();
   await links.click();
   assert.equal(await cardHeight('.link-panel'),routesHeight);
+
   await allSections.click();
   const sectionCardHeight=await cardHeight('.catalog-group [data-catalog-link]');
   assert.ok(sectionCardHeight>=24);
