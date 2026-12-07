@@ -807,11 +807,14 @@
     const mail=[['Сигма',p.sigma],['Альфа',p.alpha]].flatMap(([label,address])=>People.addresses({sigma:address}).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
     openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">Сохранить контакт</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
     const form=$('#contact-form');
+    const list=$('#utility .contact-list');
+    form.querySelector('[data-action=contacts]')?.remove();
     if(direct){
-      $('#utility .contact-list')?.remove();
-      form.querySelector('[data-action=contacts]')?.remove();
+      list?.remove();
       form.dataset.direct='true';
       form.elements.firstName.focus();
+    }else if(list){
+      list.insertAdjacentHTML('beforebegin','<div class="pills contact-directory-actions"><button type="button" class="primary" data-action="new-contact">Добавить сотрудника</button></div>');
     }
     const mobile=form.elements.mobile;
     mobile.placeholder='9107100456';
@@ -1041,7 +1044,7 @@
     else if(d.action) ({
       new:()=>openTask(), close:()=>leaveEditor(), 'close-quick':()=>$('#quick-dialog').close(), 'close-utility':()=>$('#utility').close(),
       clear:()=>{ $('#search').value=''; $('#stage-filter').value=''; if(view==='board') boardFilters.reset(); render(); },
-      'close-drill':()=>{ $('#drill').hidden=true; }, contacts:()=>contacts(), 'add-contact':()=>contacts('',true), outlook:()=>$('#outlook-file').click(),
+      'close-drill':()=>{ $('#drill').hidden=true; }, contacts:()=>contacts(), 'add-contact':()=>contacts('',true), 'new-contact':()=>{contacts();$('#contact-form [name=firstName]').focus();}, outlook:()=>$('#outlook-file').click(),
       'close-stat-drill':()=>{ const root=b.closest('[data-stat-view]'); root.querySelector('[data-stat-drill]').hidden=true; statTriggers.get(root)?.focus({preventScroll:true}); },
       draft:()=>draftMail({...draft,...formValues()}),
       'draft-sender':()=>draftMail({...draft,...formValues()},{sendersOnly:true})

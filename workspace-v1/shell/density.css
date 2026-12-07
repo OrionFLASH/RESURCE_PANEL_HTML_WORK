@@ -1,0 +1,90 @@
+/* Shared desktop density for the shell and the embedded task document. */
+:root {
+  --ui-weight: 400;
+  --ui-label: 500;
+  --ui-heading: 600;
+  --ui-control-height: 28px;
+  --ui-control-padding: 3px 8px;
+  --ui-block-padding: 8px;
+  --ui-gap: 6px;
+}
+
+.prototype {
+  --fw-sb: var(--ui-label);
+}
+.prototype :is(.control, .item-name, .choice-name, .menu-option, #backup-nav, #knowledge-nav, #section-rail summary),
+.prototype #backup-pane .backup-primary,
+[data-task-document] :is(button, label, .badge, .task-title, .task-source, .task-urgent, .task-deadline) {
+  font-weight: var(--ui-label);
+}
+.prototype :is(.group-label, h1, h2, h3, strong, b),
+[data-task-document] :is(h1, h2, h3, h4, strong, b) {
+  font-weight: var(--ui-heading);
+}
+.prototype :is(.resource[aria-disabled], .quick-context),
+[data-task-document] :is(input, textarea, select, .ticket p, .slot-next, .slot-result) {
+  font-weight: var(--ui-weight);
+}
+
+@media (min-width: 1200px) {
+  /* Catalog and shared navigation. */
+  .prototype .gallery { padding-block: 3px; }
+  .prototype .catalog-bar { gap: var(--ui-gap); }
+  .prototype :is(.gallery, .catalog-bar) .control,
+  .prototype[data-area=tasks] .gallery :is(.task-header-tools .control, #relief-switch) {
+    min-height: var(--ui-control-height);
+    padding: var(--ui-control-padding);
+  }
+  .prototype .gallery .omni { min-height: 28px; height: 28px; }
+  .prototype[data-variation] #section-rail[aria-label="Разделы рабочего пространства"] { gap: 4px; padding-block: 5px; }
+  .prototype :is(#link-sections, #task-sections) .choice { min-height: 24px; padding-block: 2px; }
+  .prototype #section-rail :is(summary, #knowledge-nav, #backup-nav) { min-height: 28px; padding-block: 3px; }
+  .prototype #section-rail .choice-name { font-size: 12px; }
+  .prototype #quick-shelf .resource { padding: 2px 5px; }
+  .prototype #board-grid .resource { gap: 4px; padding: 2px 5px; }
+  .prototype #drawer.adm :is(.a-open, .arow .btn, .editor-topics .btn) { min-height: 28px; height: auto; padding-block: 3px; }
+  .prototype #drawer.adm .adet summary { padding-block: 5px; }
+  .prototype #admin-settings :is(.preference-nav .control, .preference-grid .menu-option, .preference-theme .control) { min-height: 28px; padding-block: 3px; }
+
+  /* Notes and backups. */
+  .prototype :is(#knowledge-pane, #knowledge-editor, #backup-pane) .control {
+    min-height: var(--ui-control-height);
+    padding: var(--ui-control-padding);
+  }
+  .prototype #backup-pane { gap: 8px; }
+  .prototype :is(.backup-card, .backup-statebar, #knowledge-list, #knowledge-reader) { padding: var(--ui-block-padding); gap: var(--ui-gap); }
+  .prototype #knowledge-list button { padding: 4px 7px; gap: 2px; }
+  .prototype #knowledge-editor :is(header, footer, .knowledge-form) { padding: var(--ui-block-padding); }
+  .prototype #knowledge-editor :is(header, footer) { gap: var(--ui-gap); }
+  .prototype #knowledge-editor .knowledge-form { gap: 10px; }
+  .prototype #knowledge-editor :is(.knowledge-entry, .knowledge-structure) { padding: 5px; gap: 4px; }
+
+  /* Task board, editors, calendars and report controls. */
+  [data-task-document] main { padding: 5px 8px 12px; }
+  [data-task-document] :is(.editor-actions button, .modal-head button, .modal-foot button, .pills button, .assignment-editor button, .sender-row button, .form-block > button, .assignment-block fieldset > button, .contact-list button, #utility form button, #calendar-nav button, #calendar-nav select, #quick :is(button,input), .workspace-controls .filters :is(button,input,select), .dashboard-filter :is(button,select,input), .timeline-heading :is(button,input,summary)) {
+    min-height: var(--ui-control-height);
+    padding: var(--ui-control-padding);
+  }
+  [data-task-document] :is(#editor-body, #utility form) :is(input:not([type=checkbox],[type=radio],[type=file]), select) { min-height: 30px; padding: 4px 7px; }
+  [data-task-document] #editor-body textarea { min-height: 64px; padding: 5px 7px; }
+  [data-task-document] #editor-body .assignment-text textarea { min-height: 0; }
+  [data-task-document] .editor-header { padding: 6px 9px; margin-bottom: var(--ui-gap); }
+  [data-task-document] #editor-body { gap: var(--ui-gap); align-items: start; }
+  [data-task-document] #editor-body > .form-block,
+  [data-task-document] :is(.assignment-editor, .assignment-block fieldset, .calendar-quarter-panel, .panel, .task-preview, .quick-dialog-body, #utility-body) { padding: var(--ui-block-padding); gap: var(--ui-gap); }
+  [data-task-document] :is(.modal-head, .modal-foot) { padding: 6px 9px; }
+  [data-task-document] .board { gap: var(--ui-gap); }
+  [data-task-document] .lane { padding: 5px; }
+  [data-task-document] .lane-title { padding: 2px 2px 5px; }
+  [data-task-document] .lane .ticket { padding: 7px; margin-bottom: 5px; }
+  [data-task-document] .lane :is(.lane-sort, [data-ticket-stage]) { min-height: 24px; padding: 2px 5px; }
+  [data-task-document] .lane-sort { margin-bottom: 4px; }
+  [data-task-document] .lane .ticket :is(.ticket-signals, .ticket-assignments, footer) { margin-top: 4px; padding-top: 4px; }
+  [data-task-document] #task-filters > :is(header, footer) { padding: 6px 8px; }
+  [data-task-document] .facet-group > button { min-height: 30px; }
+  [data-task-document] .facet-quick label { min-height: 26px; }
+  [data-task-document] .calendar-month-cell { min-height: 60px; }
+  [data-task-document] .timeline-day-heading { padding: 6px 8px; }
+  [data-task-document] .dashboard-report summary { padding-block: 6px; }
+  [data-task-document] :is(.dashboard-filter, .stat-kpi, .analysis-bar, .dependency-pairs li) { padding: 6px 8px; }
+}
