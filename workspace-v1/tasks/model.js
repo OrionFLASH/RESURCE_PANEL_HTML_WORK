@@ -3,7 +3,7 @@
   const work=typeof module!=='undefined'&&module.exports?require('./work-model.js'):root.ReliefWorkModel;
   const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово' };
   const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча' };
-  const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча / обсуждение', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса' };
+  const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса' };
   const cleanName = text => text.trim().replace(/\s+/gu,' ');
   const nameKey = text => cleanName(text).normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е');
   const typeChoices = state => [...Object.entries(types),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
@@ -127,7 +127,8 @@
     const fail = () => { throw Error('Снимок повреждён или использует неподдерживаемую схему.'); };
     if (!s || s.version !== 1 || typeof s.sample !== 'boolean' || !array(s.tasks, 5000) || !array(s.contacts, 5000)) fail();
     const named = value => str(value,150) && !!cleanName(value) && cleanName(value)===value;
-    const typeIds=new Set(Object.keys(types)), typeNames=new Set(Object.values(types).map(nameKey));
+    // Older snapshots may already contain a custom ‘Встреча’; keep its ID readable.
+    const typeIds=new Set(Object.keys(types)), typeNames=new Set(Object.entries(types).filter(([id])=>id!=='meeting').map(([,name])=>nameKey(name)));
     if(Object.hasOwn(s,'taskTypes')){
       if(!array(s.taskTypes,500))fail();
       for(const entry of s.taskTypes){
