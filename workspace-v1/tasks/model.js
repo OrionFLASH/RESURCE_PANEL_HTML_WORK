@@ -3,7 +3,10 @@
   const work=typeof module!=='undefined'&&module.exports?require('./work-model.js'):root.ReliefWorkModel;
   const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово' };
   const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча' };
-  const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции' };
+  const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча / обсуждение', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса' };
+  const cleanName = text => text.trim().replace(/\s+/gu,' ');
+  const nameKey = text => cleanName(text).normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е');
+  const typeChoices = state => [...Object.entries(types),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
   const DAY = 86400000;
   const uid = () => globalThis.crypto.randomUUID();
   const day = time => new Date(time).toISOString().slice(0, 10);
@@ -123,6 +126,16 @@
     const timestamp = v => Number.isSafeInteger(v) && v >= 0 && v <= 8640000000000000;
     const fail = () => { throw Error('Снимок повреждён или использует неподдерживаемую схему.'); };
     if (!s || s.version !== 1 || typeof s.sample !== 'boolean' || !array(s.tasks, 5000) || !array(s.contacts, 5000)) fail();
+    const named = value => str(value,150) && !!cleanName(value) && cleanName(value)===value;
+    const typeIds=new Set(Object.keys(types)), typeNames=new Set(Object.values(types).map(nameKey));
+    if(Object.hasOwn(s,'taskTypes')){
+      if(!array(s.taskTypes,500))fail();
+      for(const entry of s.taskTypes){
+        if(!entry||!id(entry.id)||!named(entry.name)||typeIds.has(entry.id)||typeNames.has(nameKey(entry.name)))fail();
+        typeIds.add(entry.id);typeNames.add(nameKey(entry.name));
+      }
+    }
+    if(Object.hasOwn(s,'projects')&&(!array(s.projects,5000)||!s.projects.every(named)||new Set(s.projects.map(nameKey)).size!==s.projects.length))fail();
     const contactIds = new Set(), personnelNumbers = new Set(), taskIds = new Set(), fileIds = new Set();
     for (const p of s.contacts) {
       if (!p || !id(p.id) || contactIds.has(p.id) || !str(p.name, 150) || !p.name.trim() || !['team','sigma','alpha'].every(k => str(p[k], 254))) fail();
@@ -137,7 +150,7 @@
     for (const t of s.tasks) {
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       if (Object.hasOwn(t,'plan') && planError(t.plan)) fail();
-      if (Object.hasOwn(t,'type') && !Object.hasOwn(types,t.type)) fail();
+      if (Object.hasOwn(t,'type') && !typeIds.has(t.type)) fail();
       const hasSenders = Object.hasOwn(t, 'senders'), hasAssignments = Object.hasOwn(t, 'assignments');
       const legacyContact = (field, replaced) => (replaced && !Object.hasOwn(t, field)) || t[field] === '' || contactIds.has(t[field]);
       if (!legacyContact('from', hasSenders) || !['sent','waitFor'].every(k => legacyContact(k, hasAssignments)) ||
@@ -189,7 +202,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, minuteOf, planError, planLabel, planLoad, work };
+  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, minuteOf, planError, planLabel, planLoad, work };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);
