@@ -59,10 +59,9 @@ for (const engine of (process.env.WORKSPACE_WEBKIT ? ['webkit'] : ['chromium']))
     await page.getByRole('button',{name:'Быстрая задача',exact:true}).click();
     await app.getByLabel('Что нужно сделать?').fill('Только демо');
     await app.getByRole('button',{name:'Добавить во входящие'}).click();
-    await app.getByRole('button',{name:'Только демо',exact:true}).click();
-    await app.getByRole('button',{name:'Редактировать задачу'}).click();
-    await app.locator('#task-form [name="stage"]').selectOption('active');
-    await app.getByRole('button',{name:'Сохранить и вернуться'}).click();
+    await app.locator('.lane[data-stage=inbox] .ticket').filter({hasText:'Только демо'}).locator('[data-work-op=begin]').click();
+    await app.locator('#work-stage-form [name=title]').fill('Проверить демо');
+    await app.getByRole('button',{name:'Добавить и начать',exact:true}).click();
     await app.locator('[data-stage="active"]').getByRole('button',{name:'Только демо',exact:true}).waitFor();
     await nav.getByRole('button',{name:'Статистика',exact:true}).click();
     await app.getByRole('heading',{name:'Статистика',level:1,exact:true}).waitFor();

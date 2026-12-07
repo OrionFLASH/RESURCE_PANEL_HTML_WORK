@@ -1,7 +1,7 @@
 /* Compact Kanban overview. Filter state is UI-only, never part of a task snapshot. */
 (function () {
   'use strict';
-  const {stages,channels,types,DAY,day,assignments,senders}=TaskModel;
+  const {stages,channels,DAY,day,assignments,senders}=TaskModel;
   const {esc}=TaskViews;
   const priorities={high:'Высокий',normal:'Обычный',low:'Низкий'};
   const quickOptions=[['due','late','Просрочено'],['due','next',''],['priority','high','Высокий'],['due','today','Сегодня'],['files','yes','С вложениями'],['triage','new','Неразобранные']];
@@ -19,13 +19,13 @@
       &&!['type','project','due','follow','depends','done','next','expect','notes'].some(key=>t[key]?.trim())
       &&!t.events.some(event=>event.kind==='move');
   }
-  function catalog(tasks,people,today,f) {
+  function catalog(tasks,people,today,f,types,projects) {
     const edge=day(Date.parse(today)+f.next*DAY), oldest=day(Date.parse(today)-(f.age-1)*DAY);
     const created=t=>{const date=new Date(t.created);return day(t.created-date.getTimezoneOffset()*60000);};
-    const project=[...new Set(tasks.map(t=>t.project))].filter(Boolean).sort(compare).map(p=>[p,p]);
+    const project=[...new Set([...projects,...tasks.map(t=>t.project)])].filter(Boolean).sort(compare).map(p=>[p,p]);
     const owner=[...people].sort((a,b)=>compare(a.name,b.name)).map(p=>[p.id,p.name]);
     return [
-      ['type','◇','Тип задачи',[...pairs(types),unset],t=>[t.type||'']],
+      ['type','◇','Тип задачи',[...types,unset],t=>[t.type||'']],
       ['project','▦','Проект',[...project,['','Без проекта']],t=>[t.project]],
       ['due','◷','Срок выполнения',[['late','Просрочено'],['today','Сегодня'],['next',`Следующие ${f.next} дн.`],['none','Без срока']],t=>[!t.due?'none':t.stage==='done'?'':t.due<today?'late':t.due===today?'today':t.due<=edge?'next':'']],
       ['age','≡','Создано',[['recent',`За ${f.age} дн.`],['older',`Раньше этого периода`]],t=>[created(t)>=oldest?'recent':'older']],
@@ -52,7 +52,7 @@
     const quick=panel.querySelector('.facet-quick');
     quick.innerHTML=quickOptions.map(([key,value])=>`<label><span></span><b aria-hidden="true"></b><input type="checkbox" role="switch" data-facet-value="${value}" data-key="${key}"></label>`).join('');
     const current=()=>draft||applied;
-    const allGroups=f=>{const {all,people,today}=getData();return catalog(all,people,today,f);};
+    const allGroups=f=>{const {all,people,today,types,projects}=getData();return catalog(all,people,today,f,types,projects);};
     function update(base,rows) {
       const f=current(), groups=allGroups(f), {all}=getData();
       trigger.querySelector('b').textContent=activeCount(f)||'';

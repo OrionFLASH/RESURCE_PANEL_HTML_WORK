@@ -56,6 +56,18 @@ test('Stage-driven task workflow follows the start date and completes every star
     await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).waitFor();
 
     const secondStage=taskStages.filter({hasText:'Сверить результат'});
+    const waiting=app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`);
+    await waiting.locator('[data-work-op=request]').click();
+    await workDialog.locator('[name=person]').selectOption('p1');
+    await workDialog.locator('[name=text]').fill('Нужна сверка источника');
+    await workDialog.getByRole('button',{name:'Перевести этап в ожидание'}).click();
+    const nav=page.locator('#task-sections');
+    await nav.getByRole('button',{name:'Карта зависимостей',exact:true}).click();
+    const relation=app.locator(`[data-map-task="${id}"] [data-map-stage="main"]`);
+    await relation.getByText('Нужна сверка источника',{exact:true}).waitFor();
+    await relation.getByText('Анна Морозова',{exact:true}).click();
+    await relation.getByText(/Сигма:/).waitFor();
+    await nav.getByRole('button',{name:'Канбан',exact:true}).click();
     await secondStage.locator('[data-work-op=finish]').click();
     await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).waitFor();
     assert.equal(await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).count(),0);
@@ -68,7 +80,7 @@ test('Stage-driven task workflow follows the start date and completes every star
     assert.equal(await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).count(),0);
 
     const done=app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`);
-    if(!await done.locator('.work-disclosure').getAttribute('open').then(value=>value!==null))await done.locator('.work-disclosure summary').click();
+    if(await done.locator('.work-disclosure').getAttribute('open')===null)await done.locator('.work-disclosure summary').click();
     await done.locator('[data-work-op=add]').click();
     await workDialog.locator('[name=title]').fill('Повторная проверка');
     await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();

@@ -10,7 +10,7 @@ test('The task editor suggests existing projects by a partial name and accepts n
     await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo-editor',import.meta.url).href);
     const app=page.frameLocator('#tasks-pane');
     const project=app.getByRole('combobox',{name:'Проект',exact:true});
-    const list=app.getByRole('listbox',{name:'Ранее использованные проекты'});
+    const list=app.getByRole('listbox',{name:'Проекты из справочника и задач'});
     await project.fill('ЧЕТНО');
     const option=list.getByRole('option',{name:'Отчётность',exact:true});
     await option.waitFor();
