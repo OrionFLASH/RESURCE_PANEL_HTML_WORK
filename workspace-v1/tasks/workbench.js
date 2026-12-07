@@ -200,10 +200,14 @@
     const today=W.dateKey(new Date(now));
     for(const t of snapshot.tasks)M.move(t,W.lanes(t,today)[0],now);
   }
+  let lastStageDay;
   function refreshStages() {
     if(!initialized)return;
     const now=Date.now(),today=W.dateKey(new Date(now));
+    const changedDay=today!==lastStageDay;
+    lastStageDay=today;
     if(state.tasks.some(t=>W.lanes(t,today)[0]!==t.stage))commit(structuredClone(state));
+    else if(changedDay&&view==='board')render();
   }
   setInterval(refreshStages,15000);
   document.addEventListener('visibilitychange',refreshStages);
@@ -268,7 +272,7 @@
       $('#quick').hidden=true;
       if(draft&&$('#editor-work')){
         const item=get(draft.id)||draft;
-        $('#editor-work').innerHTML=WV.panel(item,'editor',false,'',state.contacts);
+        $('#editor-work').innerHTML=WV.panel(item,'editor',false,'',state.contacts,Boolean(get(item.id)));
         const stage=$('[data-editor-stage]');if(stage)stage.innerHTML=W.lanes(item,W.dateKey(new Date())).map(V.badge).join(' ');
       }
       return;
@@ -589,7 +593,7 @@
     const typeField=`<div>${select('type','Тип задачи',[['','Не указан'],...M.typeChoices(state)])}<button type="button" data-directory="type">Добавить тип</button></div>`;
     const stageField=id&&!W.managed(draft)?select('stage','Стадия',Object.entries(M.stages)):`<div><small>${id?'Стадия по этапам':'Стадия новой задачи'}</small><div data-editor-stage>${V.badge(draft.stage)}</div></div>`;
     $('#editor-body').innerHTML=`<div class="form-block"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
-      <div class="form-block" id="editor-plan"><h3>План работы · отдельно от срока</h3>${T.fields(draft.plan)}</div>
+      ${draft.plan?`<details class="form-block" id="editor-plan"><summary>Ранее заданный почасовой план</summary>${T.fields(draft.plan)}</details>`:''}
       <section class="form-block" id="editor-work"></section>
       <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
       <div class="form-block assignment-block"><h3>Кто за что отвечает</h3>
@@ -643,7 +647,8 @@
     if(planReview.open) return;
     if(pendingFiles) { alert('Дождитесь завершения импорта.'); return; }
     const values=formValues(), title=values.title.trim(); if(!title) { alert('Введите название.'); return; }
-    const {plan,error}=T.readFields($('#editor-plan'));
+    const legacyPlan=$('#editor-plan');
+    const {plan,error}=legacyPlan?T.readFields(legacyPlan):{plan:undefined,error:''};
     if(error) { $('#editor-plan [name="planDate"]').focus(); return; }
     for(const key of ['planDate','planStart','planMinutes']) delete values[key];
     const next=structuredClone(state), old=get(draft.id,next), ts=old?values.stage:'inbox';
@@ -898,7 +903,7 @@
       return [...values.map(a=>[a,`${p.name} · ${a}`]),...(values.length>1?[[values.join(', '),`${p.name} · оба адреса`]]:[])];
     });
     const focus=row?.text?`${row.kind==='wait'?'Ожидаю':'Что нужно сделать'}: ${row.text.slice(0,650)}`:standaloneExpectation(t)&&`Ожидаю: ${standaloneExpectation(t).slice(0,650)}`;
-    const {plan:formPlan}=view==='editor'&&$('#task-form')?T.readFields($('#task-form')):{};
+    const {plan:formPlan}=view==='editor'&&$('#editor-plan')?T.readFields($('#editor-plan')):{};
     const plan=M.planLabel(formPlan===undefined?t.plan:formPlan);
     const subject=(assignment&&row.kind==='sent'?`Поручение: ${t.title}`:t.title).slice(0,180);
     const instruction=[focus,row?.due&&`Срок поручения: ${row.due}`,row&&`Статус поручения: ${assignmentStatuses[row.status]||row.status}`].filter(Boolean).join('\n');
@@ -931,7 +936,7 @@
     if(draft?.id!==id)return false;
     const t=structuredClone(draft);
     if(!mutate([t],t)||!W.valid([t]))return false;
-    draft.workStages=t.workStages;render();return true;
+    draft.workStages=t.workStages;render();send({editorDraft:Boolean(dirtyEditor())});return true;
   }
   function refreshWorkDetail(id){
     const panel=$('#utility .work-panel');
@@ -945,7 +950,7 @@
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
     if(!get(id)&&['begin','request'].includes(op)){alert('Сначала сохраните задачу.');return;}
     if(['add','begin','edit','correct','request'].includes(op)){
-      const quick=op==='begin'||(op==='add'&&(mode==='board'||t.stage==='done'));
+      const quick=op==='begin'||(op==='add'&&Boolean(get(id))&&mode==='board');
       pendingWork={id,key,index,op,quick,clicked:Date.now()};
       $('#work-error').hidden=true;
       $('#work-dialog-title').textContent=op==='begin'?'В работу':op==='add'?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':'Настроить этап';
@@ -974,9 +979,7 @@
       const title=values.get('title').trim(),plan=at('plan'),due=at('due');
       if(!title||[plan,due].some(v=>v!==undefined&&!Number.isFinite(v))||(plan!==undefined&&due!==undefined&&due<plan))return false;
       if(op==='add'||op==='begin'){
-        const first=op==='begin'&&!t.workStages;
-        if(first)t.workStages=[{id:'main',title,status:'ready',sessions:[]}];
-        const added=first?t.workStages[0]:W.add(t,title,plan,due);
+        const added=W.add(t,title,plan,due);
         if(!added)return false;
         if(!quick)return true;
         return W.action(tasks,t,added.id,'start',clicked);

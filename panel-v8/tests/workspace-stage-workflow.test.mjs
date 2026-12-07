@@ -86,5 +86,26 @@ test('Stage-driven task workflow follows the start date and completes every star
     await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
     await active.waitFor();
     assert.equal(await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).count(),0);
+    await active.locator('.task-title').click();
+    await app.locator('#utility [data-edit-task]').click();
+    await app.locator('#editor [data-work-op=add]').click();
+    await workDialog.locator('[name=title]').fill('Собрать итоговый пакет');
+    await workDialog.locator('[name=plan]').fill('2026-12-07T15:00');
+    await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
+    await app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+    const upcoming='Собрать итоговый пакет', reopened='Повторная проверка';
+    await ready.getByText(upcoming,{exact:true}).waitFor();
+    await active.getByText(reopened,{exact:true}).waitFor();
+    assert.equal(await active.getByText(upcoming,{exact:true}).count(),0);
+    assert.equal(await ready.getByText(reopened,{exact:true}).count(),0);
+    assert.deepEqual(await ready.locator('[data-work-lane]').evaluateAll(nodes=>nodes.map(node=>node.dataset.workLane)),['active','ready']);
+    await active.locator('[data-work-op=pause]').click();
+    await waiting.getByText(reopened,{exact:true}).waitFor();
+    await ready.getByText(upcoming,{exact:true}).waitFor();
+    assert.equal(await waiting.getByText(upcoming,{exact:true}).count(),0);
+    assert.deepEqual(await ready.locator('[data-work-lane]').evaluateAll(nodes=>nodes.map(node=>node.dataset.workLane)),['waiting','ready']);
+    await waiting.locator('[data-work-op=start]').click();
+    await active.getByText(reopened,{exact:true}).waitFor();
+    await ready.getByText(upcoming,{exact:true}).waitFor();
   }finally{await browser.close();}
 });

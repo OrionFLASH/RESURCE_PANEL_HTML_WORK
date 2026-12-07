@@ -40,3 +40,5 @@
 .work-report-table{overflow:auto}
 .work-report-table table{width:100%;border-collapse:collapse;text-align:left}
 .work-report-table :is(td,th){padding:.35rem;border-bottom:1px solid var(--line)}
+.work-lanes{display:flex;flex-wrap:wrap;gap:3px;margin-block:3px}
+.work-lanes [aria-current=true]{outline:1px solid var(--accent);outline-offset:1px;border-radius:4px}

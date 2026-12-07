@@ -15,19 +15,23 @@
   }
   const clock=(s,now)=>`<time data-work-clock${s.status==='running'?` data-work-base="${W.elapsed(s,now)}" data-work-anchor="${now}"`:''}>${duration(W.elapsed(s,now))}</time>`;
   const controls={start:'В работу',pause:'Пауза',finish:'Завершить',cancel:'Отменить',request:'Запросить данные'};
-  function panel(t,mode='detail',expanded=false,lane='',people=[]){
+  function panel(t,mode='detail',expanded=false,lane='',people=[],saved=true){
     const id=esc(t.id), compact=mode==='board', editable=mode==='editor', now=Date.now();
-    const all=W.items(t), running=all.some(s=>s.status==='running');
-    const stages=lane==='waiting'&&W.managed(t)?all.filter(s=>s.status==='paused'):lane==='active'&&W.managed(t)?all.filter(s=>s.status!=='paused'):all;
-    const begin=(t.stage==='ready'||t.stage==='inbox')&&!all.some(s=>s.sessions.length)
+    const all=saved||t.workStages?W.boardStages(t):[], today=W.dateKey(new Date(now));
+    const started=all.some(s=>s.sessions.length);
+    const stages=compact&&W.managed(t)?all.filter(s=>W.stageLane(t,s,today,started)===lane):all;
+    const running=stages.some(s=>s.status==='running');
+    const begin=saved&&!t.workStages&&(t.stage==='ready'||t.stage==='inbox')
       ?`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}"><button class="work-primary" type="button" data-work-op="begin">В работу</button></div>`:'';
-    const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}${editable?'<p class="work-hint">План и срок задачи не меняются от запуска этапа. Время считается только между запуском и паузой или завершением.</p>':''}<div class="work-stage-list">${stages.map(s=>{
+    const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}${editable?'<p class="work-hint">Добавьте этапы и укажите плановое начало. План не запускает таймер — фактическое время считается только после нажатия «В работу».</p>':''}<div class="work-stage-list">${stages.map(s=>{
       const key=esc(s.id), locked=['done','cancelled'].includes(s.status);
-      const buttons=locked?[]:s.status==='running'?['pause','request','finish','cancel']:s.status==='paused'?['start','request','finish','cancel']:begin&&s.id==='main'&&!t.workStages?[]:['start','finish','cancel'];
+      const buttons=!saved||locked?[]:s.status==='running'?['pause','request','finish','cancel']:s.status==='paused'?['start','request','finish','cancel']:begin&&s.id==='main'&&!t.workStages?[]:['start','finish','cancel'];
       const request=s.request?`<p class="work-hint">Ждём от ${esc(people.find(p=>p.id===s.request.person)?.name||'сотрудника')}: ${esc(s.request.text)}</p>`:'';
       return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"><header><strong>${esc(s.title)}</strong><span>${W.statuses[s.status]}</span>${clock(s,now)}</header>${request}${s.plan!==undefined||s.due!==undefined?`<small>${s.plan!==undefined?`Начать ${date(s.plan)}`:''}${s.plan!==undefined&&s.due!==undefined?' · ':''}${s.due!==undefined?`Срок ${date(s.due)}`:''}</small>`:''}<div class="work-actions">${buttons.map(op=>`<button type="button" data-work-op="${op}"${op==='start'||op==='pause'?' class="work-primary"':''}>${op==='start'&&s.status==='paused'?'Продолжить':controls[op]}</button>`).join('')}<button type="button" data-work-op="edit" aria-label="Настроить этап: ${esc(s.title)}">Настроить</button></div>${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span><button type="button" data-work-op="correct" data-work-index="${i}">Изменить время</button></li>`).join('')}</ol></details>`:''}</article>`;
     }).join('')}</div><button type="button" data-work-op="add">Добавить этап</button></div>`;
-    return begin+(compact?`<details class="work-disclosure"${expanded||running||(lane==='waiting'&&W.managed(t))?' open':''}><summary><span>Этапы работ</span> <small>· ${stages.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
+    const folders=compact?W.lanes(t,today):[];
+    const membership=folders.length>1?`<div class="work-lanes" aria-label="Колонки задачи">${folders.map(key=>`<span data-work-lane="${key}"${key===lane?' aria-current="true"':''}>${TaskViews.badge(key)}</span>`).join('')}</div>`:'';
+    return membership+begin+(compact?`<details class="work-disclosure"${expanded||running||(W.managed(t)&&stages.length>0&&lane!=='inbox'&&lane!=='done')?' open':''}><summary><span>Этапы работ</span> <small>· ${stages.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
   }
   function active(tasks){
     const a=W.current(tasks);
