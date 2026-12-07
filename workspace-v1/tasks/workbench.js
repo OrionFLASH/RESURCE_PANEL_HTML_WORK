@@ -781,7 +781,7 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${V.badge(t.stage)} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.panel(t)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button>${M.senders(t).length?`<button type="button" data-mail-task="${esc(id)}">Письмо отправителю</button>`:''}</div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${V.badge(t.stage)} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.panel(t)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">Письмо по задаче</button></div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
@@ -829,17 +829,16 @@
     mobile.addEventListener('blur',()=>{mobile.value=People.formatMobile(mobile.value);});
     form.elements.lastName.closest('label').insertAdjacentHTML('afterend',field('middleName','Отчество','maxlength="150"'));
   }
-  function draftMail(t,{assignment,person,sendersOnly=false}={}) {
-    const withMail=state.contacts.filter(p=>People.addresses(p).length);
-    const has=id=>withMail.some(p=>p.id===id);
-    const rows=M.assignments(t).filter(a=>a.status==='open'&&has(a.person));
-    const row=assignment||(person||sendersOnly?null:rows.find(a=>a.kind==='wait')||rows.find(a=>a.kind==='sent'));
-    const recipient=person||row?.person||M.senders(t).find(has);
-    if(sendersOnly&&!recipient){alert('Нет отправителя с почтовым адресом. Проверьте поле «Кто прислал» и справочник.');return;}
-    if((person||assignment)&&!has(recipient)){alert('У выбранного человека нет почтового адреса. Добавьте его в справочнике.');return;}
-    const both=row?.kind==='sent', contacts=withMail.filter(p=>!sendersOnly||M.senders(t).includes(p.id));
-    const selected=People.addresses(contacts.find(p=>p.id===recipient)).slice(0,both?2:1).join(', ');
-    const options=contacts.flatMap(p=>{
+  function draftMail(t,{assignment}={}) {
+    const assignments=M.assignments(t);
+    const participants=[...new Set([...M.senders(t),...assignments.map(a=>a.person),...(assignment?[assignment.person]:[])])];
+    const directory=new Map(state.contacts.map(p=>[p.id,p]));
+    const sent=new Set([...assignments,...(assignment?[assignment]:[])].filter(a=>a.kind==='sent').map(a=>a.person));
+    const selected=People.addressList(participants.flatMap(id=>People.addresses(directory.get(id)).slice(0,sent.has(id)?2:1)).join(',')).join(', ');
+    const missing=participants.filter(id=>!People.addresses(directory.get(id)).length).map(id=>directory.get(id)?.name||'Неизвестный участник');
+    const rows=assignments.filter(a=>a.status==='open');
+    const row=assignment||rows.find(a=>a.kind==='wait')||rows.find(a=>a.kind==='sent');
+    const options=state.contacts.flatMap(p=>{
       const values=People.addresses(p);
       return [...values.map(a=>[a,`${p.name} · ${a}`]),...(values.length>1?[[values.join(', '),`${p.name} · оба адреса`]]:[])];
     });
@@ -850,7 +849,8 @@
     const instruction=[focus,row?.due&&`Срок поручения: ${row.due}`,row&&`Статус поручения: ${assignmentStatuses[row.status]||row.status}`].filter(Boolean).join('\n');
     const context=[`Задача: ${t.title}`,`Стадия: ${M.stages[t.stage]||M.stages.inbox}`,t.project&&`Проект: ${t.project}`,t.due&&`Срок задачи: ${t.due}`,plan&&`План: ${plan}`,t.done&&`Что сделано: ${t.done.slice(0,280)}`,t.next&&t.next!==row?.text&&`Следующий шаг: ${t.next.slice(0,280)}`,t.context&&`Краткое описание: ${t.context.slice(0,420)}`].filter(Boolean).join('\n');
     const body=['Здравствуйте!',instruction,context].filter(Boolean).join('\n\n');
-    openUtility('Черновик письма',`<form id="mail-form"><label>Получатель <select name="to" required>${opt('','Выбрать адрес',selected)}${options.map(([a,label])=>opt(a,label,selected)).join('')}</select></label><label>Тема<input name="subject" value="${esc(subject)}" maxlength="180"></label><label>Текст / выбранный фрагмент<textarea name="body" rows="12" maxlength="3000">${esc(body.slice(0,3000))}</textarea></label><p class="empty">Откроется Outlook, если он выбран почтовым приложением по умолчанию. Проверьте адресатов и текст перед отправкой. Вложения добавляются вручную.</p><button class="primary">Открыть в почте ↗</button></form>`);
+    const picker=(field,label)=>`<label>${label}<select data-mail-add="${field}">${opt('','Выбрать человека и адрес')}${options.map(([a,text])=>opt(a,text)).join('')}</select></label>`;
+    openUtility('Черновик письма',`<form id="mail-form"><label>Кому<input name="to" required value="${esc(selected)}" placeholder="Адреса через запятую"></label>${missing.length?`<p class="empty">Нет адреса в справочнике: ${esc(missing.join(', '))}.</p>`:''}<div class="fields two"><label>Копия (Cc)<input name="cc" placeholder="Адреса через запятую"></label>${picker('cc','Добавить в копию из справочника')}</div><label>Тема<input name="subject" value="${esc(subject)}" maxlength="180"></label><label>Текст / выбранный фрагмент<textarea name="body" rows="9" maxlength="3000">${esc(body.slice(0,3000))}</textarea></label><p class="empty">Откроется почтовое приложение по умолчанию. Проверьте адресатов и текст; вложения добавляются вручную.</p><button class="primary">Открыть в почте ↗</button></form>`);
   }
 
   function drill(code,trigger) {
@@ -1025,7 +1025,7 @@
     else if(d.mailTask) {
       const t=get(d.mailTask);if(!t)return;
       if(d.mailRow!==undefined){const assignment=M.assignments(t)[Number(d.mailRow)];if(assignment)draftMail(t,{assignment});}
-      else draftMail(t,{sendersOnly:true});
+      else draftMail(t);
     }
     else if(d.assignmentMail!==undefined) {
       const element=b.closest('.assignment-editor'), fieldset=element.closest('fieldset');
@@ -1046,13 +1046,17 @@
       clear:()=>{ $('#search').value=''; $('#stage-filter').value=''; if(view==='board') boardFilters.reset(); render(); },
       'close-drill':()=>{ $('#drill').hidden=true; }, contacts:()=>contacts(), 'add-contact':()=>contacts('',true), 'new-contact':()=>{contacts();$('#contact-form [name=firstName]').focus();}, outlook:()=>$('#outlook-file').click(),
       'close-stat-drill':()=>{ const root=b.closest('[data-stat-view]'); root.querySelector('[data-stat-drill]').hidden=true; statTriggers.get(root)?.focus({preventScroll:true}); },
-      draft:()=>draftMail({...draft,...formValues()}),
-      'draft-sender':()=>draftMail({...draft,...formValues()},{sendersOnly:true})
+      draft:()=>draftMail({...draft,...formValues()})
     }[d.action])?.();
   });
 
   document.addEventListener('change', async e=>{
     const x=e.target;
+    if(x.dataset.mailAdd==='cc'&&x.value){
+      const field=x.form.elements.cc;
+      field.value=People.addressList(`${field.value}, ${x.value}`).join(', ');
+      x.value='';return;
+    }
     if(x.id==='work-period'){ui.workPeriod=x.value;render();$('#work-period')?.focus();return;}
     if(x.hasAttribute('data-timeline-picker')) {
       if(M.validDay(x.value)) { ui.timelineDate=x.value; render(); $('[data-timeline-picker]').focus({preventScroll:true}); }
@@ -1122,9 +1126,9 @@
         alert('Контакт сохранён.');
       }
     } else if(e.target.id==='mail-form') {
-      e.preventDefault(); const {to,subject,body}=Object.fromEntries(new FormData(e.target));
-      const uri=People.mailto(to,subject,body);
-      if(!uri) { alert('Выберите корректный почтовый адрес.'); return; }
+      e.preventDefault(); const {to,cc,subject,body}=Object.fromEntries(new FormData(e.target));
+      const uri=People.mailto(to,subject,body,cc);
+      if(!uri) { alert('Проверьте адреса в полях «Кому» и «Копия».'); return; }
       location.href=uri;
     }
   });
