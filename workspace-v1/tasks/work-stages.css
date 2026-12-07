@@ -18,6 +18,16 @@
 .work-stage header strong{overflow-wrap:anywhere;min-width:0;flex:1 0 100%}
 .work-stage header time{margin-inline-start:auto}
 .work-actions{margin-top:.35rem}
+.work-links-editor{min-width:0;margin:6px 0;padding:6px;border:1px solid var(--line);border-radius:7px}
+.work-links-editor legend,.work-links h4{font-weight:650}
+.work-links-editor [data-link-row]{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;align-items:end;gap:6px;margin:0 0 6px}
+.work-links-editor input{width:100%;min-width:0}
+.work-links-editor button{min-height:26px}
+.work-links{min-width:0;margin:6px 0}
+.work-links h4{margin:0 0 3px}
+.work-links ul{margin:0;padding-inline-start:20px}
+.work-links a{color:var(--accent);overflow-wrap:anywhere}
+@media(max-width:520px){.work-links-editor [data-link-row]{grid-template-columns:minmax(0,1fr) auto}.work-links-editor [data-link-row]>label:first-child{grid-column:1/-1}}
 .work-actions button,.work-panel>button,.work-sessions button,.work-running button{padding:3px 6px;min-height:26px;font-size:.8rem}
 .work-primary{border-color:var(--accent);color:var(--accent)}
 .work-panel>button{justify-self:start}

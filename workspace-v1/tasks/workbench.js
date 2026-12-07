@@ -586,7 +586,7 @@
         ${Object.entries(assignmentKinds).map(([kind,label])=>`<fieldset data-assignment-kind="${kind}"><legend>${label}</legend><div class="assignment-rows">${rows.filter(a=>a.kind===kind).map(assignmentRow).join('')}</div><button type="button" data-add-assignment="${kind}">Добавить строку</button></fieldset>`).join('')}
         ${select('depends','Зависит от задачи',[['','Нет зависимости'],...state.tasks.filter(t=>t.id!==draft.id).map(t=>[t.id,t.title])])}<button type="button" data-action="contacts">Добавить или изменить контакт</button>
       </div>
-      <div class="form-block"><h3>Материалы</h3><label class="file-zone" id="file-zone">Прикрепить файлы / перетащить сюда<input id="add-files" type="file" multiple></label><small>Скриншоты вставляются и через Ctrl/⌘+V. Outlook .msg: оригинал, доступный текст и извлечённые вложения. До 5 МБ на файл.</small><div id="files"></div></div>
+      <div class="form-block"><h3>Материалы</h3>${WV.linkEditor(draft.links,'Ссылки задачи')}<label class="file-zone" id="file-zone">Прикрепить файлы / перетащить сюда<input id="add-files" type="file" multiple></label><small>Скриншоты вставляются и через Ctrl/⌘+V. Outlook .msg: оригинал, доступный текст и извлечённые вложения. До 5 МБ на файл.</small><div id="files"></div></div>
       <details class="form-block"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
     setupProjectSuggestions();
     savedForm=editorSignature(); savedFiles=fileSignature();
@@ -595,6 +595,7 @@
   }
   function formValues() {
     const values=Object.fromEntries(new FormData($('#task-form')));
+    values.links=WV.linkValues($('#task-form'));
     values.senders=[...new Set(senderFields().map(field=>field.value).filter(Boolean))];
     values.assignments=[...document.querySelectorAll('#editor .assignment-editor')].map(row=>({
       kind:row.closest('fieldset').dataset.assignmentKind,
@@ -636,7 +637,9 @@
     const seen=new Set([draft.id]);
     while(dependency) { if(seen.has(dependency)) { alert('Зависимости образуют цикл.'); return; } seen.add(dependency); dependency=get(dependency,next)?.depends; }
     delete values.stage;
+    if(!M.validLinks(values.links)) { alert('Укажите полный адрес каждой ссылки: https:// или http://.'); return; }
     const item={...draft,...values,title};
+    if(!item.links.length)delete item.links;
     if(!old||item.startDate||W.managed(old))item.stageWorkflow=true;
     if(!item.startDate)delete item.startDate;
     const project=M.cleanName(item.project);
@@ -791,7 +794,7 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">Письмо по задаче</button></div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.linkList(t.links,'Ссылки задачи')}${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">Письмо по задаче</button></div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
@@ -925,10 +928,13 @@
         s.request={person,text};return true;
       }
       const title=values.get('title').trim(),plan=at('plan'),due=at('due');
+      const links=WV.linkValues(e.target);
+      if(!M.validLinks(links))return false;
       if(!title||[plan,due].some(v=>v!==undefined&&!Number.isFinite(v))||(plan!==undefined&&due!==undefined&&due<plan))return false;
       if(op==='add'||op==='begin'){
         const added=W.add(t,title,plan,due);
         if(!added)return false;
+        if(links.length)added.links=links;
         if(!quick)return true;
         return W.action(tasks,t,added.id,'start',clicked);
       }
@@ -936,10 +942,11 @@
       const now=Date.now(), sessions=s.sessions.map((period,i)=>({start:at(`sessionStart${i}`),end:period.end===null?null:at(`sessionEnd${i}`)}));
       if(sessions.some(({start,end})=>!Number.isFinite(start)||start>now||(end!==null&&(!Number.isFinite(end)||end>now||end<start))))return false;
       t.workStages=stages;s.title=title;s.sessions=sessions;
+      if(links.length)s.links=links;else delete s.links;
       for(const [k,v] of Object.entries({plan,due}))if(v===undefined)delete s[k];else s[k]=v;
       return true;
     });
-    if(!ok){const error=$('#work-error');error.hidden=false;error.textContent='Не удалось сохранить этап. Проверьте название, последовательность дат и пересечения фактического времени.';return;}
+    if(!ok){const error=$('#work-error');error.hidden=false;error.textContent='Не удалось сохранить этап. Проверьте название, адреса ссылок (https:// или http://), последовательность дат и пересечения фактического времени.';return;}
     workDialog.close();pendingWork=null;refreshWorkDetail(id);
   });
   $('#surface').addEventListener('toggle',e=>{
@@ -955,6 +962,14 @@
       if(mini&&!e.composedPath().includes(mini)) mini.open=false;
     }
     const b=e.target.closest('button'); if(!b) return; const d=b.dataset;
+    if(d.linkAdd!==undefined||d.linkRemove!==undefined){
+      const editor=b.closest('[data-link-editor]'), rows=editor.querySelector('[data-link-rows]'), form=b.closest('form');
+      if(d.linkRemove!==undefined){b.closest('[data-link-row]').remove();editor.querySelector('[data-link-add]').focus();}
+      else if(rows.children.length<M.maxLinks){rows.insertAdjacentHTML('beforeend',WV.linkRow());rows.lastElementChild.querySelector('[data-link-url]').focus();}
+      else alert(`Можно добавить не более ${M.maxLinks} ссылок.`);
+      form.dispatchEvent(new Event('input',{bubbles:true}));
+      return;
+    }
     if(d.directory){openTaskDirectory(d.directory);return;}
     if(d.workClose!==undefined){workDialog.close();return;}
     if(d.workOp){workAction(b);return;}

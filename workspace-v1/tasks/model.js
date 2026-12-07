@@ -5,6 +5,15 @@
   const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча' };
   const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса', tournament_update:'Обновление турнирв', tournament_setup:'Настройка турниров' };
   const cleanName = text => text.trim().replace(/\s+/gu,' ');
+  const maxLinks=30;
+  function linkUrl(value){
+    if(typeof value!=='string'||value.length>4096||!/^https?:\/\//i.test(value)||/[\u0000-\u001f\u007f]/u.test(value))return '';
+    try{
+      const url=new URL(value);
+      return !url.username&&!url.password&&url.href.length<=4096?url.href:'';
+    }catch{return '';}
+  }
+  const validLinks=links=>links===undefined||(Array.isArray(links)&&links.length<=maxLinks&&links.every(link=>link&&typeof link.label==='string'&&link.label.length<=160&&linkUrl(link.url)));
   const nameKey = text => cleanName(text).normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е');
   const typeChoices = state => [...Object.entries(types),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
   const DAY = 86400000;
@@ -123,6 +132,7 @@
     for (const t of s.tasks) {
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       delete t.plan;
+      if(!validLinks(t.links)||(Array.isArray(t.workStages)&&t.workStages.some(stage=>!validLinks(stage?.links))))fail();
       if (Object.hasOwn(t,'startDate') && !validDay(t.startDate)) fail();
       if (Object.hasOwn(t,'stageWorkflow') && typeof t.stageWorkflow!=='boolean') fail();
       if (Object.hasOwn(t,'type') && !typeIds.has(t.type)) fail();
@@ -178,7 +188,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, work };
+  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);
