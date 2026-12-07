@@ -22,6 +22,7 @@ test('Projects and custom task types can exist without tasks and transfer via ta
     const dialog=()=>app.getByRole('dialog',{name:'Справочник задач',exact:true});
     await type().waitFor();
     assert.equal(await type().locator('option').filter({hasText:'Инцидент'}).count(),1);
+    assert.equal(await type().locator('option[value=meeting]').textContent(),'Встреча');
     const add=async (button,name)=>{
       await app.getByRole('button',{name:button,exact:true}).click();
       await dialog().getByLabel('Название',{exact:true}).fill(name);
