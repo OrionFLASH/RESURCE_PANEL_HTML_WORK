@@ -315,13 +315,33 @@
     return { presets, max: useTiles ? 92 : 58, columns: Infinity, flow: useTiles ? "row" : "column" };
   }
 
-  function fitAllSections(total,width,height){
+  function fitAllSections(total,width,height,sectionLayout){
+    if (sectionLayout) {
+      const {sizes, minWidth, padding, heading, headingGap, groupGap, tileGap, minRow} = sectionLayout;
+      const frame = (padding + 1) * 2; // Include the border on both sides.
+      const columns = Math.max(1, Math.floor((width - frame + tileGap) / (minWidth + tileGap)));
+      const rows = sizes.reduce((sum, size) => sum + Math.ceil(size / columns), 0);
+      const reserved = sizes.length * (frame + heading + headingGap) +
+        Math.max(0, rows - sizes.length) * tileGap + Math.max(0, sizes.length - 1) * groupGap;
+      const rowHeight = Math.max(minRow, Math.min(68, Math.floor((height - reserved) / (rows || 1))));
+      return {columns, capacity: Math.max(1, total), rowHeight};
+    }
     const minRow=22, maxRow=39, minWidth=width<520?112:108;
     const maxColumns=Math.max(1,Math.floor((width+gap)/(minWidth+gap)));
     const minRows=Math.max(1,Math.floor((height+gap)/(minRow+gap)));
     const columns=Math.min(maxColumns,Math.max(1,Math.ceil(total/minRows)));
     const rows=Math.max(1,Math.ceil(total/columns));
     return {columns,capacity:Math.max(1,total),rowHeight:Math.max(minRow,Math.min(maxRow,Math.floor((height+gap)/rows)-gap))};
+  }
+
+  function sectionGeometry(grid, entries) {
+    const css = getComputedStyle(grid);
+    const pixels = (name) => parseFloat(css.getPropertyValue("--section-" + name));
+    return {
+      sizes: entries.filter((entry) => entry.kind === "group").map((entry) => entry.size),
+      minWidth: pixels("min-width"), padding: pixels("padding"), heading: pixels("heading"),
+      headingGap: pixels("heading-gap"), groupGap: pixels("group-gap"), tileGap: pixels("tile-gap"), minRow: pixels("min-row")
+    };
   }
 
   function drawGrid(grid, config, shape, rows) {
@@ -535,9 +555,15 @@
     const grid = $("#board-grid");
     let { entries } = model;
     let config = boardConfig(model);
-    const fitEverything=model.style==='sections'||state.view==='all'||Boolean(state.section);
+    const grouped = model.style === "sections";
+    const fitEverything = grouped || state.view === "all" || Boolean(state.section);
     board.toggleAttribute('data-fit-all',fitEverything);
-    let shape = fitEverything?fitAllSections(entries.length,board.clientWidth,board.clientHeight):fit(entries.length,board.clientWidth,board.clientHeight,config.presets,config.max,config.columns);
+    // Apply the section gutter before measuring the width, so scrolling cannot change the row count.
+    grid.dataset.style = model.style || "catalog";
+    const sectionLayout = grouped ? sectionGeometry(grid, entries) : null;
+    const width = grouped ? grid.getBoundingClientRect().width : board.clientWidth;
+    let shape = fitEverything ? fitAllSections(entries.length, width, board.clientHeight, sectionLayout) :
+      fit(entries.length, width, board.clientHeight, config.presets, config.max, config.columns);
     if (model.plain && entries.length > shape.capacity) {
       entries = model.plain;
       shape = fit(entries.length, board.clientWidth, board.clientHeight, config.presets, config.max, config.columns);
@@ -557,12 +583,12 @@
     const shown = entries.slice(start, start + shape.capacity);
     const rows = Math.ceil(shown.length / shape.columns);
     drawGrid(grid, config, shape, rows);
-    grid.dataset.style = model.style || "catalog";
+    grid.toggleAttribute("data-short-section-rows", grouped && shape.rowHeight < 36);
     grid.toggleAttribute('data-fit-all',fitEverything);
     if(fitEverything)grid.style.setProperty('--fit-font',Math.max(11,Math.min(14,shape.rowHeight*.46))+'px');
     grid.dataset.dense = String(shape.rowHeight < 49);
     let html;
-    if(model.style==='sections'){
+    if(grouped){
       const groups=[];
       for(const item of shown){
         if(item.kind==='group')groups.push({heading:item,links:[]});

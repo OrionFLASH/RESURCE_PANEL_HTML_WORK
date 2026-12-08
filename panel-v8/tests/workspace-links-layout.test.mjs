@@ -1,5 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {cp,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,relative} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
 test('Catalog refits after returning from tasks, notes, and backups at a changed viewport',async()=>{
@@ -171,4 +175,107 @@ test('Returning from Kanban keeps route cards and All sections at their visible 
   await allSections.click();
   assert.equal(await cardHeight('.catalog-group [data-catalog-link]'),sectionCardHeight);
  }finally{await browser.close();}
+});
+
+test('Report 001: grouped working links use the available height after returning from Tasks',async t=>{
+ const source=fileURLToPath(new URL('../../workspace-v1/',import.meta.url));
+ const root=await mkdtemp(join(tmpdir(),'catalog-layout-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ await cp(source,root,{recursive:true,filter:path=>{
+  const [dir,file]=relative(source,path).split(/[/\\]/);
+  return !/^\.navigator-data$|^_node-probe-|^node-probe\.cjs$|^__pycache__$/.test(dir)&&
+    (dir!=='data'||!file||file==='demo-data.js');
+ }});
+ const sizes=[14,14,14,14,16,16];
+ const sections=sizes.map((_,i)=>({id:`fixture-${i}`,name:`Test section ${i+1}`,icon:'layers'}));
+ const links=sections.flatMap(({id},i)=>Array.from({length:sizes[i]},(_,j)=>({
+  id:`${id}-link-${j}`,section:id,title:`Example resource ${i+1}.${j+1} with a longer title`,
+  url:`https://example.invalid/${i}/${j}`,icon:'link',env:j<8?'PROM':'PSI',
+  seg:j%2?'ALPHA':'SIGMA',fav:j<2,meet:i===0&&j>=8&&j<11,
+ })));
+ const fixture={
+  'links.js':['RP_LINKS',{sections,links}],
+  'display-settings.js':['RELIEF_DISPLAY_SETTINGS',{format:'relief-display-settings-v1',values:{style:'relief-bay',theme:'dark',rp_groups:[]}}],
+  'tasks-data.js':['RELIEF_TASKS_FILE',null],
+  'notes-data.js':['RELIEF_NOTES_FILE',null],
+  'contacts-data.js':['RELIEF_CONTACTS_FILE',null],
+ };
+ await Promise.all(Object.entries(fixture).map(([name,[key,value]])=>
+  writeFile(join(root,'data',name),`window.${key} = ${JSON.stringify(value)};\n`)));
+ const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+ t.after(()=>browser.close());
+ const desktop={width:1862,height:916};
+ const page=await browser.newPage({viewport:desktop});
+ page.setDefaultTimeout(5000);
+ const errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
+ await page.route(/^https?:\/\//,route=>route.abort());
+ await page.goto(pathToFileURL(join(root,'index.html')).href+'?mode=work');
+ const allSections=page.locator('#link-sections [data-id=""]');
+ const grid=page.locator('#board-grid');
+ const board=page.locator('#board-body');
+ const task=page.locator('#tasks-nav > summary');
+ const linksSummary=page.locator('#links-nav > summary');
+ const measure=async()=>{
+  await grid.waitFor();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  return grid.evaluate(el=>{
+   const pane=el.parentElement;
+   const groups=[...el.querySelectorAll('.catalog-group')];
+   const cards=groups.flatMap(group=>[...group.querySelectorAll('[data-catalog-link]')]);
+   const hidden=cards.filter(card=>{
+    const rect=card.getBoundingClientRect();
+    const title=card.querySelector('.item-name').getBoundingClientRect();
+    const group=card.closest('.catalog-group').getBoundingClientRect();
+    return rect.right>group.right+1||rect.bottom>group.bottom+1||title.width<72||title.top<rect.top-1||title.bottom>rect.bottom+1;
+   });
+   return {groups:groups.map(group=>{
+    const section=group.querySelector('h2').dataset.section;
+    const tiles=[...group.querySelectorAll('[data-catalog-link]')];
+    return {section,ids:tiles.map(card=>card.dataset.catalogLink),matching:tiles.every(card=>card.dataset.section===section)};
+   }),row:Math.min(...cards.map(card=>card.getBoundingClientRect().height)),escaped:hidden.length,
+   height:pane.clientHeight,occupied:el.offsetHeight,scrollHeight:pane.scrollHeight,
+   overflow:getComputedStyle(pane).overflowY,horizontal:pane.scrollWidth-pane.clientWidth};
+  });
+ };
+ const expectGroups=(layout,visible)=>{
+  assert.deepEqual(layout.groups,sections.map(({id})=>({section:id,matching:true,ids:visible.filter(link=>link.section===id).map(link=>link.id)})));
+  assert.equal(layout.escaped,0);
+  assert.ok(layout.horizontal<=1);
+ };
+ await allSections.click();
+ const full=await measure();
+ expectGroups(full,links);
+ assert.ok(full.row>=34&&full.occupied>=full.height*.9&&full.scrollHeight<=full.height+1,JSON.stringify(full));
+ await page.locator('#filter-button').click();
+ await page.locator('#fEnv [data-val="PROM"]').click();
+ await page.keyboard.press('Escape');
+ const visible=links.filter(link=>link.env==='PROM');
+ const filtered=await measure();
+ expectGroups(filtered,visible);
+ assert.ok(filtered.row>=54&&filtered.row>full.row&&filtered.occupied>=filtered.height*.85&&filtered.scrollHeight<=filtered.height+1,JSON.stringify(filtered));
+ await task.click();
+ await page.frameLocator('#tasks-pane').getByRole('heading',{name:'Канбан',exact:true}).waitFor();
+ await linksSummary.click();
+ assert.deepEqual(await measure(),filtered);
+ for(const [viewport,minRow] of [[{width:390,height:844},40],[{width:1100,height:430},34]]){
+  await task.click();
+  await page.setViewportSize(viewport);
+  await allSections.click();
+  const small=await measure();
+  expectGroups(small,visible);
+  assert.ok(small.row>=minRow&&small.overflow==='auto'&&small.scrollHeight>small.height,JSON.stringify(small));
+  const tail=grid.locator(`[data-catalog-link="${visible.at(-1).id}"]`);
+  assert.ok(await board.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop>0;}));
+  await tail.scrollIntoViewIfNeeded();
+  const [paneRect,tailRect]=await Promise.all([board.boundingBox(),tail.boundingBox()]);
+  assert.ok(tailRect.y+tailRect.height<=paneRect.y+paneRect.height+1);
+ }
+ await task.click();
+ await page.setViewportSize(desktop);
+ await linksSummary.click();
+ assert.deepEqual(await measure(),filtered);
+ assert.equal(await allSections.getAttribute('aria-pressed'),'true');
+ assert.deepEqual(errors,[]);
 });
