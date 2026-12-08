@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
+const {isDeepStrictEqual} = require('node:util');
 
 const host = '127.0.0.1';
 const root = fs.realpathSync.native(__dirname);
@@ -13,14 +14,21 @@ const legacyDataDir = path.join(root, '.navigator-data');
 const backupDir = path.join(dataDir, 'backups');
 const attachmentDir = path.join(dataDir, 'attachments');
 const statePath = path.join(dataDir, 'state.json');
+const manifestPath = path.join(dataDir, 'manifest.json');
+const recordsDir = path.join(dataDir, 'records');
 const installationPath = path.join(dataDir, 'installation.json');
 const runtimePath = path.join(dataDir, 'runtime.json');
 const staticFiles = new Set(require('./server-support/static.json'));
 const mime = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'};
 const keys = new Set(['tasks', 'notes', 'links', 'settings', 'reports', 'preferences']);
+const taskParts = ['tasks-active', 'tasks-closed', 'task-order'];
+const partKeys = new Set([...keys].filter(key => key !== 'tasks').concat('tasks-meta', 'contacts', taskParts));
 const backupId = /^\d{4}(?:-\d{2}){2}T\d{9}Z-[a-f0-9]{16}$/;
 const maxBody = 128 * 1024 * 1024;
 const maxBlob = maxBody / 4 * 3;
+const maxManifest = 16 * 1024;
+// Python can escape a two-byte UTF-8 code point as six ASCII bytes.
+const maxRecord = 3 * maxBody + 1;
 const blobKey = '_navigatorBlob';
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
 const api = '/__navigator/';
@@ -34,6 +42,9 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const owns = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const revision = value => Number.isSafeInteger(value) && value >= 0;
 const parse = bytes => JSON.parse(decoder.decode(bytes));
+const json = value => Buffer.from(JSON.stringify(value));
+const timestamp = value => value === null || (typeof value === 'string' &&
+  /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value)));
 const hex = () => crypto.randomBytes(8).toString('hex');
 const now = () => new Date().toISOString();
 
@@ -53,18 +64,31 @@ function validValue(value, depth) {
   return true;
 }
 
-function readLocalJson(file) {
+function readLocalBytes(file, max = Infinity) {
   if (!fs.lstatSync(file).isFile() || !samePath(fs.realpathSync.native(file), file)) {
     throw new Error('Navigator document must be a regular local file');
   }
-  return parse(fs.readFileSync(file));
+  const {O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0} = fs.constants;
+  const fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const info = fs.fstatSync(fd);
+    if (!info.isFile() || info.size > max) throw new Error('Invalid Navigator document size or type');
+    // Read only the size we checked, even if a damaged file grows during the read.
+    const bytes = Buffer.allocUnsafe(info.size);
+    for (let offset = 0; offset < bytes.length;) {
+      const count = fs.readSync(fd, bytes, offset, bytes.length - offset, null);
+      if (!count) throw new Error('Navigator document changed while reading');
+      offset += count;
+    }
+    if (fs.readSync(fd, Buffer.allocUnsafe(1), 0, 1, null)) throw new Error('Navigator document changed while reading');
+    return bytes;
+  } finally { fs.closeSync(fd); }
 }
 
-function readState(file = statePath) {
-  const state = readLocalJson(file);
-  if (!object(state) || state.version !== 1 || !revision(state.revision) || !validData(state.data) ||
-      !(state.updatedAt === null || (typeof state.updatedAt === 'string' &&
-        /^\d{4}-\d\d-\d\dT/.test(state.updatedAt) && Number.isFinite(Date.parse(state.updatedAt))))) {
+function readLocalJson(file, max) { return parse(readLocalBytes(file, max)); }
+
+function legacyState(state) {
+  if (!object(state) || state.version !== 1 || !revision(state.revision) || !validData(state.data) || !timestamp(state.updatedAt)) {
     throw new Error('Invalid Navigator state document');
   }
   return {version: 1, revision: state.revision, updatedAt: state.updatedAt, data: state.data};
@@ -110,6 +134,150 @@ function durableReplace(file, bytes) {
 function writeJson(file, value) { durableReplace(file, `${JSON.stringify(value)}\n`); }
 
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+function validateManifest(manifest) {
+  if (!object(manifest) || manifest.version !== 2 || !revision(manifest.revision) || !timestamp(manifest.updatedAt) ||
+      !object(manifest.parts) || Object.keys(manifest).length !== 4 ||
+      !Object.entries(manifest.parts).every(([key, digest]) => partKeys.has(key) && typeof digest === 'string' &&
+        digest.length === 64 && /^[a-f0-9]{64}$/.test(digest))) {
+    throw new Error('Invalid Navigator manifest');
+  }
+  const {parts} = manifest;
+  const taskCount = taskParts.filter(key => owns(parts, key)).length;
+  if ((taskCount !== 0 && taskCount !== taskParts.length) ||
+      ((taskCount || owns(parts, 'contacts')) && !owns(parts, 'tasks-meta'))) {
+    throw new Error('Invalid Navigator manifest layout');
+  }
+  return manifest;
+}
+
+const terminal = status => status === 'done' || status === 'cancelled';
+function closedTask(task) {
+  if (!object(task)) return false;
+  // Same managed flag as work-model.js; an absent workflow is virtually ready.
+  if (task.stageWorkflow !== true && !task.startDate && !task.workStages) return terminal(task.stage);
+  return Array.isArray(task.workStages) && task.workStages.every(stage => object(stage) && terminal(stage.status));
+}
+
+function splitParts(data) {
+  const parts = Object.create(null);
+  for (const [key, value] of Object.entries(data)) {
+    if (key !== 'tasks') {
+      parts[key] = value;
+      continue;
+    }
+    const meta = {...value};
+    parts['tasks-meta'] = meta;
+    if (Array.isArray(value.tasks)) {
+      delete meta.tasks;
+      const active = [], closed = [], order = [];
+      for (const task of value.tasks) {
+        if (closedTask(task)) {
+          // When all rows are active the empty order array is sufficient.
+          if (!closed.length) {
+            order.length = active.length;
+            order.fill(0);
+          }
+          closed.push(task);
+          order.push(1);
+        } else {
+          active.push(task);
+          if (closed.length) order.push(0);
+        }
+      }
+      parts['tasks-active'] = active;
+      parts['tasks-closed'] = closed;
+      parts['task-order'] = order;
+    }
+    if (Array.isArray(value.contacts)) {
+      delete meta.contacts;
+      parts.contacts = value.contacts;
+    }
+  }
+  return parts;
+}
+
+function joinParts(manifest, parts) {
+  const invalid = () => { throw new Error('Invalid Navigator record layout'); };
+  const data = {};
+  const splitTasks = owns(parts, 'tasks-active');
+  const splitContacts = owns(parts, 'contacts');
+  for (const [key, value] of Object.entries(parts)) {
+    if (key === 'tasks-meta') {
+      if (!object(value) || Array.isArray(value.tasks) || Array.isArray(value.contacts)) invalid();
+      const tasks = {...value};
+      if (splitTasks) {
+        const {'tasks-active': active, 'tasks-closed': closed, 'task-order': order} = parts;
+        if (owns(value, 'tasks') || ![active, closed, order].every(Array.isArray)) invalid();
+        if (order.length === 0 && closed.length === 0) tasks.tasks = active;
+        else {
+          if (order.length !== active.length + closed.length) invalid();
+          let a = 0, c = 0;
+          tasks.tasks = order.map(marker => {
+            if (marker === 0 && a < active.length) return active[a++];
+            if (marker === 1 && c < closed.length) return closed[c++];
+            return invalid();
+          });
+        }
+      }
+      if (splitContacts) {
+        if (owns(value, 'contacts') || !Array.isArray(parts.contacts)) invalid();
+        tasks.contacts = parts.contacts;
+      }
+      data.tasks = tasks;
+    } else if (keys.has(key)) data[key] = value;
+  }
+  if (!validData(data)) invalid();
+  return {version: 1, revision: manifest.revision, updatedAt: manifest.updatedAt, data};
+}
+
+const recordPath = (key, digest) => path.join(recordsDir, `${key}-${digest}.json`);
+function readRecord(key, digest) {
+  const bytes = readLocalBytes(recordPath(key, digest), maxRecord);
+  if (sha256(bytes) !== digest) throw new Error('Invalid Navigator record checksum');
+  return parse(bytes);
+}
+
+function readSnapshot(manifest) {
+  const refs = Object.entries(manifest.parts);
+  if (refs.length) requirePrivateDirectory(recordsDir);
+  const parts = Object.create(null);
+  for (const [key, digest] of refs) parts[key] = readRecord(key, digest);
+  return {manifest, parts, state: joinParts(manifest, parts)};
+}
+
+function currentSnapshot() {
+  return readSnapshot(validateManifest(readLocalJson(manifestPath, maxManifest)));
+}
+
+function stageSnapshot(state, reusable = []) {
+  requirePrivateDirectory(recordsDir);
+  const manifest = {version: 2, revision: state.revision, updatedAt: state.updatedAt, parts: {}};
+  const parts = Object.create(null);
+  for (const [key, value] of Object.entries(splitParts(state.data))) {
+    const old = reusable.find(snapshot => snapshot.parts && owns(snapshot.parts, key) &&
+      isDeepStrictEqual(snapshot.parts[key], value));
+    if (old) {
+      manifest.parts[key] = old.manifest.parts[key];
+      parts[key] = old.parts[key];
+      continue;
+    }
+    const bytes = Buffer.from(`${JSON.stringify(value)}\n`);
+    if (bytes.length > maxRecord) throw new Error('Navigator record is too large');
+    const digest = sha256(bytes);
+    const file = recordPath(key, digest);
+    // The workspace lock and synchronous transaction serialize all writers.
+    const exists = fs.lstatSync(file, {throwIfNoEntry: false});
+    if (!exists) durableReplace(file, bytes);
+    parts[key] = readRecord(key, digest);
+    if (exists) syncDirectory(recordsDir);
+    manifest.parts[key] = digest;
+  }
+  const bytes = Buffer.from(`${JSON.stringify(manifest)}\n`);
+  if (bytes.length > maxManifest) throw new Error('Navigator manifest is too large');
+  const wire = json(toWire(joinParts(validateManifest(parse(bytes)), parts)));
+  return {bytes, wire};
+}
+
 // UTF-16LE code units match Python's surrogatepass encoding even for older imported IDs.
 const safeId = id => `id-${sha256(Buffer.from(id, 'utf16le')).slice(0, 32)}`;
 const isId = id => typeof id === 'string' && id.length > 0;
@@ -203,14 +371,25 @@ function initialize() {
   }
   makePrivateDirectory(dataDir);
   makePrivateDirectory(backupDir);
-  let state;
-  try { state = readState(); } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    writeJson(statePath, {version: 1, revision: 0, updatedAt: null, data: {}});
+  if (fs.lstatSync(manifestPath, {throwIfNoEntry: false})) {
+    // An unreadable manifest, chunk or attachment is corruption, not an absent database.
+    transformAttachments(currentSnapshot().state.data, 'verify');
+    makePrivateDirectory(recordsDir);
     return;
   }
-  // Missing blobs must fail startup, never be mistaken for an absent state.json.
-  transformAttachments(state.data, 'verify');
+  if (fs.lstatSync(recordsDir, {throwIfNoEntry: false})) {
+    requirePrivateDirectory(recordsDir);
+    const records = fs.opendirSync(recordsDir);
+    try {
+      // Even a surviving state.json may be stale. Restore a known-good manifest on a copy.
+      if (records.readSync()) throw new Error('Navigator manifest is missing but records exist; restore a known-good manifest on a copy before retrying');
+    } finally { records.closeSync(); }
+  }
+  const state = fs.lstatSync(statePath, {throwIfNoEntry: false})
+    ? legacyState(readLocalJson(statePath)) : {version: 1, revision: 0, updatedAt: null, data: {}};
+  makePrivateDirectory(recordsDir);
+  const migrated = {...state, data: transformAttachments(state.data, 'disk')};
+  durableReplace(manifestPath, stageSnapshot(migrated).bytes);
 }
 
 function loadInstallationId() {
@@ -227,43 +406,53 @@ function loadInstallationId() {
   return id;
 }
 
-function archive(stored) {
+function archive(manifest) {
   requirePrivateDirectory(backupDir);
   const stamp = now().replace(/[:.]/g, '');
-  writeJson(path.join(backupDir, `${stamp}-${hex()}.json`), stored);
+  writeJson(path.join(backupDir, `${stamp}-${hex()}.json`), manifest);
 }
 
-function archived(id) {
+function archived(id, metadataOnly = false) {
   if (typeof id !== 'string' || id.length !== 38 || !backupId.test(id)) fail(404, 'Backup not found');
   const file = path.join(backupDir, `${id}.json`);
+  let document;
   try {
-    if (!fs.lstatSync(file).isFile()) fail(404, 'Backup not found');
-    return readState(file);
+    const info = fs.lstatSync(file);
+    if (!info.isFile()) fail(404, 'Backup not found');
+    document = readLocalJson(file);
+    if (document?.version === 2 && info.size > maxManifest) throw new Error('Invalid Navigator backup manifest size');
   } catch (error) {
     if (error.code === 'ENOENT') fail(404, 'Backup not found');
     throw error;
   }
+  // Missing chunks are not a missing backup. Listing never opens a manifest's records.
+  if (document?.version === 2) {
+    const manifest = validateManifest(document);
+    return metadataOnly ? manifest : readSnapshot(manifest);
+  }
+  const state = legacyState(document);
+  return metadataOnly ? state : {state};
 }
 
 function backups() {
   const files = fs.readdirSync(backupDir, {withFileTypes: true});
   return files.filter(file => file.isFile() && file.name.endsWith('.json') && backupId.test(file.name.slice(0, -5)))
     .map(file => file.name.slice(0, -5)).sort().reverse().map(id => {
-      const {revision, updatedAt} = archived(id);
+      const {revision, updatedAt} = archived(id, true);
       return {id, updatedAt, revision};
     });
 }
 
-function commit(previous, data, {merge = false, stored = false} = {}) {
+function commit(previous, data, {merge = false, source} = {}) {
   if (!validData(data)) fail(400, 'Invalid Navigator datasets');
-  if (previous.revision === Number.MAX_SAFE_INTEGER) fail(409, 'Navigator revision limit reached');
-  const next = transformAttachments(data, stored ? 'disk' : 'input');
-  const prior = {...previous, data: transformAttachments(previous.data, 'disk')};
-  const state = {version: 1, revision: previous.revision + 1, updatedAt: now(), data: merge ? {...prior.data, ...next} : next};
-  const wire = toWire(state);
-  archive(prior);
-  writeJson(statePath, state);
-  return wire;
+  if (previous.state.revision === Number.MAX_SAFE_INTEGER) fail(409, 'Navigator revision limit reached');
+  const next = transformAttachments(data, source ? 'disk' : 'input');
+  transformAttachments(previous.state.data, 'verify');
+  const state = {revision: previous.state.revision + 1, updatedAt: now(), data: merge ? {...previous.state.data, ...next} : next};
+  const staged = stageSnapshot(state, source ? [previous, source] : [previous]);
+  archive(previous.manifest);
+  durableReplace(manifestPath, staged.bytes);
+  return staged.wire;
 }
 
 function header(req, name) {
@@ -364,7 +553,7 @@ async function main() {
       const read = req.method === 'GET' || head;
       if (url === '/server-bootstrap.js') {
         if (!read) fail(405, 'Method not allowed');
-        const state = toWire(readState());
+        const state = toWire(currentSnapshot().state);
         return send(res, 200, bootstrap(state, status(state), token), 'text/javascript', head);
       }
       if (!url.startsWith(api)) {
@@ -373,10 +562,10 @@ async function main() {
       }
       const route = url.slice(api.length);
       if (read) {
-        if (route === 'state') return send(res, 200, toWire(readState()), undefined, head);
-        if (route === 'status') return send(res, 200, status(readState()), undefined, head);
+        if (route === 'state') return send(res, 200, toWire(currentSnapshot().state), undefined, head);
+        if (route === 'status') return send(res, 200, status(currentSnapshot().state), undefined, head);
         if (route === 'backups') return send(res, 200, {backups: backups()}, undefined, head);
-        if (route.startsWith('backups/')) return send(res, 200, toWire(archived(route.slice(8))), undefined, head);
+        if (route.startsWith('backups/')) return send(res, 200, toWire(archived(route.slice(8)).state), undefined, head);
         if (route === 'restore' || route === 'stop') fail(405, 'Method not allowed');
         fail(404, 'Not found');
       }
@@ -392,19 +581,19 @@ async function main() {
         const input = await body(req);
         if (stopping) fail(503, 'Navigator server is stopping');
         if (!revision(input.revision)) fail(400, 'Invalid revision');
-        const current = readState();
-        if (input.revision !== current.revision) fail(409, 'Stale revision');
+        const current = currentSnapshot();
+        if (input.revision !== current.state.revision) fail(409, 'Stale revision');
         // No asynchronous work from the revision check through writing the new state.
         if (change) {
           return send(res, 200, commit(current, input.changes, {merge: true}));
         }
         if (owns(input, 'id') === owns(input, 'data')) fail(400, 'Supply exactly one of id and data');
-        const stored = owns(input, 'id');
-        return send(res, 200, commit(current, stored ? archived(input.id).data : input.data, {stored}));
+        const source = owns(input, 'id') ? archived(input.id) : undefined;
+        return send(res, 200, commit(current, source ? source.state.data : input.data, {source}));
       }
-      const current = readState();
-      const wire = toWire(current);
-      if (snapshot) archive({...current, data: transformAttachments(current.data, 'disk')});
+      const current = currentSnapshot();
+      const wire = json(toWire(current.state));
+      if (snapshot) archive(current.manifest);
       if (stop) { stopping = true; res.once('finish', close); }
       send(res, 200, wire);
     } catch (error) {
