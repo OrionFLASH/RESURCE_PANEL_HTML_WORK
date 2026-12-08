@@ -34,7 +34,6 @@
 .work-sessions{margin-top:.4rem}
 .work-sessions ol,.work-day ol{margin:.35rem 0;padding-left:1.4rem}
 .work-sessions li+li,.work-day li+li{margin-top:.25rem}
-#editor-body>#editor-work{grid-column:1/-1}
 #editor-work .work-stage-list{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
 #work-dialog{width:min(480px,calc(100vw - 24px))}
 #work-stage-form{display:grid;gap:.6rem;padding:.75rem}

@@ -57,3 +57,51 @@ test('FHD uses lighter type and tighter controls without scaling the workspace',
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 });
+
+test('The task team stays next to the context and assignment fields align on desktop and phone',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950}});
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(entry.href+'?mode=demo#demo-editor');
+    const app=page.frameLocator('#tasks-pane');
+    const form=app.locator('#editor-body');
+    await form.getByRole('button',{name:'Добавить участника'}).click();
+    await form.getByLabel('Участник',{exact:true}).selectOption('p1');
+    const layout=()=>form.evaluate(el=>{
+      const box=selector=>{const {top,bottom,left,right,width,height}=el.querySelector(selector).getBoundingClientRect();return {top,bottom,left,right,width,height};};
+      return {context:box('#editor-context'),team:box('#editor-team'),responsibilities:box('.assignment-block')};
+    });
+    const start=await layout();
+    const group=form.locator('[data-assignment-kind=sent]');
+    for(const person of ['p2','p3','p4']){
+      await group.getByRole('button',{name:'Добавить строку'}).click();
+      const row=group.locator('.assignment-editor').last();
+      await row.getByLabel('Ответственный',{exact:true}).selectOption(person);
+      await row.getByLabel('Что нужно сделать',{exact:true}).fill('Сверить данные перед публикацией');
+    }
+    const after=await layout();
+    assert.ok(after.responsibilities.height>start.responsibilities.height);
+    assert.ok(Math.abs(after.context.top-after.responsibilities.top)<=1);
+    assert.ok(after.team.top-after.context.bottom<=12 && after.team.top>=after.context.bottom);
+    assert.ok(Math.abs((after.team.top-after.context.top)-(start.team.top-start.context.top))<=1);
+    const row=group.locator('.assignment-editor').first();
+    for(const width of [1440,1280,390]){
+      await page.setViewportSize({width,height:900});
+      const fields=await row.evaluate(el=>{
+        const rect=selector=>{const {top,left,right,width,height}=el.querySelector(selector).getBoundingClientRect();return {top,left,right,width,height};};
+        return {due:rect('[data-assignment-field=due]'),status:rect('[data-assignment-field=status]'),
+          mail:rect('[data-assignment-mail]'),button:rect('[data-person-create]'),scrollWidth:el.scrollWidth,clientWidth:el.clientWidth};
+      });
+      assert.ok(Math.abs(fields.due.top-fields.status.top)<=1 && fields.due.right<=fields.status.left,JSON.stringify({width,fields}));
+      assert.ok(Math.abs(fields.due.height-fields.status.height)<=1,JSON.stringify({width,fields}));
+      assert.ok(fields.mail.width>=24&&fields.mail.width<=44&&fields.button.width<=44,JSON.stringify({width,fields}));
+      assert.ok(fields.scrollWidth<=fields.clientWidth+1,JSON.stringify({width,fields}));
+    }
+    await row.getByRole('button',{name:'Письмо по поручению'}).click();
+    await app.getByRole('dialog',{name:'Черновик письма'}).waitFor();
+    await app.getByRole('button',{name:'Закрыть данные'}).click();
+    await row.getByRole('button',{name:'Убрать строку'}).click();
+    assert.equal(await group.locator('.assignment-editor').count(),2);
+  }finally{await browser.close();}
+});

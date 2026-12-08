@@ -496,6 +496,16 @@
   window.addEventListener('blur',endBoardDrag);
   document.addEventListener('keydown',e=>{if(e.key==='Escape')endBoardDrag();});
   document.addEventListener('click',e=>{if(blockBoardClick){e.preventDefault();e.stopImmediatePropagation();}},true);
+  const editorIcons={
+    add:'M12 5v14M5 12h14',
+    personAdd:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M20 8v6m-3-3h6M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+    contact:'M4 4h16v16H4zM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM7 18a5 5 0 0 1 10 0',
+    remove:'m6 6 12 12M18 6 6 18',
+    mail:'M3 5h18v14H3zM3 6l9 7 9-7'
+  };
+  function editorIcon(action,label,icon,attrs=''){
+    return `<button type="button" class="editor-icon" ${action} aria-label="${label}" title="${label}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${editorIcons[icon]}"/></svg></button>`;
+  }
   const pendingTeamContacts=new Map(), importedTeamIds=new Map();
   function contactOptions(selected,team=false) {
     const people=team?[...state.contacts,...pendingTeamContacts.values()]:state.contacts;
@@ -506,9 +516,9 @@
   }
   const teamFields=()=>[...document.querySelectorAll('[data-team-picker]')];
   function teamRow(person=''){
-    return `<div class="sender-row" data-team-row><label>Участник<select data-contact-picker data-team-picker aria-label="Участник">${contactOptions(person,true)}</select></label>
-      <button type="button" data-person-create>Новый контакт</button><button type="button" data-team-contact${person?'':' disabled'}>Проверить контакт</button>
-      <button type="button" data-remove-team>Убрать из команды</button><small data-team-new-label${pendingTeamContacts.has(person)?'':' hidden'}>Новый контакт · сохранится вместе с задачей</small></div>`;
+    return `<div class="sender-row" data-team-row><select data-contact-picker data-team-picker aria-label="Участник">${contactOptions(person,true)}</select>
+      <div class="editor-row-actions">${editorIcon('data-person-create','Новый контакт','personAdd')}${editorIcon('data-team-contact','Проверить контакт','contact',person?'':'disabled')}${editorIcon('data-remove-team','Убрать из команды','remove')}</div>
+      <small data-team-new-label${pendingTeamContacts.has(person)?'':' hidden'}>Новый контакт · сохранится вместе с задачей</small></div>`;
   }
   function updateTeamRow(field){
     const row=field.closest('[data-team-row]');
@@ -551,7 +561,8 @@
     for(const id of members)addTeamMember(id);
   }
   function senderRow(person=''){
-    return `<div class="sender-row"><label>Отправитель<select data-contact-picker aria-label="Отправитель">${contactOptions(person)}</select></label><button type="button" data-person-create>Новый отправитель</button><button type="button" data-remove-sender>Убрать строку</button></div>`;
+    return `<div class="sender-row"><select data-contact-picker aria-label="Отправитель">${contactOptions(person)}</select>
+      <div class="editor-row-actions">${editorIcon('data-person-create','Новый отправитель','personAdd')}${editorIcon('data-remove-sender','Убрать строку','remove')}</div></div>`;
   }
   const senderFields=()=>[...document.querySelectorAll('#task-senders select')];
   function addSender(person=''){
@@ -564,13 +575,16 @@
   }
   function assignmentRow({person='',text='',due='',status='open'}={}) {
     return `<div class="assignment-editor">
-      <label>Ответственный<select data-contact-picker data-assignment-field="person" aria-label="Ответственный" required>${contactOptions(person)}</select></label>
-      <button type="button" data-person-create>Новый сотрудник</button>
-      <label class="assignment-text">Что нужно сделать<textarea data-assignment-field="text" aria-label="Что нужно сделать" maxlength="100000" rows="2">\n${esc(text)}</textarea></label>
+      <div class="assignment-person">
+        <label>Ответственный<select data-contact-picker data-assignment-field="person" aria-label="Ответственный" required>${contactOptions(person)}</select></label>
+        ${editorIcon('data-person-create','Новый сотрудник','personAdd')}
+      </div>
       <label>Срок<input data-assignment-field="due" type="date" value="${esc(due)}"></label>
       <label>Статус<select data-assignment-field="status" aria-label="Статус">${Object.entries(assignmentStatuses).map(([id,label])=>opt(id,label,status)).join('')}</select></label>
-      <button type="button" data-remove-assignment>Убрать строку</button>
-      <button type="button" data-assignment-mail>Письмо по поручению</button>
+      <div class="assignment-description">
+        <label class="assignment-text">Что нужно сделать<textarea data-assignment-field="text" aria-label="Что нужно сделать" maxlength="100000" rows="2">\n${esc(text)}</textarea></label>
+        <div class="editor-row-actions">${editorIcon('data-assignment-mail','Письмо по поручению','mail')}${editorIcon('data-remove-assignment','Убрать строку','remove')}</div>
+      </div>
     </div>`;
   }
   function setupProjectSuggestions(){
@@ -629,7 +643,7 @@
     view='editor';
 
     generation++; pendingFiles=0;
-    $('#task-key').textContent=id ? `#${id.slice(0,8).toUpperCase()} · ${M.stages[draft.stage]}` : 'НОВАЯ ЗАДАЧА';
+    $('#task-key').textContent=id ? `#${id.slice(0,8).toUpperCase()} · ${M.stages[draft.stage]}` : '';
     $('#editor-title').textContent=id ? 'Редактирование задачи' : 'Новая задача';
     $('#editor-return').textContent=`Вернёт в раздел «${definitions.find(([key])=>key===origin.view)?.[2]||'Канбан'}»`;
     const select=(key,label,choices)=>`<label>${label}<select name="${key}">${choices.map(([a,b])=>opt(a,b,draft[key])).join('')}</select></label>`;
@@ -639,20 +653,42 @@
     const directoryButton=(key,label)=>`<button type="button" class="directory-add" data-directory="${key}" aria-label="${label}" title="${label}"><span aria-hidden="true">+</span></button>`;
     const projectField=`<div class="directory-field project-field"><div class="directory-caption"><label for="task-project">Проект</label>${directoryButton('project','Добавить проект')}</div><input id="task-project" name="project" maxlength="150" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-project-list" value="${esc(draft.project)}"><ul id="task-project-list" role="listbox" aria-label="Проекты из справочника и задач" hidden></ul></div>`;
     const typeField=`<div class="directory-field"><div class="directory-caption"><label for="task-type">Тип задачи</label>${directoryButton('type','Добавить тип')}</div><select id="task-type" name="type">${[['','Не указан'],...M.typeChoices(state)].map(([value,label])=>opt(value,label,draft.type)).join('')}</select></div>`;
-    const stageField=id&&!W.managed(draft)?select('stage','Стадия',Object.entries(M.stages).filter(([key])=>key!=='cancelled')):`<div><small>${id?'Стадия по этапам':'Стадия новой задачи'}</small><div data-editor-stage>${V.badge(draft.stage)}</div></div>`;
-    $('#editor-body').innerHTML=`<div class="form-block" id="editor-basics"><h3>Основное и сроки</h3>${input('title','Название','required maxlength="180"')}<div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div></div>
-      <section class="form-block" id="editor-work"></section>
-      <div class="form-block"><h3>Контекст и следующий шаг</h3><div class="fields two">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('done','Что сделано')}${area('next','Следующий шаг')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div></div>
-      <div class="form-block assignment-block"><h3>Кто за что отвечает</h3>
-        <fieldset data-sender-group><legend>Кто прислал</legend><div id="task-senders">${M.senders(draft).map(senderRow).join('')}</div><button type="button" data-add-sender>Добавить строку</button></fieldset>
-        ${Object.entries(assignmentKinds).map(([kind,label])=>`<fieldset data-assignment-kind="${kind}"><legend>${label}</legend><div class="assignment-rows">${rows.filter(a=>a.kind===kind).map(assignmentRow).join('')}</div><button type="button" data-add-assignment="${kind}">Добавить строку</button></fieldset>`).join('')}
-        ${select('depends','Зависит от задачи',[['','Нет зависимости'],...state.tasks.filter(t=>t.id!==draft.id).map(t=>[t.id,t.title])])}<button type="button" data-action="contacts">Добавить или изменить контакт</button>
-      </div>
-      <section class="form-block" aria-labelledby="task-team-title"><h3 id="task-team-title" tabindex="-1">Команда задачи</h3>
-        <div id="task-team">${M.teamMembers(draft).map(teamRow).join('')}</div><button type="button" data-add-team>Добавить участника</button>
+    const stageField=id&&!W.managed(draft)?select('stage','Стадия',Object.entries(M.stages).filter(([key])=>key!=='cancelled')):`<div class="editor-stage-field"><span>${id?'Стадия по этапам':'Стадия новой задачи'}</span><div data-editor-stage>${V.badge(draft.stage)}</div></div>`;
+    const roleGroup=(attrs,label,add,content)=>`<fieldset ${attrs}><legend class="sr">${label}</legend>
+      <div class="editor-block-heading"><span aria-hidden="true">${label}</span>${editorIcon(add,'Добавить строку','add')}</div>
+      ${content}</fieldset>`;
+    $('#editor-body').innerHTML=`
+      <section class="form-block" id="editor-basics"><h3>Основное и сроки</h3>
+        ${input('title','Название','required maxlength="180"')}
+        <div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div>
       </section>
-      <div class="form-block"><h3>Материалы</h3>${WV.linkEditor(draft.links,'Ссылки задачи')}<label class="file-zone" id="file-zone">Прикрепить файлы / перетащить сюда<input id="add-files" type="file" multiple></label><small>Скриншоты вставляются и через Ctrl/⌘+V. Outlook .msg: оригинал, доступный текст и извлечённые вложения. До 5 МБ на файл.</small><div id="files"></div></div>
-      <details class="form-block"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
+      <div class="editor-column">
+        <section class="form-block" id="editor-context"><h3>Контекст и следующий шаг</h3>
+          <div class="context-fields">${area('context','Контекст / текст письма или чата','placeholder="Вставьте исходное сообщение"')}${area('next','Следующий шаг')}${area('done','Что сделано')}${area('notes','Рабочие заметки')}${standaloneExpectation(draft)?area('expect','Что ждём без ответственного'):''}</div>
+        </section>
+        <section class="form-block" id="editor-team" aria-labelledby="task-team-title">
+          <div class="editor-block-heading"><h3 id="task-team-title" tabindex="-1">Команда задачи</h3>${editorIcon('data-add-team','Добавить участника','add')}</div>
+          <div id="task-team">${M.teamMembers(draft).map(teamRow).join('')}</div>
+        </section>
+        <section class="form-block" id="editor-materials"><h3>Материалы</h3>
+          ${WV.linkEditor(draft.links,'Ссылки задачи')}
+          <label class="file-zone" id="file-zone">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 12 6-6a4 4 0 0 1 6 6l-9 9a5 5 0 0 1-7-7l9-9m-5 7a2 2 0 0 0 3 3l6-6"/></svg>
+            <span>Прикрепить файлы</span><small>или перетащите сюда</small><input class="sr" id="add-files" type="file" aria-label="Прикрепить файлы" multiple>
+          </label>
+          <small>Скриншоты: Ctrl/⌘+V. Outlook .msg: письмо и доступные вложения. До 5 МБ на файл.</small><div id="files"></div>
+        </section>
+      </div>
+      <div class="editor-column">
+        <section class="form-block assignment-block">
+          <div class="editor-block-heading"><h3>Кто за что отвечает</h3>${editorIcon('data-action="contacts"','Добавить или изменить контакт','contact')}</div>
+          ${roleGroup('data-sender-group','Кто прислал','data-add-sender',`<div id="task-senders">${M.senders(draft).map(senderRow).join('')}</div>`)}
+          ${Object.entries(assignmentKinds).map(([kind,label])=>roleGroup(`data-assignment-kind="${kind}"`,label,`data-add-assignment="${kind}"`,`<div class="assignment-rows">${rows.filter(a=>a.kind===kind).map(assignmentRow).join('')}</div>`)).join('')}
+          ${select('depends','Зависит от задачи',[['','Нет зависимости'],...state.tasks.filter(t=>t.id!==draft.id).map(t=>[t.id,t.title])])}
+        </section>
+        <section class="form-block" id="editor-work"></section>
+      </div>
+      <details class="form-block" id="editor-history"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
     setupProjectSuggestions();
     savedForm=editorSignature(); savedFiles=fileSignature();
     showFiles(); render(); window.scrollTo(0,0); $('#editor [name="title"]').focus({preventScroll:true});
@@ -1159,7 +1195,7 @@
       }
     }
     else if(d.addAssignment) {
-      const rows=b.previousElementSibling;
+      const rows=b.closest('fieldset').querySelector('.assignment-rows');
       if(document.querySelectorAll('#editor .assignment-editor').length>=1000) { alert('Достигнут лимит числа поручений.'); return; }
       rows.insertAdjacentHTML('beforeend',assignmentRow());
       rows.lastElementChild.querySelector('select').focus();
