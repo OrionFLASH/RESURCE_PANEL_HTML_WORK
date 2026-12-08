@@ -164,6 +164,7 @@
     else if(view==='calendar'&&(previous===undefined||W.dateKey(new Date(previous))!==today))render();
     else if(view==='board'&&(previous===undefined||W.dateKey(new Date(previous))!==today||
       state.tasks.some(t=>W.lanes(t,today,previous).join()!==W.lanes(t,today,now).join())))render();
+    refreshReminder();
   }
   setInterval(refreshStages,15000);
   document.addEventListener('visibilitychange',refreshStages);
@@ -209,6 +210,7 @@
   });
   function render() {
     hideHover();
+    queueMicrotask(refreshReminder);
     const openWork=$('#work-report')?.open;
     if(openWork!==undefined)ui.workReportOpen=openWork;
     $('#work-active').innerHTML=WV.active(state.tasks);
@@ -299,7 +301,7 @@
     const drill=root.querySelector('[data-stat-drill]'), title=drill.querySelector('[data-stat-title]');
     statTriggers.set(root,trigger);
     title.textContent=selection.title;
-    drill.querySelector('[data-stat-list]').innerHTML=V.list(selection.items,t=>`<p>${t.due ? `${V.short(t.due)} · ` : ''}${esc(t.next || t.project)}</p>`);
+    drill.querySelector('[data-stat-list]').innerHTML=V.list(selection.items,t=>`<p>${M.taskDue(t) ? `${V.short(M.taskDue(t))} · ` : ''}${esc(t.next || t.project)}</p>`);
     drill.hidden=false;
     title.focus();
   }
@@ -695,7 +697,8 @@
       <section class="form-block" id="editor-basics"><h3>Основное и сроки</h3>
         ${id?`<small>Создана: ${createdTime(draft.created)}</small>`:''}
         ${input('title','Название','required maxlength="180"')}
-        <div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div>
+        <div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}</div>
+        ${reminderFields(draft)}
       </section>
       <div class="editor-column">
         <section class="form-block" id="editor-context"><h3>Контекст и следующий шаг</h3>
@@ -725,12 +728,18 @@
       </div>
       <details class="form-block" id="editor-history"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
     setupProjectSuggestions();
+    updateReminderFields();
     savedForm=editorSignature(); savedFiles=fileSignature();
     showFiles(); render(); window.scrollTo(0,0); $('#editor [name="title"]').focus({preventScroll:true});
     if(navigate) { awaitingView='editor'; send({navigate:'editor'}); }
   }
   function formValues() {
     const values=Object.fromEntries(new FormData($('#task-form')));
+    const days=values.reminderDays===undefined?null:Number(values.reminderDays);
+    values.reminder=values.reminderEnabled&&M.reminderDays.includes(days)?{days}:null;
+    if(values.reminder&&draft.reminder?.days===days&&draft.reminder.seen&&M.taskDue(values)===M.taskDue(draft))values.reminder.seen=draft.reminder.seen;
+    delete values.reminderDays;
+    delete values.reminderEnabled;
     values.links=WV.linkValues($('#task-form'));
     values.senders=[...new Set(senderFields().map(field=>field.value).filter(Boolean))];
     values.teamMembers=[...new Set(teamFields().map(field=>field.value).filter(Boolean))];
@@ -739,6 +748,55 @@
       ...Object.fromEntries([...row.querySelectorAll('[data-assignment-field]')].map(el=>[el.dataset.assignmentField,el.value]))
     }));
     return values;
+  }
+  const reminderLabels={0:'В день срока',1:'За 1 день',3:'За 3 дня',7:'За неделю',14:'За 2 недели'};
+  const reminderShort={0:'В срок',1:'−1',3:'−3',7:'−7',14:'−14'};
+  function reminderFields(task){
+    return `<div class="task-reminder-fields"><label><input type="checkbox" name="reminderEnabled"${task.reminder?' checked':''}> Напоминать о задаче</label><fieldset aria-label="Когда напомнить"${task.reminder?'':' disabled'}>${M.reminderDays.map(days=>`<label class="reminder-chip"><input type="radio" name="reminderDays" value="${days}" aria-label="${reminderLabels[days]}"${task.reminder?.days===days?' checked':''}><span title="${reminderLabels[days]}">${reminderShort[days]}</span></label>`).join('')}</fieldset><small data-reminder-date></small></div>`;
+  }
+  function updateReminderFields(){
+    const fields=$('.task-reminder-fields');if(!fields)return;
+    const form=fields.closest('form'), enabled=form.elements.reminderEnabled.checked;
+    fields.querySelector('fieldset').disabled=!enabled;
+    const values=formValues(), due=M.taskDue(values), date=M.reminderDate(values);
+    fields.querySelector('[data-reminder-date]').textContent=date?`Напоминание: ${V.short(date)}`:due&&!form.elements.due.value?'Срок совпадает с датой начала.':enabled&&!due?'Укажите срок или дату начала.':'';
+  }
+  $('#task-form').addEventListener('change',e=>{
+    if(!['reminderEnabled','reminderDays','due','startDate'].includes(e.target.name))return;
+    if(e.target.name==='reminderEnabled'&&!e.target.checked)for(const radio of e.target.form.elements.reminderDays)radio.checked=false;
+    updateReminderFields();
+  });
+  let reminderPopup, reminderKey='';
+  function refreshReminder(){
+    if(!server||!initialized)return;
+    const doc=serverDocument, now=Date.now(), today=W.dateKey(new Date(now));
+    const status=server.status();
+    const task=!doc.hidden&&(view!=='editor'||window.frameElement?.hidden)&&!doc.querySelector('dialog[open]')&&!document.querySelector('dialog[open]')&&
+      !status.conflict&&!status.offline&&state.tasks.filter(t=>M.reminderPending(t,today,now)).sort((a,b)=>M.taskDue(a).localeCompare(M.taskDue(b)))[0];
+    const lanes=task?W.lanes(task,today,now).map(lane=>M.stages[lane]).join(' · '):'';
+    const key=task?JSON.stringify([task.id,task.title,task.next,lanes,task.workStages?.map(s=>[s.title,s.status]),M.taskDue(task),task.reminder,today]):'';
+    if(key===reminderKey)return;
+    reminderKey=key;
+    reminderPopup?.remove();
+    if(!task)return;
+    reminderPopup=doc.createElement('aside');
+    reminderPopup.className='navigator-task-reminder';reminderPopup.setAttribute('role','region');reminderPopup.setAttribute('aria-label','Напоминание о задаче');
+    reminderPopup.innerHTML=`<div role="status"><strong>${M.reminderIcon} Напоминание о задаче</strong><h2>${esc(task.title)}</h2><p>${esc(lanes)} · Срок: ${esc(V.short(M.taskDue(task)))}</p>${task.next?`<p>${esc(task.next.slice(0,240))}</p>`:''}${task.workStages?.length?`<ul>${task.workStages.slice(0,5).map(s=>`<li>${esc(s.title)} — ${esc(W.statuses[s.status])}</li>`).join('')}${task.workStages.length>5?`<li>Ещё этапов: ${task.workStages.length-5}</li>`:''}</ul>`:''}</div><div class="navigator-reminder-actions"><button type="button" class="control" data-reminder-ack>Понятно</button>${M.reminderOptions(task,today).map(days=>`<button type="button" class="control" data-reminder-later="${days}">${days===0?'Напомнить в день срока':`Напомнить ${reminderLabels[days].toLowerCase()}`}</button>`).join('')}</div>`;
+    reminderPopup.addEventListener('click',e=>{
+      const button=e.target.closest('button');if(!button)return;
+      const currentToday=W.dateKey(new Date());
+      change(task.id,t=>{
+        if(!M.reminderPending(t,currentToday))return false;
+        if(button.hasAttribute('data-reminder-ack'))t.reminder.seen=M.reminderDate(t);
+        else{
+          const days=Number(button.dataset.reminderLater);
+          if(!M.reminderOptions(t,currentToday).includes(days))return false;
+          t.reminder={days};
+        }
+      });
+      refreshReminder();
+    });
+    doc.body.append(reminderPopup);
   }
   function fileSignature() { return draft.files.map(f=>f.id).join('|'); }
   function editorWorkItem(item=get(draft.id)||draft){
@@ -796,6 +854,10 @@
     delete values.stage;
     if(!M.validLinks(values.links)) { alert('Укажите полный адрес каждой ссылки: https:// или http://.'); return; }
     const item={...draft,...values,title};
+    const enabled=$('#task-form [name=reminderEnabled]').checked;
+    if(enabled&&!item.reminder){alert('Выберите, когда напомнить о задаче.');return;}
+    if(enabled&&!M.taskDue(item)){alert('Для напоминания укажите срок или дату начала.');return;}
+    if(!item.reminder)delete item.reminder;
     const usedAddresses=new Set(next.contacts.flatMap(addressKeys));
     for(const id of item.teamMembers){
       const person=pendingTeamContacts.get(id);
@@ -967,7 +1029,7 @@
     const t=get(id); if(!t) return;
     const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
-    const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',t.due&&V.short(t.due)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Команда задачи',M.teamMembers(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
+    const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',M.taskDue(t)&&V.short(M.taskDue(t))],['Напоминание',M.reminderDate(t)&&V.short(M.reminderDate(t))],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Команда задачи',M.teamMembers(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
     const rows=M.assignments(t);
     const assignments=Object.entries(assignmentKinds).map(([kind,label])=>{
       const group=rows.filter(a=>a.kind===kind);
@@ -1049,7 +1111,7 @@
     const focus=row?.text?`${row.kind==='wait'?'Ожидаю':'Что нужно сделать'}: ${row.text.slice(0,650)}`:standaloneExpectation(t)&&`Ожидаю: ${standaloneExpectation(t).slice(0,650)}`;
     const subject=(assignment&&row.kind==='sent'?`Поручение: ${t.title}`:t.title).slice(0,180);
     const instruction=[focus,row?.due&&`Срок поручения: ${row.due}`,row&&`Статус поручения: ${assignmentStatuses[row.status]||row.status}`].filter(Boolean).join('\n');
-    const context=[`Задача: ${t.title}`,`Стадия: ${M.stages[t.stage]||M.stages.inbox}`,t.project&&`Проект: ${t.project}`,t.due&&`Срок задачи: ${t.due}`,t.done&&`Что сделано: ${t.done.slice(0,280)}`,t.next&&t.next!==row?.text&&`Следующий шаг: ${t.next.slice(0,280)}`,t.context&&`Краткое описание: ${t.context.slice(0,420)}`].filter(Boolean).join('\n');
+    const context=[`Задача: ${t.title}`,`Стадия: ${M.stages[t.stage]||M.stages.inbox}`,t.project&&`Проект: ${t.project}`,M.taskDue(t)&&`Срок задачи: ${M.taskDue(t)}`,t.done&&`Что сделано: ${t.done.slice(0,280)}`,t.next&&t.next!==row?.text&&`Следующий шаг: ${t.next.slice(0,280)}`,t.context&&`Краткое описание: ${t.context.slice(0,420)}`].filter(Boolean).join('\n');
     const body=['Здравствуйте!',instruction,context].filter(Boolean).join('\n\n');
     const picker=(field,label)=>`<label>${label}<select data-mail-add="${field}">${opt('','Выбрать человека и адрес')}${options.map(([a,text])=>opt(a,text)).join('')}</select></label>`;
     openUtility('Черновик письма',`<form id="mail-form"><label>Кому<input name="to" required value="${esc(selected)}" placeholder="Адреса через запятую"></label>${missing.length?`<p class="empty">Нет адреса в справочнике: ${esc(missing.join(', '))}.</p>`:''}<div class="fields two"><label>Копия (Cc)<input name="cc" placeholder="Адреса через запятую"></label>${picker('cc','Добавить в копию из справочника')}</div><label>Тема<input name="subject" value="${esc(subject)}" maxlength="180"></label><label>Текст / выбранный фрагмент<textarea name="body" rows="9" maxlength="3000">${esc(body.slice(0,3000))}</textarea></label><p class="empty">Откроется почтовое приложение по умолчанию. Проверьте адресатов и текст; вложения добавляются вручную.</p><button class="primary">Открыть в почте ↗</button></form>`);

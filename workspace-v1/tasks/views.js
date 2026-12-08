@@ -26,13 +26,13 @@
   const source=t=>`<span class="task-source" data-source="${t.source}"><span aria-hidden="true">${sourceMarks[t.source]}</span> ${channels[t.source]}</span>`;
   function signals(t,{today,now}=dateContext()) {
     const closed=['done','cancelled'].includes(t.stage);
-    const delta=t.due?(Date.parse(t.due)-Date.parse(today))/DAY:null;
+    const due=TaskModel.taskDue(t), delta=due?(Date.parse(due)-Date.parse(today))/DAY:null;
     const deadline=!closed&&delta!==null&&delta<0?'overdue':!closed&&delta===0?'today':!closed&&delta!==null&&delta<=2?'soon':'normal';
     const end=closed?t.events.reduce((last,e)=>e.kind==='move'&&e.to==='done'?Math.max(last,e.at):last,t.created):now;
     const age=Math.max(0,Math.floor((end-t.created)/DAY));
-    return {deadline,age,closed,band:age>=14?'old':age>=7?'aging':age>=3?'steady':'fresh',late:-delta};
+    return {due,deadline,age,closed,band:age>=14?'old':age>=7?'aging':age>=3?'steady':'fresh',late:-delta};
   }
-  const dueMark=(t,s)=>`<span class="task-deadline" data-deadline="${s.deadline}" title="${t.due?'Срок: '+short(t.due):'Срок не назначен'}">${s.deadline==='overdue'?`! Просрочено · ${s.late} дн.`:s.deadline==='today'?'◷ Сегодня':t.due?`◷ ${short(t.due)}`:'Без срока'}</span>`;
+  const dueMark=(t,s)=>`<span class="task-deadline" data-deadline="${s.deadline}" title="${s.due?'Срок: '+short(s.due):'Срок не назначен'}">${s.deadline==='overdue'?`! Просрочено · ${s.late} дн.`:s.deadline==='today'?'◷ Сегодня':s.due?`◷ ${short(s.due)}`:'Без срока'}</span>`;
   const ageMark=s=>`<span class="task-age" data-age="${s.band}" title="${s.closed?'От создания до последнего закрытия':'С момента создания'}: ${s.age} дн."><span class="age-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${s.age===0?'&lt;1':s.age} дн.</span>`;
   const high=t=>t.priority==='high'?'<span class="task-urgent"><span aria-hidden="true">↑</span> <span>Срочная</span></span>':'';
   const assignmentKinds={sent:'Кому отправлено',wait:'От кого ждём'};
@@ -52,8 +52,8 @@
   }
   const card=(t,ctx,actions='')=>{
     const s=signals(t,ctx);
-    const delay=ctx.startDelay||0;
-    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"${delay?` data-start-overdue="${delay}"`:''}><div class="ticket-meta"><span>${esc(t.project || 'Без проекта')}</span>${source(t)}</div>${open(t)}${delay?`<div class="task-start-delay" title="Дата начала: ${short(t.startDate)}. Ни один этап не запущен.">Начало просрочено · ${delay} дн.</div>`:''}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t)}${dueMark(t,s)}${ageMark(s)}</div>${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}${actions}</article>`;
+    const delay=ctx.startDelay||0, reminder=TaskModel.reminderDate(t);
+    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"${delay?` data-start-overdue="${delay}"`:''}><div class="ticket-meta"><span>${esc(t.project || 'Без проекта')}</span>${source(t)}${reminder&&!s.closed?`<span class="ticket-reminder" role="img" aria-label="Напоминание: ${short(reminder)}" title="Напоминание: ${short(reminder)}">${TaskModel.reminderIcon}</span>`:''}</div>${open(t)}${delay?`<div class="task-start-delay" title="Дата начала: ${short(t.startDate)}. Ни один этап не запущен.">Начало просрочено · ${delay} дн.</div>`:''}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t)}${dueMark(t,s)}${ageMark(s)}</div>${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}${actions}</article>`;
   };
   const compact=(t,ctx)=>{
     const s=signals(t,ctx), labels=[channels[t.source],t.priority==='high'?'срочная':'',s.deadline==='overdue'?`просрочено ${s.late} дн.`:'',`возраст ${s.age} дн.`].filter(Boolean).join(' · ');

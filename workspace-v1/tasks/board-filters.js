@@ -13,7 +13,7 @@
   const activeCount=f=>Object.values(f.values).reduce((sum,values)=>sum+values.length,0);
   const compare=(a,b)=>a.localeCompare(b,'ru');
   const sortOptions={manual:'Как на доске',due:'По сроку',new:'По созданию: новые',old:'По созданию: старые',title:'По названию'};
-  const orders={due:(a,b)=>(a.due||'9999').localeCompare(b.due||'9999'),new:(a,b)=>b.created-a.created,old:(a,b)=>a.created-b.created,title:(a,b)=>compare(a.title,b.title)};
+  const orders={due:(a,b)=>(TaskModel.taskDue(a)||'9999').localeCompare(TaskModel.taskDue(b)||'9999'),new:(a,b)=>b.created-a.created,old:(a,b)=>a.created-b.created,title:(a,b)=>compare(a.title,b.title)};
   function untriaged(t) {
     return t.stage==='inbox'&&t.priority==='normal'&&!t.startDate&&!TaskModel.work.items(t).some(s=>s.plan!==undefined||s.due!==undefined)&&!senders(t).length&&!assignments(t).length&&!t.files.length
       &&!['type','project','due','follow','depends','done','next','expect','notes'].some(key=>t[key]?.trim())
@@ -27,7 +27,7 @@
     return [
       ['type','◇','Тип задачи',[...types,unset],t=>[t.type||'']],
       ['project','▦','Проект',[...project,['','Без проекта']],t=>[t.project]],
-      ['due','◷','Срок выполнения',[['late','Просрочено'],['today','Сегодня'],['next',`Следующие ${f.next} дн.`],['none','Без срока']],t=>[!t.due?'none':['done','cancelled'].includes(t.stage)?'':t.due<today?'late':t.due===today?'today':t.due<=edge?'next':'']],
+      ['due','◷','Срок выполнения',[['late','Просрочено'],['today','Сегодня'],['next',`Следующие ${f.next} дн.`],['none','Без срока']],t=>{const due=TaskModel.taskDue(t);return [!due?'none':['done','cancelled'].includes(t.stage)?'':due<today?'late':due===today?'today':due<=edge?'next':''];}],
       ['age','≡','Создано',[['recent',`За ${f.age} дн.`],['older',`Раньше этого периода`]],t=>[created(t)>=oldest?'recent':'older']],
       ['priority','↑','Приоритет',pairs(priorities),t=>[t.priority]],
       ['source','↳','Источник',pairs(channels),t=>[t.source]],

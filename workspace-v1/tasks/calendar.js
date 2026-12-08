@@ -31,7 +31,7 @@
     const dates=new Map();
     for(const task of tasks) {
       const days=basis==='done'?new Set(task.events.filter(e=>e.kind==='move'&&e.to==='done').map(e=>localDate(e.at))):
-        [basis==='created'?localDate(task.created):basis==='startDate'?task.startDate:task.due];
+        [basis==='created'?localDate(task.created):basis==='startDate'?task.startDate:TaskModel.taskDue(task)];
       for(const d of days) if(d) {
         if(!dates.has(d)) dates.set(d,[]);
         dates.get(d).push(task);
@@ -197,7 +197,7 @@
       }).join('');
       return `<section data-calendar-week><div class="calendar-section-title"><div><h2>Неделя</h2><p>${description}</p></div></div><div class="calendar" tabindex="0" role="region" aria-label="Дни недели">${columns}</div>${pager(ctx,true)}</section>`;
     }
-    const unscheduled=editable?ctx.tasks.filter(t=>!t.due):[];
+    const unscheduled=editable?ctx.tasks.filter(t=>!TaskModel.taskDue(t)):[];
     return `<section data-calendar-month><div class="calendar-section-title"><div><h2>${esc(monthTitle(a))}</h2><p>${description} · нажмите день, чтобы открыть список</p></div>${loadLegend}</div><div class="calendar-month-scroll" tabindex="0" role="region" aria-label="Календарь месяца">${monthGrid(a,ctx,dates,delegations,false,false,work)}</div></section>${unscheduled.length?`<details class="panel calendar-unscheduled"><summary>Без срока · ${unscheduled.length}</summary>${list(unscheduled,undefined,ctx)}</details>`:''}`;
   }
   function agenda(d,ctx) {

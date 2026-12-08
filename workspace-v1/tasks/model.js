@@ -20,6 +20,20 @@
   const uid = () => globalThis.crypto.randomUUID();
   const day = time => new Date(time).toISOString().slice(0, 10);
   const validDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && day(Date.parse(v)) === v;
+  const taskDue = t => t.due || t.startDate || '';
+  const reminderDays = Object.freeze([0,1,3,7,14]);
+  function reminderDate(t,days=t.reminder?.days){
+    const due=taskDue(t);
+    if(!validDay(due)||!reminderDays.includes(days))return '';
+    const date=day(Date.parse(due)-days*DAY);
+    return validDay(date)?date:'';
+  }
+  function reminderPending(t,today,now=Date.now()){
+    const date=reminderDate(t);
+    return Boolean(date&&date<=today&&t.reminder.seen!==date&&work.lanes(t,today,now).some(lane=>lane!=='done'&&lane!=='cancelled'));
+  }
+  const reminderOptions=(t,today)=>reminderDays.filter(days=>days<t.reminder?.days&&reminderDate(t,days)>today).reverse();
+  const reminderIcon='<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>';
   const clock = minute => `${String(Math.floor(minute / 60)).padStart(2,'0')}:${String(minute % 60).padStart(2,'0')}`;
   function task(fields = {}, at = Date.now()) {
     return { id: uid(), title: '', stage: 'inbox', source: 'manual', project: '', priority: 'normal', context: '', done: '', next: '', from: '', sent: '', waitFor: '', expect: '', due: '', follow: '', depends: '', notes: '', files: [], created: at, events: [{ at, kind: 'create', to: 'inbox' }], ...fields };
@@ -134,6 +148,7 @@
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       delete t.plan;
       if(!validLinks(t.links)||(Array.isArray(t.workStages)&&t.workStages.some(stage=>!validLinks(stage?.links))))fail();
+      if(t.reminder!=null&&(!reminderDays.includes(t.reminder.days)||('seen' in t.reminder&&!validDay(t.reminder.seen))))fail();
       if (Object.hasOwn(t,'startDate') && !validDay(t.startDate)) fail();
       if (Object.hasOwn(t,'stageWorkflow') && typeof t.stageWorkflow!=='boolean') fail();
       if (Object.hasOwn(t,'type') && !typeIds.has(t.type)) fail();
@@ -192,7 +207,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks };
+  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

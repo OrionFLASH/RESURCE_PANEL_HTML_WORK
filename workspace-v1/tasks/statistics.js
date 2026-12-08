@@ -25,7 +25,7 @@
   const bar=(button,title,items,max,tone='')=>button(title,items,items.length,{className:`analysis-bar ${tone}`,html:`<span>${esc(title)}</span><span class="track"><i style="--w:${items.length/Math.max(1,max)*100}%"></i></span><b>${items.length}</b>`});
   const queue=(items,line)=>V.list(items.slice(0,5),line);
   const openTask=t=>!['done','cancelled'].includes(t.stage);
-  const overdue=(t,today)=>openTask(t)&&t.due&&t.due<today;
+  const overdue=(t,today)=>openTask(t)&&TaskModel.taskDue(t)&&TaskModel.taskDue(t)<today;
   function stageTotals(tasks,since,now) {
     const all=[], worked=[], waiting=[];
     let elapsed=0;
@@ -179,9 +179,9 @@
       const depths=[['Один предшественник',1],['Два предшественника',2],['Три и больше',3]].map(([title,n])=>[title,chained.filter(([,d])=>n===3?d>=n:d===n).map(([t])=>t)]);
       const distribution=panel('dependency-depth','Глубина цепочек','Все звенья вверх от задачи',horizontal(depths.map(([title,items])=>bar(button,title,items,selected.length,'ready'))));
       const byStage=panel('dependency-stages','Где находятся зависимые задачи','Текущие стадии зависимых задач',horizontal(stageEntries.map(([key,label])=>bar(button,`${label} · есть зависимость`,selected.map(([,t])=>t).filter(t=>t.stage===key),selected.length,key))));
-      const dueCompare=(a,b)=>(a.due||'~').localeCompare(b.due||'~');
+      const dueCompare=(a,b)=>(TaskModel.taskDue(a)||'~').localeCompare(TaskModel.taskDue(b)||'~');
       const ordered=[...selected].sort(([,a],[,b])=>order==='depth'?depth(b.id)-depth(a.id)||dueCompare(a,b):order==='name'?a.title.localeCompare(b.title,'ru'):dueCompare(a,b));
-      const pairs=panel('dependency-pairs','Разбор конкретных связей','До 8 пар по выбранной сортировке',ordered.length?`<ol class="dependency-pairs">${ordered.slice(0,8).map(([p,t])=>`<li><div><small>Предшественник</small>${V.open(p)}</div><span class="dependency-arrow" aria-hidden="true">→</span><div><small>Зависимая задача</small>${V.open(t)}</div><button type="button" data-drill="edge|${esc(p.id)}|${esc(t.id)}">Связь</button><small class="dependency-pair-note">Звеньев до задачи: ${depth(t.id)} · Срок: ${short(t.due)}${overdue(t,today)?' · Просрочена':''}</small></li>`).join('')}</ol>`:V.empty('Нет связей в этой выборке.'));
+      const pairs=panel('dependency-pairs','Разбор конкретных связей','До 8 пар по выбранной сортировке',ordered.length?`<ol class="dependency-pairs">${ordered.slice(0,8).map(([p,t])=>`<li><div><small>Предшественник</small>${V.open(p)}</div><span class="dependency-arrow" aria-hidden="true">→</span><div><small>Зависимая задача</small>${V.open(t)}</div><button type="button" data-drill="edge|${esc(p.id)}|${esc(t.id)}">Связь</button><small class="dependency-pair-note">Звеньев до задачи: ${depth(t.id)} · Срок: ${short(TaskModel.taskDue(t))}${overdue(t,today)?' · Просрочена':''}</small></li>`).join('')}</ol>`:V.empty('Нет связей в этой выборке.'));
       const atRisk=selected.filter(([p,t])=>p.stage!=='done'&&overdue(t,today)).map(([,t])=>t);
       return settings+strip(metric(button,'Зависимые задачи в выборке',selected.map(([,t])=>t)),metric(button,'Есть цепочка из 2 и более',chained.filter(([,d])=>d>=2).map(([t])=>t),'Не только прямая зависимость'),metric(button,'Просрочены и заблокированы',atRisk,'Прямой предшественник не готов','warn'))+graph+split(ranking,distribution)+split(byStage,pairs);
     },
