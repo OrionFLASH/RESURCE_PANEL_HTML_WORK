@@ -80,8 +80,9 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await task.getByText('sample.txt',{exact:true}).waitFor();
   await task.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
   await page.waitForFunction(()=>NavigatorStore.state?.data.tasks?.tasks.find(t=>t.title==='Server smoke task')?.files.length===1);
-  const state=JSON.parse(await readFile(join(root,'navigator-data/state.json'),'utf8'));
-  const storedTask=state.data.tasks.tasks.find(t=>t.title==='Server smoke task');
+  const manifest=JSON.parse(await readFile(join(root,'navigator-data/manifest.json'),'utf8'));
+  const tasks=JSON.parse(await readFile(join(root,'navigator-data','records',`tasks-active-${manifest.parts['tasks-active']}.json`),'utf8'));
+  const storedTask=tasks.find(t=>t.title==='Server smoke task');
   assert.equal(storedTask.files.length,1);
   assert.equal(Object.hasOwn(storedTask.files[0],'data'),false);
   const attachmentRoot=join(root,'navigator-data','attachments','tasks');
@@ -97,6 +98,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await dialog.getByRole('button',{name:'Скачать аварийный JSON',exact:true}).click();
   const exported=JSON.parse(await readFile(await (await file).path(),'utf8'));
   assert.ok(exported.data.tasks.tasks.some(t=>t.title==='Pending offline task'));
+  assert.equal(Buffer.from(exported.data.tasks.tasks.find(t=>t.title==='Server smoke task').files[0].data,'base64').toString(),'Attachment bytes');
   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
   await start(new URL(first.origin).port);
   await page.waitForFunction(()=>NavigatorStore.state.data.tasks.tasks.some(t=>t.title==='Pending offline task'));
@@ -112,6 +114,14 @@ test('Navigator persists work, reports outage and exports pending edits without 
     throw Error(await page.locator('#navigator-server-notice').textContent(),{cause:error});
   }
   assert.deepEqual(await page.evaluate(()=>NavigatorStore.state.data.tasks.tasks.map(task=>task.id)),['from-json']);
+  await indicator.click();
+  await dialog.locator('#navigator-server-import:enabled').waitFor();
+  page.once('dialog',d=>d.accept());
+  await Promise.all([page.waitForEvent('load',{timeout:7000}),dialog.locator('#navigator-server-import').setInputFiles({
+    name:'emergency.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(exported))
+  })]).catch(async error=>{throw Error(await page.locator('#navigator-server-notice').textContent(),{cause:error});});
+  await page.waitForFunction(()=>NavigatorStore.state.data.tasks.tasks.some(t=>t.title==='Pending offline task'));
+  assert.equal(await page.evaluate(()=>atob(NavigatorStore.state.data.tasks.tasks.find(t=>t.title==='Server smoke task').files[0].data)),'Attachment bytes');
   assert.deepEqual(errors,[]);
   assert.deepEqual(legacyRequests,[]);
   const offline=await browser.newPage();

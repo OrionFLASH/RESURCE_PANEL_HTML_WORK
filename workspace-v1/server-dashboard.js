@@ -70,7 +70,8 @@
     if(Object.hasOwn(data,'tasks')&&TaskModel.decode(JSON.stringify(data.tasks)).sample)throw Error('Демоархив нельзя установить как рабочие задачи.');
     if(Object.hasOwn(data,'notes'))ReliefKnowledgeStore.decode(JSON.stringify(data.notes));
     if(Object.hasOwn(data,'links')&&!RP.core.validate(data.links).ok)throw Error('Каталог ссылок в архиве повреждён.');
-    if(!confirm(`Восстановить ${label}? Все серверные наборы будут заменены. Перед заменой сервер создаст резервную копию.\n\n${summary(source.data)}`))return;
+    const extra=source.drafts||source.recovered?.length?'\nЧерновики и записи журнала из файла автоматически не применяются. Сохраните исходный файл.':'';
+    if(!confirm(`Восстановить ${label}? Все серверные наборы будут заменены. Перед заменой сервер создаст резервную копию.\n\n${summary(source.data)}${extra}`))return;
     await store.request('/__navigator/restore',{method:'POST',body:{revision,data:source.data}});
     location.reload();
   }
@@ -81,7 +82,7 @@
     for(const key of ['tasks','notes']){const draft=store.draft(key);if(draft)drafts[key]=draft;}
     const recovered=await store.recovery().catch(()=>[]);
     download({version:1,revision,updatedAt:new Date().toISOString(),data,...(Object.keys(drafts).length?{drafts}:{}),...(recovered.length?{recovered}:{})},'emergency');
-    notice.textContent='Копия скачана из текущей вкладки. Черновики, если есть, входят отдельно и не заменяют сохранённые данные.';
+    notice.textContent='Копия скачана из текущей вкладки. Изменения из других вкладок, которые она ещё не получила, не входят. Черновики и записи журнала не заменяют сохранённые данные.';
   });
   $('navigator-server-refresh').addEventListener('click',()=>run(async()=>{await store.flush();await refresh();await list();}));
 

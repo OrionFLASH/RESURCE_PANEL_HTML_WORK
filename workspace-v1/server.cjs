@@ -171,18 +171,9 @@ function splitParts(data) {
       delete meta.tasks;
       const active = [], closed = [], order = [];
       for (const task of value.tasks) {
-        if (closedTask(task)) {
-          // When all rows are active the empty order array is sufficient.
-          if (!closed.length) {
-            order.length = active.length;
-            order.fill(0);
-          }
-          closed.push(task);
-          order.push(1);
-        } else {
-          active.push(task);
-          if (closed.length) order.push(0);
-        }
+        const terminal = closedTask(task);
+        (terminal ? closed : active).push(task);
+        order.push(terminal ? 1 : 0);
       }
       parts['tasks-active'] = active;
       parts['tasks-closed'] = closed;
@@ -208,16 +199,13 @@ function joinParts(manifest, parts) {
       if (splitTasks) {
         const {'tasks-active': active, 'tasks-closed': closed, 'task-order': order} = parts;
         if (owns(value, 'tasks') || ![active, closed, order].every(Array.isArray)) invalid();
-        if (order.length === 0 && closed.length === 0) tasks.tasks = active;
-        else {
-          if (order.length !== active.length + closed.length) invalid();
-          let a = 0, c = 0;
-          tasks.tasks = order.map(marker => {
-            if (marker === 0 && a < active.length) return active[a++];
-            if (marker === 1 && c < closed.length) return closed[c++];
-            return invalid();
-          });
-        }
+        if (order.length !== active.length + closed.length) invalid();
+        let a = 0, c = 0;
+        tasks.tasks = order.map(marker => {
+          if (marker === 0 && a < active.length) return active[a++];
+          if (marker === 1 && c < closed.length) return closed[c++];
+          return invalid();
+        });
       }
       if (splitContacts) {
         if (owns(value, 'contacts') || !Array.isArray(parts.contacts)) invalid();
@@ -385,8 +373,11 @@ function initialize() {
       if (records.readSync()) throw new Error('Navigator manifest is missing but records exist; restore a known-good manifest on a copy before retrying');
     } finally { records.closeSync(); }
   }
-  const state = fs.lstatSync(statePath, {throwIfNoEntry: false})
-    ? legacyState(readLocalJson(statePath)) : {version: 1, revision: 0, updatedAt: null, data: {}};
+  const legacy = fs.lstatSync(statePath, {throwIfNoEntry: false});
+  if (!legacy && ([installationPath, attachmentDir].some(file => fs.lstatSync(file, {throwIfNoEntry:false})) || fs.readdirSync(backupDir).length)) {
+    throw new Error('Navigator state and manifest are missing; manual recovery is required');
+  }
+  const state = legacy ? legacyState(readLocalJson(statePath)) : {version: 1, revision: 0, updatedAt: null, data: {}};
   makePrivateDirectory(recordsDir);
   const migrated = {...state, data: transformAttachments(state.data, 'disk')};
   durableReplace(manifestPath, stageSnapshot(migrated).bytes);

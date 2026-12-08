@@ -64,11 +64,14 @@ function startOptions(args){
 async function start(args){
   const {background,engine,port,python,reuse,requireData}=startOptions(args);
   if(requireData){
-    const file=join(currentDir(),'state.json');
-    let state;
-    try{state=JSON.parse(fs.readFileSync(file,'utf8'));}
-    catch{throw Error(`Cannot read ${file}. Copy the whole workspace-v1 folder, including navigator-data. An empty database was not created.`);}
-    if(!state?.data||!Object.keys(state.data).length)throw Error(`No saved data in ${file}. Copy navigator-data from the working folder before opening Navigator.`);
+    const folder=currentDir(), manifest=join(folder,'manifest.json');
+    let file=manifest, state;
+    try{
+      if(!fs.lstatSync(manifest,{throwIfNoEntry:false}))file=join(folder,'state.json');
+      state=JSON.parse(fs.readFileSync(file,'utf8'));
+    }catch{throw Error(`Cannot read ${file}. Copy the whole workspace-v1 folder, including navigator-data. An empty database was not created.`);}
+    const parts=file===manifest&&state?.version===2?state.parts:file!==manifest&&state?.version===1?state.data:null;
+    if(!parts||typeof parts!=='object'||Array.isArray(parts)||!Object.keys(parts).length)throw Error(`No saved data in ${file}. Copy navigator-data from the working folder before opening Navigator.`);
   }
   if(reuse){
     const existing=await runningAddress(readRuntime());

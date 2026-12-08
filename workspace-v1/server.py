@@ -451,8 +451,9 @@ def initialize():
                 or any(BACKUP_DIR.iterdir())):
             raise ValueError('Navigator state and manifest are missing; manual recovery is required') from None
         state = dict(version=1, revision=0, updatedAt=None, data={})
-    transform_attachments(state['data'], 'verify')
-    manifest, _ = prepare_manifest(state, {}, {})
+    migrated = {**state, 'data': transform_attachments(state['data'], 'disk')}
+    manifest, reconstructed = prepare_manifest(migrated, {}, {})
+    to_wire(reconstructed)
     write_json(MANIFEST_PATH, manifest)
 
 

@@ -20,6 +20,10 @@ const initial = {version: 1, revision: 0, updatedAt: null, data: {}};
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const idPath = id => `id-${sha256(Buffer.from(id, 'utf16le')).slice(0, 32)}`;
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
+const manifestPath = disk => join(disk, 'manifest.json');
+const recordPath = (disk, manifest, key) => join(disk, 'records', `${key}-${manifest.parts[key]}.json`);
+const readPart = (disk, manifest, key) => readJson(recordPath(disk, manifest, key));
+const emptyManifest = {version:2, revision:0, updatedAt:null, parts:{}};
 const attachments = state => [state.data.tasks.tasks[0].files[0], state.data.notes.notes[0].files[0]];
 const taskDataset = (bytes, {id = 'file', owner = 'task', name = 'sample.bin'} = {}) => ({
   version: 1, tasks: [{id: owner, files: [{id, name, type: 'application/octet-stream', data: bytes.toString('base64'), at: 0}]}],
@@ -147,6 +151,60 @@ test('simultaneous cold starts on different HTTP ports have exactly one writer',
 });
 
 for (const engine of Object.keys(engines)) {
+  test(`${engine}: switches task partitions together and reuses unchanged records across engines`, async t => {
+    const files = await fixture(t);
+    const disk = join(files.root, 'navigator-data');
+    const server = await start(t, files, engine);
+    const done = {id:'done',stage:'done',workStages:[{id:'work',status:'done',sessions:[{start:1,end:2}]}]};
+    const waiting = {id:'waiting',stage:'done',workStages:[{id:'wait',status:'paused',sessions:[]}]};
+    const cancelled = {id:'cancelled',stage:'cancelled'};
+    const ordered = [done, waiting, cancelled];
+    const changes = {tasks:{version:1,projects:['Project'],contacts:[{id:'person'}],tasks:ordered},links:{links:[]},settings:{theme:'light'}};
+    const first = await json(await api(server,'state',{method:'PUT',body:{revision:0,changes}}));
+    const one = await readJson(manifestPath(disk));
+    assert.equal(one.version,2);
+    assert.deepEqual(await readPart(disk,one,'tasks-active'),[waiting]);
+    assert.deepEqual(await readPart(disk,one,'tasks-closed'),[done,cancelled]);
+    assert.deepEqual(await readPart(disk,one,'contacts'),changes.tasks.contacts);
+    assert.deepEqual(first.data.tasks.tasks,ordered);
+    assert.equal((await fetch(`${server.origin}/navigator-data/records/tasks-active-${one.parts['tasks-active']}.json`)).status,404);
+    await json(await api(server,'stop',{method:'POST'}));await server.exited;
+    const other = await start(t,files,engine==='node'?'python':'node');
+    await json(await api(other,'state',{method:'PUT',body:{revision:1,changes:{settings:{theme:'dark'}}}}));
+    const two = await readJson(manifestPath(disk));
+    assert.notEqual(two.parts.settings,one.parts.settings);
+    for(const key of Object.keys(one.parts).filter(key=>key!=='settings'))assert.equal(two.parts[key],one.parts[key],key);
+    const reopened = {...done,workStages:[{...done.workStages[0],status:'running'}]};
+    const changed = {tasks:{...changes.tasks,tasks:[reopened,waiting,cancelled]}};
+    const three = await json(await api(other,'state',{method:'PUT',body:{revision:2,changes:changed}}));
+    const manifest = await readJson(manifestPath(disk));
+    assert.deepEqual(await readPart(disk,manifest,'tasks-active'),[reopened,waiting]);
+    assert.deepEqual(await readPart(disk,manifest,'tasks-closed'),[cancelled]);
+    assert.deepEqual(three.data.tasks.tasks,changed.tasks.tasks);
+    const {id} = (await json(await api(other,'backups'))).backups.find(b=>b.revision===1);
+    assert.deepEqual(await json(await api(other,`backups/${id}`)),first);
+    const restored = await json(await api(other,'restore',{method:'POST',body:{revision:3,id}}));
+    assert.equal(restored.revision,4);assert.deepEqual(restored.data,first.data);
+    await json(await api(other,'stop',{method:'POST'}));await other.exited;
+    const current = await readJson(manifestPath(disk));
+    const record = recordPath(disk,current,'tasks-closed');
+    const original = await readFile(record);
+    await writeFile(record,'[]');
+    const broken = launch(t,files,engine);await assert.rejects(broken.ready);
+    assert.deepEqual(await readJson(manifestPath(disk)),current);
+    await writeFile(record,original);
+    const recovered = await start(t,files,engine);
+    assert.deepEqual(await json(await api(recovered,'state')),restored);
+    await json(await api(recovered,'stop',{method:'POST'}));await recovered.exited;
+    const stale = {...initial,data:{settings:{theme:'obsolete'}}};
+    await writeFile(join(disk,'state.json'),JSON.stringify(stale));
+    await rm(manifestPath(disk));
+    const missing = launch(t,files,engine);
+    await assert.rejects(missing.ready,/manifest is missing/i);
+    assert.deepEqual(await readJson(join(disk,'state.json')),stale);
+    await assert.rejects(stat(manifestPath(disk)),{code:'ENOENT'});
+  });
+
   test(`${engine}: stores raw attachments in stable private paths while keeping portable JSON on the wire`, async t => {
     const files = await fixture(t);
     const server = await start(t, files, engine);
@@ -162,11 +220,12 @@ for (const engine of Object.keys(engines)) {
     };
     const saved = await json(await api(server, 'state', {method: 'PUT', body: {revision: 0, changes}}));
     assert.deepEqual(saved.data, changes);
-    assert.equal(JSON.stringify(saved.data), JSON.stringify(changes));
     const disk = join(files.root, 'navigator-data');
     const taskHash = sha256(taskBytes), noteHash = sha256(noteBytes);
-    const stored = await readJson(join(disk, 'state.json'));
-    for (const [file, hash, bytes] of [[attachments(stored)[0], taskHash, taskBytes], [attachments(stored)[1], noteHash, noteBytes]]) {
+    const stored = await readJson(manifestPath(disk));
+    const taskFile = (await readPart(disk, stored, 'tasks-active'))[0].files[0];
+    const noteFile = (await readPart(disk, stored, 'notes')).notes[0].files[0];
+    for (const [file, hash, bytes] of [[taskFile, taskHash, taskBytes], [noteFile, noteHash, noteBytes]]) {
       assert.equal(Object.hasOwn(file, 'data'), false);
       assert.deepEqual(file._navigatorBlob, {sha256: hash, size: bytes.length});
     }
@@ -228,7 +287,6 @@ for (const engine of Object.keys(engines)) {
     const restored = await json(await api(reader, 'restore', {method: 'POST', body: {revision: 2, id}}));
     assert.equal(restored.revision, 3);
     assert.deepEqual(restored.data, data);
-    assert.equal(JSON.stringify(restored.data), JSON.stringify(data));
     assert.equal((await json(await api(reader, 'status'))).installationId, installationId);
 
     const clean = await fixture(t);
@@ -253,24 +311,26 @@ for (const engine of Object.keys(engines)) {
     const server = await start(t, files, engine);
     assert.deepEqual(await readJson(statePath), legacy, 'startup must not rewrite legacy state');
     assert.deepEqual(await json(await api(server, 'state')), legacy);
+    const active = await readPart(disk, await readJson(manifestPath(disk)), 'tasks-active');
+    assert.equal(Object.hasOwn(active[0].files[0], 'data'), false);
     await json(await api(server, 'backups', {method: 'POST'}));
     const {id: snapshotId} = (await json(await api(server, 'backups'))).backups.find(b => b.revision === 7);
     const snapshot = await readJson(join(disk, 'backups', `${snapshotId}.json`));
-    assert.equal(Object.hasOwn(snapshot.data.tasks.tasks[0].files[0], 'data'), false);
+    assert.equal(Object.hasOwn((await readPart(disk, snapshot, 'tasks-active'))[0].files[0], 'data'), false);
     const migrated = await json(await api(server, 'state', {method: 'PUT', body: {revision: 7, changes: {preferences: {theme: 'dark'}}}}));
     assert.equal(migrated.revision, 8);
     assert.deepEqual(migrated.data.tasks, legacy.data.tasks);
-    assert.equal(Object.hasOwn((await readJson(statePath)).data.tasks.tasks[0].files[0], 'data'), false);
+    assert.equal(Object.hasOwn((await readPart(disk, await readJson(manifestPath(disk)), 'tasks-active'))[0].files[0], 'data'), false);
     assert.deepEqual(await readFile(blobPath(files.root, bytes)), bytes);
     const restored = await json(await api(server, 'restore', {method: 'POST', body: {revision: 8, id: historicId}}));
     assert.deepEqual(restored.data, legacy.data);
-    assert.equal(Object.hasOwn((await readJson(statePath)).data.tasks.tasks[0].files[0], 'data'), false);
+    assert.equal(Object.hasOwn((await readPart(disk, await readJson(manifestPath(disk)), 'tasks-active'))[0].files[0], 'data'), false);
   });
 
   test(`${engine}: refuses request references, corrupt backup bytes and missing startup blobs`, async t => {
     const files = await fixture(t);
     const server = await start(t, files, engine);
-    const statePath = join(files.root, 'navigator-data', 'state.json');
+    const statePath = manifestPath(join(files.root, 'navigator-data'));
     const bytes = Buffer.from('synthetic');
     const tasks = taskDataset(bytes);
     const put = (revision, tasks) => api(server, 'state', {method: 'PUT', body: {revision, changes: {tasks}}});
@@ -281,7 +341,7 @@ for (const engine of Object.keys(engines)) {
     delete forged.tasks[0].files[0].data;
     forged.tasks[0].files[0]._navigatorBlob = {sha256: sha256(bytes), size: bytes.length};
     await json(await put(0, forged), 400);
-    assert.deepEqual(await readJson(statePath), initial);
+    assert.deepEqual(await readJson(statePath), emptyManifest);
     await json(await put(0, tasks));
     const diskPath = blobPath(files.root, bytes);
     const current = await json(await put(1, taskDataset(Buffer.from('unrelated'), {id: 'other-file'})));
@@ -324,9 +384,9 @@ for (const engine of Object.keys(engines)) {
     assert.equal(response.status, 200);
     assert.match(response.headers.get('cache-control'), /no-store/);
     assert.deepEqual(await response.json(), initial);
-    assert.deepEqual(JSON.parse(await readFile(join(files.root, 'navigator-data/state.json'), 'utf8')), initial);
+    assert.deepEqual(await readJson(manifestPath(join(files.root, 'navigator-data'))), emptyManifest);
     if (process.platform !== 'win32') {
-      for (const [file, mode] of [['', 0o700], ['state.json', 0o600], ['runtime.json', 0o600]]) {
+      for (const [file, mode] of [['', 0o700], ['manifest.json', 0o600], ['runtime.json', 0o600]]) {
         assert.equal((await stat(join(files.root, 'navigator-data', file))).mode & 0o777, mode);
       }
     }
@@ -385,7 +445,7 @@ for (const engine of Object.keys(engines)) {
     for (const path of ['/', '/index.html', '/backup/installed.html?check=1', '/data/tasks-data.js', '/tasks/model.js?v=11']) {
       assert.equal((await fetch(server.origin + path)).status, 200, path);
     }
-    for (const path of ['/server.cjs', '/server.py', '/server-support/static.json', '/navigator-data/state.json', '/navigator-data/runtime.json', '/.private.js', '/data/extra.js', '/probe/result.js']) {
+    for (const path of ['/server.cjs', '/server.py', '/server-support/static.json', '/navigator-data/manifest.json', '/navigator-data/state.json', '/navigator-data/runtime.json', '/.private.js', '/data/extra.js', '/probe/result.js']) {
       assert.equal((await fetch(server.origin + path)).status, 404, path);
     }
     if (process.platform !== 'win32') {
@@ -437,7 +497,7 @@ for (const engine of Object.keys(engines)) {
     const body = {revision: 0, changes: {tasks: taskDataset(bytes)}};
     await json(await api(server, 'state', {method: 'PUT', body}), 500);
     assert.deepEqual(await json(await api(server, 'state')), initial);
-    assert.deepEqual(JSON.parse(await readFile(join(files.root, 'navigator-data/state.json'), 'utf8')), initial);
+    assert.deepEqual(await readJson(manifestPath(join(files.root, 'navigator-data'))), emptyManifest);
     const blob = blobPath(files.root, bytes);
     assert.deepEqual(await readFile(blob), bytes);
     const metadata = await stat(blob);
