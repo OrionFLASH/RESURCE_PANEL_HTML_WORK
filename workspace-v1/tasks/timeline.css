@@ -48,20 +48,22 @@ body[data-view=timeline] #search { min-width:0; max-width:100%; }
 .timeline-slot { width:calc(100% / var(--slot-count) * var(--slot-span) - 3px); }
 .timeline-actual-slot { border-inline-start-style:double; border-inline-start-width:4px; background:color-mix(in srgb,var(--accent) 13%,var(--surface)); }
 .timeline-actual-content { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2.3fr); height:100%; min-height:0; font-size:.73rem; line-height:1.08; }
-.timeline-actual-parent,.timeline-actual-stage { min-width:0; min-height:0; padding:1px 4px; }
+.timeline-actual-parent,.timeline-actual-stage { min-width:0; min-height:0; padding:1px 4px; overflow:hidden; }
 .timeline-actual-parent { border-inline-end:1px solid var(--line); background:var(--surface); }
 .timeline-actual-heading,.timeline-actual-metrics,.timeline-actual-task-status { display:flex; align-items:center; gap:3px 5px; min-width:0; }
+.timeline-actual-heading,.timeline-actual-metrics { column-gap:min(5px,5%); }
 .timeline-actual-heading strong { flex:1; }
 .timeline-actual-content :is(strong,.task-title,.badge,.timeline-actual-status) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .timeline-actual-content time { font-variant-numeric:tabular-nums; white-space:nowrap; }
-.timeline-actual-duration { font-weight:700; }
+.timeline-actual-duration { min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:700; }
 .timeline-actual-metrics .timeline-actual-duration { order:-1; }
 .timeline-actual-metrics time[title="Фактический интервал"] { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .timeline-actual-task-status { flex-wrap:wrap; }
-.timeline-actual-task-status .badge { margin:0; padding:0 3px; font-size:.66rem; line-height:1.15; }
+.timeline-actual-task-status .badge { max-width:100%; margin:0; padding:0 3px; font-size:.66rem; line-height:1.15; }
 .timeline-actual-status { font-weight:600; }
-.timeline-slot .timeline-actual-content .task-title { display:block; min-height:0; margin:0; padding:0; cursor:pointer; font-size:inherit; line-height:inherit; }
-.timeline-actual-content .timeline-correct { flex:none; min-height:0; margin:0; padding:0 3px; line-height:1; }
+.timeline-slot .timeline-actual-content .task-title { display:block; max-width:100%; min-height:0; margin:0; padding:0; cursor:pointer; font-size:inherit; line-height:inherit; }
+.timeline-actual-content :is(.task-title,.timeline-correct):focus-visible { outline-offset:-2px; }
+.timeline-actual-content .timeline-correct { flex:0 1 auto; min-width:0; min-height:0; margin:0; padding:0 min(3px,5%); overflow:hidden; line-height:1; }
 .timeline-actual-total { margin:4px 8px; color:var(--muted); font-size:.82rem; }
 .timeline-actual-total time { font-variant-numeric:tabular-nums; }
 .timeline-now { position:absolute; width:100%; border-top:2px solid var(--accent); }

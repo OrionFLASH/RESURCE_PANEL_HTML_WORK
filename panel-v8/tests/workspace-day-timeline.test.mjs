@@ -51,6 +51,31 @@ async function run(fn,{demo=false,seed=true,data=snapshot}={}) {
 const activeDay=app=>app.locator('[data-timeline-date]');
 const daySection=(app,date)=>app.locator(`[data-timeline-day="${date}"]`);
 
+test('Long task titles and stage labels stay inside their own halves of short timeline cards',()=>run(async(page,app)=>{
+  await timeline(page,app);
+  for(const width of [1440,1024,390]){
+    await page.setViewportSize({width,height:900});
+    const cards=daySection(app,today).locator('.timeline-actual-slot');
+    assert.equal(await cards.count(),5);
+    for(const [i,card] of (await cards.evaluateAll(nodes=>nodes.map(node=>{
+      const left=node.querySelector('.timeline-actual-parent'),right=node.querySelector('.timeline-actual-stage');
+      const box=el=>el.getBoundingClientRect();
+      const outside=(el,owner)=>box(el).left<box(owner).left-1||box(el).right>box(owner).right+1;
+      return {
+        title:outside(left.querySelector('.task-title'),left),
+        badges:[...left.querySelectorAll('.badge')].some(el=>outside(el,left)),
+        stage:[...right.querySelectorAll('strong,button,time,.timeline-actual-status')].some(el=>outside(el,right)),
+        ellipsis:getComputedStyle(left.querySelector('.task-title')).textOverflow
+      };
+    }))).entries()){
+      assert.deepEqual(card,{title:false,badges:false,stage:false,ellipsis:'ellipsis'},`Card ${i+1} at ${width}px`);
+    }
+  }
+},{data:{...snapshot,tasks:Array.from({length:5},(_,i)=>M.task({
+  id:`short-${i}`,title:`ДлинноеНазваниеЗадачи${i}БезПробеловКотороеНеДолжноЗаходитьНаНазваниеЭтапа`,
+  workStages:[{id:'main',title:`Длинное название этапа ${i} с пояснениями`,status:'done',sessions:[{start:at(today,'09:00')+i*60000,end:at(today,'09:00')+(i+1)*60000}]}]
+}))}}));
+
 test('Both days share folded hours, including tomorrow’s late stage and the empty-day fallback',()=>run(async(page,app)=>{
   await timeline(page,app);
   const pair=app.locator('[data-pair-active]');
