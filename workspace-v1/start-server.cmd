@@ -1,3 +1,3 @@
 @echo off
-powershell.exe -NoProfile -File "%~dp0start-server.ps1" %*
+node.exe "%~dp0server-control.cjs" start %*
 exit /b %ERRORLEVEL%
