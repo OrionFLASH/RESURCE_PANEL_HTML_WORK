@@ -10,13 +10,17 @@ const host = '127.0.0.1';
 const root = fs.realpathSync.native(__dirname);
 const dataDir = path.join(root, '.navigator-data');
 const backupDir = path.join(dataDir, 'backups');
+const attachmentDir = path.join(dataDir, 'attachments');
 const statePath = path.join(dataDir, 'state.json');
+const installationPath = path.join(dataDir, 'installation.json');
 const runtimePath = path.join(dataDir, 'runtime.json');
 const staticFiles = new Set(require('./server-support/static.json'));
 const mime = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'};
 const keys = new Set(['tasks', 'notes', 'links', 'settings', 'reports', 'preferences']);
 const backupId = /^\d{4}(?:-\d{2}){2}T\d{9}Z-[a-f0-9]{16}$/;
 const maxBody = 128 * 1024 * 1024;
+const maxBlob = maxBody / 4 * 3;
+const blobKey = '_navigatorBlob';
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
 const api = '/__navigator/';
 
@@ -48,8 +52,15 @@ function validValue(value, depth) {
   return true;
 }
 
+function readLocalJson(file) {
+  if (!fs.lstatSync(file).isFile() || !samePath(fs.realpathSync.native(file), file)) {
+    throw new Error('Navigator document must be a regular local file');
+  }
+  return parse(fs.readFileSync(file));
+}
+
 function readState(file = statePath) {
-  const state = parse(fs.readFileSync(file));
+  const state = readLocalJson(file);
   if (!object(state) || state.version !== 1 || !revision(state.revision) || !validData(state.data) ||
       !(state.updatedAt === null || (typeof state.updatedAt === 'string' &&
         /^\d{4}-\d\d-\d\dT/.test(state.updatedAt) && Number.isFinite(Date.parse(state.updatedAt))))) {
@@ -67,22 +78,25 @@ function syncDirectory(dir) {
 }
 
 function samePath(a, b) { return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b; }
-
-function makePrivateDirectory(dir) {
-  try { fs.mkdirSync(dir, {mode: 0o700}); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+function requirePrivateDirectory(dir) {
   if (!fs.lstatSync(dir).isDirectory() || !samePath(fs.realpathSync.native(dir), dir)) {
     throw new Error('Navigator data directory must not be redirected');
   }
+}
+
+function makePrivateDirectory(dir) {
+  try { fs.mkdirSync(dir, {mode: 0o700}); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  requirePrivateDirectory(dir);
   syncDirectory(path.dirname(dir));
 }
 
-function writeJson(file, value) {
+function durableReplace(file, bytes) {
   const dir = path.dirname(file);
   const temporary = path.join(dir, `.tmp-${process.pid}-${hex()}`);
   const fd = fs.openSync(temporary, 'wx', 0o600);
   try {
     try {
-      fs.writeFileSync(fd, `${JSON.stringify(value)}\n`, 'utf8');
+      fs.writeFileSync(fd, bytes);
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
     fs.renameSync(temporary, file);
@@ -92,18 +106,123 @@ function writeJson(file, value) {
   }
 }
 
+function writeJson(file, value) { durableReplace(file, `${JSON.stringify(value)}\n`); }
+
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+// UTF-16LE code units match Python's surrogatepass encoding even for older imported IDs.
+const safeId = id => `id-${sha256(Buffer.from(id, 'utf16le')).slice(0, 32)}`;
+const isId = id => typeof id === 'string' && id.length > 0;
+const replaceField = (file, before, after, value) => Object.fromEntries(
+  Object.entries(file).map(([key, field]) => key === before ? [after, value] : [key, field]));
+
+function blobPath(kind, ownerId, fileId, digest, create = false) {
+  requirePrivateDirectory(dataDir);
+  const file = fileId === undefined ? `legacy-${digest.slice(0, 32)}` : safeId(fileId);
+  let dir = attachmentDir;
+  for (const segment of ['', kind, safeId(ownerId), file]) {
+    if (segment) dir = path.join(dir, segment);
+    (create ? makePrivateDirectory : requirePrivateDirectory)(dir);
+  }
+  return path.join(dir, digest);
+}
+
+function readBlob(file, ref) {
+  if (!fs.lstatSync(file).isFile() || !samePath(fs.realpathSync.native(file), file)) {
+    throw new Error('Navigator attachment must be a regular local file');
+  }
+  const {O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0} = fs.constants;
+  const fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const info = fs.fstatSync(fd);
+    if (!info.isFile() || info.nlink > 1 || info.size !== ref.size) throw new Error('Invalid Navigator attachment file');
+    const bytes = fs.readFileSync(fd);
+    if (bytes.length !== ref.size || sha256(bytes) !== ref.sha256) throw new Error('Invalid Navigator attachment checksum');
+    return bytes;
+  } finally { fs.closeSync(fd); }
+}
+
+function keepBlob(kind, ownerId, fileId, bytes) {
+  const ref = {sha256: sha256(bytes), size: bytes.length};
+  const disk = blobPath(kind, ownerId, fileId, ref.sha256, true);
+  // The workspace lock and transaction serialize writers. Never replace an existing blob.
+  if (fs.lstatSync(disk, {throwIfNoEntry: false})) {
+    readBlob(disk, ref);
+    syncDirectory(path.dirname(disk));
+  } else durableReplace(disk, bytes);
+  return ref;
+}
+
+function transformAttachments(data, mode) {
+  const invalid = () => {
+    if (mode === 'input') fail(400, 'Invalid Navigator attachment');
+    throw new Error('Invalid Navigator attachment metadata');
+  };
+  const result = {...data};
+  for (const kind of ['tasks', 'notes']) {
+    const dataset = data[kind];
+    if (!Array.isArray(dataset?.[kind])) continue;
+    result[kind] = {...dataset, [kind]: dataset[kind].map(owner => {
+      if (!object(owner) || !Array.isArray(owner.files)) return owner;
+      return {...owner, files: owner.files.map(file => {
+        if (!object(file)) return file;
+        const hasRef = owns(file, blobKey), hasData = owns(file, 'data');
+        if (!hasRef && !hasData) return file;
+        if (!hasRef && (mode === 'wire' || mode === 'verify')) return file; // Older inline state is readable.
+        if (!isId(owner.id) || (owns(file, 'id') && !isId(file.id))) invalid();
+        if (hasRef) {
+          const ref = file[blobKey];
+          if (mode === 'input' || hasData || !object(ref) || Object.keys(ref).length !== 2 ||
+              typeof ref.sha256 !== 'string' || ref.sha256.length !== 64 || !/^[a-f0-9]{64}$/.test(ref.sha256) ||
+              !revision(ref.size) || ref.size > maxBlob) invalid();
+          const bytes = readBlob(blobPath(kind, owner.id, file.id, ref.sha256), ref);
+          return mode === 'wire' ? replaceField(file, blobKey, 'data', bytes.toString('base64')) : file;
+        }
+        const encoded = file.data;
+        if (typeof encoded !== 'string' || encoded.length > maxBody || encoded.length % 4 ||
+            /[^A-Za-z0-9+/=]/.test(encoded)) invalid();
+        const padding = encoded.indexOf('=');
+        if (padding !== -1 && !['=', '=='].includes(encoded.slice(padding))) invalid();
+        const ref = keepBlob(kind, owner.id, file.id, Buffer.from(encoded, 'base64'));
+        return replaceField(file, 'data', blobKey, ref);
+      })};
+    })};
+  }
+  return result;
+}
+
+function toWire(state) { return {...state, data: transformAttachments(state.data, 'wire')}; }
+
 function initialize() {
   makePrivateDirectory(dataDir);
   makePrivateDirectory(backupDir);
-  try { readState(); } catch (error) {
+  let state;
+  try { state = readState(); } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     writeJson(statePath, {version: 1, revision: 0, updatedAt: null, data: {}});
+    return;
   }
+  // Missing blobs must fail startup, never be mistaken for an absent state.json.
+  transformAttachments(state.data, 'verify');
 }
 
-function archive(state) {
+function loadInstallationId() {
+  let record;
+  try { record = readLocalJson(installationPath); } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    record = {installationId: crypto.randomBytes(16).toString('hex')};
+    writeJson(installationPath, record);
+  }
+  const id = record?.installationId;
+  if (typeof id !== 'string' || id.length !== 32 || !/^[a-f0-9]{32}$/.test(id)) {
+    throw new Error('Invalid Navigator installation record');
+  }
+  return id;
+}
+
+function archive(stored) {
+  requirePrivateDirectory(backupDir);
   const stamp = now().replace(/[:.]/g, '');
-  writeJson(path.join(backupDir, `${stamp}-${hex()}.json`), state);
+  writeJson(path.join(backupDir, `${stamp}-${hex()}.json`), stored);
 }
 
 function archived(id) {
@@ -127,13 +246,16 @@ function backups() {
     });
 }
 
-function commit(previous, data) {
+function commit(previous, data, {merge = false, stored = false} = {}) {
   if (!validData(data)) fail(400, 'Invalid Navigator datasets');
   if (previous.revision === Number.MAX_SAFE_INTEGER) fail(409, 'Navigator revision limit reached');
-  const state = {version: 1, revision: previous.revision + 1, updatedAt: now(), data};
-  archive(previous);
+  const next = transformAttachments(data, stored ? 'disk' : 'input');
+  const prior = {...previous, data: transformAttachments(previous.data, 'disk')};
+  const state = {version: 1, revision: previous.revision + 1, updatedAt: now(), data: merge ? {...prior.data, ...next} : next};
+  const wire = toWire(state);
+  archive(prior);
   writeJson(statePath, state);
-  return state;
+  return wire;
 }
 
 function header(req, name) {
@@ -215,9 +337,10 @@ async function main() {
   const requested = Number(arg);
   const token = crypto.randomBytes(32).toString('hex');
   const startedAt = now();
-  let port, origin, stopping = false, ready = false;
+  let port, origin, installationId, stopping = false, ready = false;
   const engine = 'node';
-  const status = state => ({engine, pid: process.pid, startedAt, port, origin, revision: state.revision, updatedAt: state.updatedAt});
+  const status = state => ({engine, pid: process.pid, startedAt, port, origin, installationId,
+    revision: state.revision, updatedAt: state.updatedAt});
   const server = http.createServer({requestTimeout: 15_000, headersTimeout: 5_000}, async (req, res) => {
     const head = req.method === 'HEAD';
     try {
@@ -233,7 +356,7 @@ async function main() {
       const read = req.method === 'GET' || head;
       if (url === '/server-bootstrap.js') {
         if (!read) fail(405, 'Method not allowed');
-        const state = readState();
+        const state = toWire(readState());
         return send(res, 200, bootstrap(state, status(state), token), 'text/javascript', head);
       }
       if (!url.startsWith(api)) {
@@ -242,10 +365,10 @@ async function main() {
       }
       const route = url.slice(api.length);
       if (read) {
-        if (route === 'state') return send(res, 200, readState(), undefined, head);
+        if (route === 'state') return send(res, 200, toWire(readState()), undefined, head);
         if (route === 'status') return send(res, 200, status(readState()), undefined, head);
         if (route === 'backups') return send(res, 200, {backups: backups()}, undefined, head);
-        if (route.startsWith('backups/')) return send(res, 200, archived(route.slice(8)), undefined, head);
+        if (route.startsWith('backups/')) return send(res, 200, toWire(archived(route.slice(8))), undefined, head);
         if (route === 'restore' || route === 'stop') fail(405, 'Method not allowed');
         fail(404, 'Not found');
       }
@@ -265,16 +388,17 @@ async function main() {
         if (input.revision !== current.revision) fail(409, 'Stale revision');
         // No asynchronous work from the revision check through writing the new state.
         if (change) {
-          if (!validData(input.changes)) fail(400, 'Invalid Navigator datasets');
-          return send(res, 200, commit(current, {...current.data, ...input.changes}));
+          return send(res, 200, commit(current, input.changes, {merge: true}));
         }
         if (owns(input, 'id') === owns(input, 'data')) fail(400, 'Supply exactly one of id and data');
-        return send(res, 200, commit(current, owns(input, 'id') ? archived(input.id).data : input.data));
+        const stored = owns(input, 'id');
+        return send(res, 200, commit(current, stored ? archived(input.id).data : input.data, {stored}));
       }
       const current = readState();
-      if (snapshot) archive(current);
+      const wire = toWire(current);
+      if (snapshot) archive({...current, data: transformAttachments(current.data, 'disk')});
       if (stop) { stopping = true; res.once('finish', close); }
-      send(res, 200, current);
+      send(res, 200, wire);
     } catch (error) {
       if (!(error instanceof HttpError)) console.error(`Navigator request failed: ${error.code || error.name}`);
       if (!res.destroyed && !res.headersSent) {
@@ -313,6 +437,7 @@ async function main() {
     port = server.address().port;
     origin = `http://${host}${port === 80 ? '' : `:${port}`}`;
     initialize();
+    installationId = loadInstallationId();
     writeJson(runtimePath, {port, token, pid: process.pid, engine});
     ownedRuntime = true;
     ready = true;

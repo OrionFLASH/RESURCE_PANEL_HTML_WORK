@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timezone
 import errno
 import hashlib
@@ -15,6 +16,7 @@ import re
 import secrets
 import signal
 import socket
+import stat
 import sys
 from threading import Lock
 from typing import Any, cast
@@ -25,14 +27,19 @@ HOST = '127.0.0.1'
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / '.navigator-data'
 BACKUP_DIR = DATA_DIR / 'backups'
+ATTACHMENT_DIR = DATA_DIR / 'attachments'
 STATE_PATH = DATA_DIR / 'state.json'
+INSTALLATION_PATH = DATA_DIR / 'installation.json'
 RUNTIME_PATH = DATA_DIR / 'runtime.json'
 STATIC = frozenset(json.loads((ROOT / 'server-support' / 'static.json').read_text('utf-8')))
 MIME = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
 DATASETS = frozenset(('tasks', 'notes', 'links', 'settings', 'reports', 'preferences'))
 BACKUP_ID = re.compile(r'[0-9]{4}(?:-[0-9]{2}){2}T[0-9]{9}Z-[a-f0-9]{16}')
 MAX_BODY = 128 * 1024 * 1024
+MAX_BLOB = MAX_BODY // 4 * 3
 MAX_REVISION = 2**53 - 1
+BLOB_KEY = '_navigatorBlob'
+BASE64 = re.compile(r'[A-Za-z0-9+/]*={0,2}')
 API = '/__navigator/'
 
 
@@ -88,8 +95,14 @@ def iso_timestamp(value):
         return False
 
 
+def read_local_json(file):
+    if not stat.S_ISREG(file.lstat().st_mode) or file.resolve(strict=True) != file:
+        raise ValueError('Navigator document must be a regular local file')
+    return parse(file.read_bytes())
+
+
 def read_state(file=STATE_PATH) -> dict[str, Any]:
-    state = parse(file.read_bytes())
+    state = read_local_json(file)
     if (not isinstance(state, dict) or type(state.get('version')) not in (int, float) or state['version'] != 1
             or not revision(state.get('revision')) or not valid_data(state.get('data'))
             or 'updatedAt' not in state or (state['updatedAt'] is not None and not iso_timestamp(state['updatedAt']))):
@@ -111,19 +124,23 @@ def sync_directory(directory):
         os.close(fd)
 
 
+def require_private_directory(directory):
+    if not stat.S_ISDIR(directory.lstat().st_mode) or directory.resolve(strict=True) != directory:
+        raise ValueError('Navigator data directory must not be redirected')
+
+
 def make_private_directory(directory):
     directory.mkdir(mode=0o700, exist_ok=True)
-    if directory.is_symlink() or directory.resolve(strict=True) != directory:
-        raise ValueError('Navigator data directory must not be redirected')
+    require_private_directory(directory)
     sync_directory(directory.parent)
 
 
-def write_json(file, value):
+def durable_replace(file, data):
     temporary = file.with_name(f'.tmp-{os.getpid()}-{secrets.token_hex(8)}')
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, 'wb') as stream:
-            stream.write((dump(value) + '\n').encode('ascii'))
+            stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, file)
@@ -135,16 +152,140 @@ def write_json(file, value):
             pass
 
 
+def write_json(file, value):
+    durable_replace(file, (dump(value) + '\n').encode('ascii'))
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def safe_id(value):
+    # Match JavaScript's UTF-16LE code units, including older imported IDs.
+    return 'id-' + sha256(value.encode('utf-16le', 'surrogatepass'))[:32]
+
+
+def is_id(value):
+    return isinstance(value, str) and len(value) > 0
+
+
+def replace_field(file, before, after, value):
+    return {after if key == before else key: value if key == before else field for key, field in file.items()}
+
+
+def blob_path(kind, owner_id, file_id, digest, create=False):
+    require_private_directory(DATA_DIR)
+    file = f'legacy-{digest[:32]}' if file_id is None else safe_id(file_id)
+    directory = ATTACHMENT_DIR
+    for segment in ('', kind, safe_id(owner_id), file):
+        if segment:
+            directory /= segment
+        (make_private_directory if create else require_private_directory)(directory)
+    return directory / digest
+
+
+def read_blob(file, ref):
+    if not stat.S_ISREG(file.lstat().st_mode) or file.resolve(strict=True) != file:
+        raise ValueError('Navigator attachment must be a regular local file')
+    flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(file, flags), 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1 or info.st_size != ref['size']:
+            raise ValueError('Invalid Navigator attachment file')
+        data = stream.read(int(ref['size']) + 1)
+    if len(data) != ref['size'] or sha256(data) != ref['sha256']:
+        raise ValueError('Invalid Navigator attachment checksum')
+    return data
+
+
+def keep_blob(kind, owner_id, file_id, data):
+    ref = dict(sha256=sha256(data), size=len(data))
+    disk = blob_path(kind, owner_id, file_id, ref['sha256'], create=True)
+    # The workspace lock and transaction serialize writers. Never replace an existing blob.
+    try:
+        disk.lstat()
+    except FileNotFoundError:
+        durable_replace(disk, data)
+    else:
+        read_blob(disk, ref)
+        sync_directory(disk.parent)
+    return ref
+
+
+def transform_attachments(data, mode):
+    def invalid():
+        if mode == 'input':
+            raise HttpError(400, 'Invalid Navigator attachment')
+        raise ValueError('Invalid Navigator attachment metadata')
+
+    def transform_file(kind, owner, file):
+        if not isinstance(file, dict):
+            return file
+        has_ref, has_data = BLOB_KEY in file, 'data' in file
+        if not has_ref and (not has_data or mode in ('wire', 'verify')):
+            return file  # Older inline state is readable.
+        if not is_id(owner.get('id')) or ('id' in file and not is_id(file['id'])):
+            invalid()
+        if has_ref:
+            ref = file[BLOB_KEY]
+            if (mode == 'input' or has_data or not isinstance(ref, dict) or ref.keys() != {'sha256', 'size'}
+                    or not isinstance(ref['sha256'], str) or not re.fullmatch(r'[a-f0-9]{64}', ref['sha256'])
+                    or not revision(ref['size']) or ref['size'] > MAX_BLOB):
+                invalid()
+            data = read_blob(blob_path(kind, owner['id'], file.get('id'), ref['sha256']), ref)
+            if mode == 'wire':
+                return replace_field(file, BLOB_KEY, 'data', base64.b64encode(data).decode('ascii'))
+            return file
+        encoded = file['data']
+        if (not isinstance(encoded, str) or len(encoded) > MAX_BODY or len(encoded) % 4
+                or not BASE64.fullmatch(encoded)):
+            invalid()
+        ref = keep_blob(kind, owner['id'], file.get('id'), base64.b64decode(encoded, validate=True))
+        return replace_field(file, 'data', BLOB_KEY, ref)
+
+    result = dict(data)
+    for kind in ('tasks', 'notes'):
+        dataset = data.get(kind, {})
+        if not isinstance(dataset.get(kind), list):
+            continue
+        result[kind] = {**dataset, kind: [
+            {**owner, 'files': [transform_file(kind, owner, file) for file in owner['files']]}
+            if isinstance(owner, dict) and isinstance(owner.get('files'), list) else owner
+            for owner in dataset[kind]
+        ]}
+    return result
+
+
+def to_wire(state):
+    return {**state, 'data': transform_attachments(state['data'], 'wire')}
+
+
 def initialize():
     make_private_directory(DATA_DIR)
     make_private_directory(BACKUP_DIR)
     try:
-        read_state()
+        state = read_state()
     except FileNotFoundError:
         write_json(STATE_PATH, dict(version=1, revision=0, updatedAt=None, data={}))
+        return
+    # Missing blobs must fail startup, never be mistaken for an absent state.json.
+    transform_attachments(state['data'], 'verify')
+
+
+def load_installation_id():
+    try:
+        record = read_local_json(INSTALLATION_PATH)
+    except FileNotFoundError:
+        record = dict(installationId=secrets.token_hex(16))
+        write_json(INSTALLATION_PATH, record)
+    installation_id = record.get('installationId') if isinstance(record, dict) else None
+    if not isinstance(installation_id, str) or not re.fullmatch(r'[a-f0-9]{32}', installation_id):
+        raise ValueError('Invalid Navigator installation record')
+    return installation_id
 
 
 def archive(state):
+    require_private_directory(BACKUP_DIR)
     stamp = now().replace(':', '').replace('.', '')
     write_json(BACKUP_DIR / f'{stamp}-{secrets.token_hex(8)}.json', state)
 
@@ -171,15 +312,19 @@ def backups():
     return result
 
 
-def commit(previous, data):
+def commit(previous, data, *, merge=False, stored=False):
     if not valid_data(data):
         raise HttpError(400, 'Invalid Navigator datasets')
     if previous['revision'] == MAX_REVISION:
         raise HttpError(409, 'Navigator revision limit reached')
-    state = dict(version=1, revision=previous['revision'] + 1, updatedAt=now(), data=data)
-    archive(previous)
+    new_data = transform_attachments(data, 'disk' if stored else 'input')
+    prior = {**previous, 'data': transform_attachments(previous['data'], 'disk')}
+    state = dict(version=1, revision=previous['revision'] + 1, updatedAt=now(),
+                 data={**prior['data'], **new_data} if merge else new_data)
+    wire = to_wire(state)
+    archive(prior)
     write_json(STATE_PATH, state)
-    return state
+    return wire
 
 
 def bootstrap(state, status, token):
@@ -301,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
         if url == '/server-bootstrap.js':
             if not read:
                 raise HttpError(405, 'Method not allowed')
-            state = read_state()
+            state = to_wire(read_state())
             return self.reply(200, bootstrap(state, server.status(state), server.token), 'text/javascript')
         if not url.startswith(API):
             if not read:
@@ -310,13 +455,13 @@ class Handler(BaseHTTPRequestHandler):
         route = url[len(API):]
         if read:
             if route == 'state':
-                return self.reply(200, read_state())
+                return self.reply(200, to_wire(read_state()))
             if route == 'status':
                 return self.reply(200, server.status(read_state()))
             if route == 'backups':
                 return self.reply(200, dict(backups=backups()))
             if route.startswith('backups/'):
-                return self.reply(200, archived(route[8:]))
+                return self.reply(200, to_wire(archived(route[8:])))
             if route in ('stop', 'restore'):
                 raise HttpError(405, 'Method not allowed')
             raise HttpError(404, 'Not found')
@@ -340,21 +485,20 @@ class Handler(BaseHTTPRequestHandler):
                 if payload['revision'] != current['revision']:
                     raise HttpError(409, 'Stale revision')
                 if change:
-                    changes = payload.get('changes')
-                    if not isinstance(changes, dict) or not valid_data(changes):
-                        raise HttpError(400, 'Invalid Navigator datasets')
-                    data = {**current['data'], **changes}
+                    wire = commit(current, payload.get('changes'), merge=True)
                 else:
                     if ('id' in payload) == ('data' in payload):
                         raise HttpError(400, 'Supply exactly one of id and data')
-                    data = archived(payload['id'])['data'] if 'id' in payload else payload['data']
-                current = commit(current, data)
+                    stored = 'id' in payload
+                    data = archived(payload['id'])['data'] if stored else payload['data']
+                    wire = commit(current, data, stored=stored)
             else:
+                wire = to_wire(current)
                 if snapshot:
-                    archive(current)
+                    archive({**current, 'data': transform_attachments(current['data'], 'disk')})
                 if stop:
                     server.stopping = True
-        return self.reply(200, current)
+        return self.reply(200, wire)
 
 
 def exclusive_socket(sock):
@@ -371,6 +515,7 @@ class Navigator(ThreadingHTTPServer):
     timeout = 0.2
     stopping = False
     engine = 'python'
+    installation_id: str
 
     def server_bind(self):
         # Avoid HTTPServer.server_bind's reverse DNS lookup for the loopback address.
@@ -386,7 +531,8 @@ class Navigator(ThreadingHTTPServer):
 
     def status(self, state):
         return dict(engine=self.engine, pid=os.getpid(), startedAt=self.started_at, port=self.server_port,
-                    origin=self.origin, revision=state['revision'], updatedAt=state['updatedAt'])
+                    origin=self.origin, installationId=self.installation_id,
+                    revision=state['revision'], updatedAt=state['updatedAt'])
 
 
 def main():
@@ -410,6 +556,7 @@ def main():
             raise OSError(f'Could not bind loopback server port {requested} or workspace lock port {lock_port}: {error}') from None
         with server:
             initialize()
+            server.installation_id = load_installation_id()
             runtime = dict(port=server.server_port, token=server.token, pid=os.getpid(), engine=server.engine)
             write_json(RUNTIME_PATH, runtime)
 

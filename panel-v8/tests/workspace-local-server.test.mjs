@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request as rawRequest } from 'node:http';
@@ -16,6 +17,14 @@ const engines = {
   python: [process.env.NAVIGATOR_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), 'server.py'],
 };
 const initial = {version: 1, revision: 0, updatedAt: null, data: {}};
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const idPath = id => `id-${sha256(Buffer.from(id, 'utf16le')).slice(0, 32)}`;
+const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
+const attachments = state => [state.data.tasks.tasks[0].files[0], state.data.notes.notes[0].files[0]];
+const taskDataset = (bytes, {id = 'file', owner = 'task', name = 'sample.bin'} = {}) => ({
+  version: 1, tasks: [{id: owner, files: [{id, name, type: 'application/octet-stream', data: bytes.toString('base64'), at: 0}]}],
+});
+const blobPath = (root, bytes, owner = 'task', file = 'file') => join(root, '.navigator-data', 'attachments', 'tasks', idPath(owner), idPath(file), sha256(bytes));
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'navigator-server-'));
@@ -110,6 +119,172 @@ test('simultaneous cold starts on different HTTP ports have exactly one writer',
 });
 
 for (const engine of Object.keys(engines)) {
+  test(`${engine}: stores raw attachments in stable private paths while keeping portable JSON on the wire`, async t => {
+    const files = await fixture(t);
+    const server = await start(t, files, engine);
+    const status = await json(await api(server, 'status'));
+    assert.match(status.installationId, /^[a-f0-9]{32}$/);
+    const taskBytes = Buffer.from([0, 255, 13, 10, 128, 42]);
+    const noteBytes = Buffer.from([100, 200, 0, 255]);
+    const changes = {
+      tasks: {version: 1, tasks: [{id: 'CON', files: [{id: 'LPT1', name: '../synthetic.msg',
+        type: 'application/octet-stream', data: taskBytes.toString('base64'), role: 'mail', mail: {subject: 'Проверка'}}]}]},
+      notes: {format: 'relief-knowledge-v1', notes: [{id: 'NUL. /Заметка🧪',
+        files: [{name: 'AUX', type: 'image/png', data: noteBytes.toString('base64')}]}]},
+    };
+    const saved = await json(await api(server, 'state', {method: 'PUT', body: {revision: 0, changes}}));
+    assert.deepEqual(saved.data, changes);
+    assert.equal(JSON.stringify(saved.data), JSON.stringify(changes));
+    const disk = join(files.root, '.navigator-data');
+    const taskHash = sha256(taskBytes), noteHash = sha256(noteBytes);
+    const stored = await readJson(join(disk, 'state.json'));
+    for (const [file, hash, bytes] of [[attachments(stored)[0], taskHash, taskBytes], [attachments(stored)[1], noteHash, noteBytes]]) {
+      assert.equal(Object.hasOwn(file, 'data'), false);
+      assert.deepEqual(file._navigatorBlob, {sha256: hash, size: bytes.length});
+    }
+    const task = join('attachments', 'tasks', idPath('CON'), idPath('LPT1'), taskHash);
+    const note = join('attachments', 'notes', idPath('NUL. /Заметка🧪'), `legacy-${noteHash.slice(0, 32)}`, noteHash);
+    assert.deepEqual(await readFile(join(disk, task)), taskBytes);
+    assert.deepEqual(await readFile(join(disk, note)), noteBytes);
+    if (process.platform !== 'win32') assert.equal((await stat(join(disk, task))).mode & 0o777, 0o600);
+    assert.equal((await fetch(`${server.origin}/.navigator-data/${task.replaceAll('\\', '/')}`)).status, 404);
+    assert.deepEqual(await json(await api(server, 'state')), saved);
+    const window = {};
+    runInNewContext(await (await fetch(`${server.origin}/server-bootstrap.js`)).text(), {window});
+    assert.deepEqual(JSON.parse(JSON.stringify(window.NavigatorServerBoot.state)), saved);
+    await json(await api(server, 'backups', {method: 'POST'}));
+    const {id} = (await json(await api(server, 'backups'))).backups.find(b => b.revision === 1);
+    assert.deepEqual(await readJson(join(disk, 'backups', `${id}.json`)), stored);
+    assert.deepEqual(await json(await api(server, `backups/${id}`)), saved);
+    assert.equal(window.NavigatorServerBoot.installationId, status.installationId);
+    assert.deepEqual(await readJson(join(disk, 'installation.json')), {installationId: status.installationId});
+    assert.equal((await fetch(`${server.origin}/.navigator-data/installation.json`)).status, 404);
+  });
+
+  test(`${engine}: does not silently change a malformed recorded installation identity`, async t => {
+    const files = await fixture(t);
+    const disk = join(files.root, '.navigator-data');
+    const record = join(disk, 'installation.json');
+    const corrupt = '{"installationId":"not an installation ID"}';
+    await mkdir(disk);
+    await writeFile(record, corrupt);
+    const server = launch(t, files, engine);
+    await assert.rejects(server.ready);
+    assert.notEqual((await server.exited)[0], 0);
+    assert.equal(await readFile(record, 'utf8'), corrupt);
+    await assert.rejects(readFile(join(disk, 'runtime.json')), {code: 'ENOENT'});
+  });
+
+  test(`${engine}: another engine can read, edit and restore historical bytes after restart`, async t => {
+    const other = engine === 'node' ? 'python' : 'node';
+    const files = await fixture(t);
+    const writer = await start(t, files, engine);
+    const first = Buffer.from('old binary\0'), second = Buffer.from('new binary\0');
+    const data = {tasks: taskDataset(first, {owner: '🐟 task', id: 'same-file'}),
+      notes: {notes: [{id: 'note', files: [{name: 'empty', type: '', data: ''}]}]}};
+    const original = await json(await api(writer, 'state', {method: 'PUT', body: {revision: 0, changes: data}}));
+    const {installationId} = await json(await api(writer, 'status'));
+    await json(await api(writer, 'stop', {method: 'POST'}));
+    assert.deepEqual(await writer.exited, [0, null]);
+    const reader = await start(t, files, other);
+    assert.equal((await json(await api(reader, 'status'))).installationId, installationId);
+    assert.deepEqual(await json(await api(reader, 'state')), original);
+    const changes = {tasks: taskDataset(second, {owner: '🐟 task', id: 'same-file', name: 'renamed.bin'}), notes: {notes: []}};
+    const updated = await json(await api(reader, 'state', {method: 'PUT', body: {revision: 1, changes}}));
+    assert.deepEqual(updated.data, changes);
+    assert.deepEqual(await readFile(blobPath(files.root, first, '🐟 task', 'same-file')), first);
+    assert.deepEqual(await readFile(blobPath(files.root, second, '🐟 task', 'same-file')), second);
+    const {id} = (await json(await api(reader, 'backups'))).backups.find(b => b.revision === 1);
+    const exported = await json(await api(reader, `backups/${id}`));
+    assert.deepEqual(exported, original);
+    const restored = await json(await api(reader, 'restore', {method: 'POST', body: {revision: 2, id}}));
+    assert.equal(restored.revision, 3);
+    assert.deepEqual(restored.data, data);
+    assert.equal(JSON.stringify(restored.data), JSON.stringify(data));
+    assert.equal((await json(await api(reader, 'status'))).installationId, installationId);
+
+    const clean = await fixture(t);
+    const importer = await start(t, clean, engine);
+    assert.notEqual((await json(await api(importer, 'status'))).installationId, installationId);
+    const imported = await json(await api(importer, 'restore', {method: 'POST', body: {revision: 0, data: exported.data}}));
+    assert.deepEqual(imported.data, data);
+    assert.deepEqual(await readFile(blobPath(clean.root, first, '🐟 task', 'same-file')), first);
+  });
+
+  test(`${engine}: reads old inline state and archives it without new inline payloads`, async t => {
+    const files = await fixture(t);
+    const disk = join(files.root, '.navigator-data');
+    const statePath = join(disk, 'state.json');
+    const historicId = '2001-01-01T000000001Z-aabbccddeeffaabb';
+    const historic = join(disk, 'backups', `${historicId}.json`);
+    const bytes = Buffer.from('legacy inline bytes');
+    const legacy = {...initial, revision: 7, updatedAt: '2001-01-01T00:00:00.001Z', data: {tasks: taskDataset(bytes)}};
+    await mkdir(join(disk, 'backups'), {recursive: true});
+    await writeFile(statePath, JSON.stringify(legacy));
+    await writeFile(historic, JSON.stringify({...legacy, revision: 6}));
+    const server = await start(t, files, engine);
+    assert.deepEqual(await readJson(statePath), legacy, 'startup must not rewrite legacy state');
+    assert.deepEqual(await json(await api(server, 'state')), legacy);
+    await json(await api(server, 'backups', {method: 'POST'}));
+    const {id: snapshotId} = (await json(await api(server, 'backups'))).backups.find(b => b.revision === 7);
+    const snapshot = await readJson(join(disk, 'backups', `${snapshotId}.json`));
+    assert.equal(Object.hasOwn(snapshot.data.tasks.tasks[0].files[0], 'data'), false);
+    const migrated = await json(await api(server, 'state', {method: 'PUT', body: {revision: 7, changes: {preferences: {theme: 'dark'}}}}));
+    assert.equal(migrated.revision, 8);
+    assert.deepEqual(migrated.data.tasks, legacy.data.tasks);
+    assert.equal(Object.hasOwn((await readJson(statePath)).data.tasks.tasks[0].files[0], 'data'), false);
+    assert.deepEqual(await readFile(blobPath(files.root, bytes)), bytes);
+    const restored = await json(await api(server, 'restore', {method: 'POST', body: {revision: 8, id: historicId}}));
+    assert.deepEqual(restored.data, legacy.data);
+    assert.equal(Object.hasOwn((await readJson(statePath)).data.tasks.tasks[0].files[0], 'data'), false);
+  });
+
+  test(`${engine}: refuses request references, corrupt backup bytes and missing startup blobs`, async t => {
+    const files = await fixture(t);
+    const server = await start(t, files, engine);
+    const statePath = join(files.root, '.navigator-data', 'state.json');
+    const bytes = Buffer.from('synthetic');
+    const tasks = taskDataset(bytes);
+    const put = (revision, tasks) => api(server, 'state', {method: 'PUT', body: {revision, changes: {tasks}}});
+    const invalid = taskDataset(bytes);
+    invalid.tasks[0].files[0].data = 'AAAA====';
+    await json(await put(0, invalid), 400);
+    const forged = taskDataset(bytes);
+    delete forged.tasks[0].files[0].data;
+    forged.tasks[0].files[0]._navigatorBlob = {sha256: sha256(bytes), size: bytes.length};
+    await json(await put(0, forged), 400);
+    assert.deepEqual(await readJson(statePath), initial);
+    await json(await put(0, tasks));
+    const diskPath = blobPath(files.root, bytes);
+    const current = await json(await put(1, taskDataset(Buffer.from('unrelated'), {id: 'other-file'})));
+    const {id} = (await json(await api(server, 'backups'))).backups.find(b => b.revision === 1);
+    await writeFile(diskPath, Buffer.alloc(bytes.length, 42));
+    await json(await api(server, `backups/${id}`), 500);
+    await json(await api(server, 'restore', {method: 'POST', body: {revision: 2, id}}), 500);
+    await json(await put(2, tasks), 500); // Never silently overwrite a corrupt immutable blob.
+    assert.deepEqual(await json(await api(server, 'state')), current);
+    assert.deepEqual(await readFile(diskPath), Buffer.alloc(bytes.length, 42));
+    if (process.platform !== 'win32') {
+      const aliasTarget = join(files.root, 'synthetic-symlink-target');
+      await writeFile(aliasTarget, bytes);
+      await rm(diskPath);
+      await symlink(aliasTarget, diskPath);
+      await json(await api(server, `backups/${id}`), 500);
+      await rm(diskPath);
+      await writeFile(diskPath, bytes);
+    } else await writeFile(diskPath, bytes);
+    const restored = await json(await api(server, 'restore', {method: 'POST', body: {revision: 2, id}}));
+    assert.deepEqual(restored.data.tasks, tasks);
+    await json(await api(server, 'stop', {method: 'POST'}));
+    assert.deepEqual(await server.exited, [0, null]);
+    const stored = await readFile(statePath);
+    await rm(diskPath);
+    const failed = launch(t, files, engine);
+    await assert.rejects(failed.ready);
+    assert.notEqual((await failed.exited)[0], 0);
+    assert.deepEqual(await readFile(statePath), stored);
+  });
+
   test(`${engine}: ephemeral loopback startup publishes the empty state`, async t => {
     const files = await fixture(t);
     const {origin, runtime, child} = await start(t, files, engine);
@@ -224,15 +399,26 @@ for (const engine of Object.keys(engines)) {
     assert.deepEqual(JSON.parse(JSON.stringify(window.NavigatorServerBoot.state)), state);
   });
 
-  test(`${engine}: a failed archive write leaves the saved state untouched`, async t => {
+  test(`${engine}: a failed archive leaves the revision untouched and staged attachment bytes reusable`, async t => {
     const files = await fixture(t);
     const server = await start(t, files, engine);
     const folder = join(files.root, '.navigator-data/backups');
     await rename(folder, `${folder}-saved`);
     await writeFile(folder, 'Synthetic filesystem failure: not a directory');
-    await json(await api(server, 'state', {method: 'PUT', body: {revision: 0, changes: {reports: []}}}), 500);
+    const bytes = Buffer.from('staged bytes');
+    const body = {revision: 0, changes: {tasks: taskDataset(bytes)}};
+    await json(await api(server, 'state', {method: 'PUT', body}), 500);
     assert.deepEqual(await json(await api(server, 'state')), initial);
     assert.deepEqual(JSON.parse(await readFile(join(files.root, '.navigator-data/state.json'), 'utf8')), initial);
+    const blob = blobPath(files.root, bytes);
+    assert.deepEqual(await readFile(blob), bytes);
+    const metadata = await stat(blob);
+    await rm(folder);
+    await rename(`${folder}-saved`, folder);
+    const committed = await json(await api(server, 'state', {method: 'PUT', body}));
+    assert.equal(committed.revision, 1);
+    assert.deepEqual(committed.data, body.changes);
+    assert.equal((await stat(blob)).mtimeMs, metadata.mtimeMs);
   });
 
   test(`${engine}: refuses to overwrite an unreadable state on startup`, {timeout: 10000}, async t => {
