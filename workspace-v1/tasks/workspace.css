@@ -140,6 +140,15 @@ main{position:relative;max-width:none;padding:7px 10px 18px;margin:0}
 .task-preview dl{display:grid;gap:6px;margin:10px 0}
 .task-preview dl>div{padding:5px 0;border-bottom:1px solid var(--line)}
 .task-preview dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#utility:has(.task-preview){width:min(1160px,calc(100vw - 24px))}
+.task-preview-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;align-items:start;margin-block:10px}
+.task-preview .task-preview-facts{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
+.task-preview-layout>.work-panel{margin-top:0}
+@media(max-width:740px){
+  .task-preview-layout{grid-template-columns:minmax(0,1fr);gap:10px}
+  #utility:has(.task-preview) .modal-head h2{min-width:0;overflow-wrap:anywhere;font-size:1.1rem}
+  #utility:has(.task-preview) .modal-head button{flex:none}
+}
 @media(max-width:760px){.editor-header{position:static}}
 :is(.lane,.calendar-day,.example,.dashboard-filter,.dashboard-report summary,.address-book,.stat-kpi,.analysis-bar,.dependency-pairs li,.mixed-selection,.file-zone,.mail-import-summary,.stat,.stage-bars button){background:var(--surface);border-color:var(--line);color:var(--ink)}
 :is(.stat-panel,.toolbar input,dialog,.modal-head,.modal-foot){background:var(--sheet);border-color:var(--line);color:var(--ink)}

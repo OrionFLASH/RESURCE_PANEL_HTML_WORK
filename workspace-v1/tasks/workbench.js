@@ -1030,12 +1030,15 @@
     const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
     const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',M.taskDue(t)&&V.short(M.taskDue(t))],['Напоминание',M.reminderDate(t)&&V.short(M.reminderDate(t))],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Команда задачи',M.teamMembers(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
+    const prose=new Set(['Что ждём','Следующий шаг','Что сделано','Контекст','Заметки']);
+    const factRows=entries=>entries.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('');
+    const facts=factRows(details.filter(([label])=>!prose.has(label))), summary=factRows(details.filter(([label])=>prose.has(label)));
     const rows=M.assignments(t);
     const assignments=Object.entries(assignmentKinds).map(([kind,label])=>{
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">${WV.controlIcon('request')}Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.linkList(t.links,'Ссылки задачи')}${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div><div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
@@ -1198,12 +1201,12 @@
         if(s.status!=='paused')return false;
         s.request={person,text};return true;
       }
-      const title=values.get('title').trim(),plan=at('plan'),due=at('due');
+      const title=values.get('title').trim(),plan=at('plan'),description=values.get('description').trim();
       const links=WV.linkValues(e.target);
       if(!M.validLinks(links))return false;
-      if(!title||[plan,due].some(v=>v!==undefined&&!Number.isFinite(v))||(plan!==undefined&&due!==undefined&&due<plan))return false;
+      if(!title||description.length>W.maxDescription||(plan!==undefined&&!Number.isFinite(plan)))return false;
       if(op==='add'||op==='begin'){
-        const added=W.add(t,title,plan,due);
+        const added=W.add(t,title,plan,description);
         if(!added)return false;
         if(links.length)added.links=links;
         return true;
@@ -1213,7 +1216,9 @@
       if(sessions.some(({start,end})=>!Number.isFinite(start)||start>now||(end!==null&&(!Number.isFinite(end)||end>now||end<start))))return false;
       t.workStages=stages;s.title=title;s.sessions=sessions;
       if(links.length)s.links=links;else delete s.links;
-      for(const [k,v] of Object.entries({plan,due}))if(v===undefined)delete s[k];else s[k]=v;
+      if(plan===undefined)delete s.plan;else s.plan=plan;
+      if(description) s.description=description;else delete s.description;
+      delete s.due;
       return true;
     });
     if(!ok){const error=$('#work-error');error.hidden=false;error.textContent='Не удалось сохранить этап. Проверьте название, адреса ссылок (https:// или http://), последовательность дат и пересечения фактического времени.';return;}

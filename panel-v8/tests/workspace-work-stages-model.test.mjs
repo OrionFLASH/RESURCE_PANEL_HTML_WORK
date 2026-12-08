@@ -5,6 +5,18 @@ import M from '../../workspace-v1/tasks/model.js';
 const at=(hour,minute=0)=>new Date(2026,11,7,hour,minute).getTime();
 const snapshot=tasks=>({...M.demo(at(9)),tasks});
 
+test('Legacy stage deadlines are discarded without touching plans, descriptions or task deadlines',()=>{
+  const stage={id:'check',title:'Review',description:'Compare\nfiles',status:'done',plan:at(8),due:at(7),sessions:[{start:at(8),end:at(9)}]};
+  const task=M.task({title:'Task',due:'2026-12-09',workStages:[stage]},at(7));
+  const {due,...current}=stage;
+  const restored=M.decode(JSON.stringify(snapshot([task]))).tasks[0];
+  assert.equal(restored.due,task.due);
+  assert.deepEqual(restored.workStages,[current]);
+  assert.deepEqual(JSON.parse(M.encode(snapshot([task]))).tasks[0].workStages,[current]);
+  assert.equal(stage.due,due);
+  assert.throws(()=>M.decode(JSON.stringify(snapshot([{...task,workStages:[{...stage,description:12}]}]))));
+});
+
 test('Deleting stages preserves other IDs and round-trips an explicitly empty stage list',()=>{
   const W=M.work, t=M.task({title:'Task',startDate:'2026-12-07'},at(8));
   assert.equal(W.remove(t,'main'),false,'The virtual stage is not stored');

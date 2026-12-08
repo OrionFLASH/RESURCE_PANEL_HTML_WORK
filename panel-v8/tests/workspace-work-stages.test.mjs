@@ -7,9 +7,9 @@ import M from '../../workspace-v1/tasks/model.js';
 
 test('Stage outcomes are optional, survive snapshots, and are not a substitute for completion',()=>{
   const W=M.work, t=M.task({title:'Сверка'},1);
-  W.add(t,'Первая проверка');
+  const first=W.add(t,'Первая проверка');
   const other=W.add(t,'Вторая проверка');
-  assert.equal(W.action([t],t,'main','finish',2,'  Сверено  '),true);
+  assert.equal(W.action([t],t,first.id,'finish',2,'  Сверено  '),true);
   assert.equal(W.allFinished(t),false);
   assert.equal(W.action([t],t,other.id,'finish',3),true);
   assert.equal(W.allFinished(t),true);
@@ -81,8 +81,10 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     assert.match(await settings.locator('[name=sessionStart1]').inputValue(),/^2026-12-07T12:02/);
     await firstStart.fill('2026-12-07T11:58');
     await app.getByLabel('План начала этапа').fill('2026-12-07T11:50');
-    await app.getByLabel('Срок этапа').fill('2026-12-07T14:00');
+    assert.equal(await settings.getByLabel('Срок этапа').count(),0);
+    await settings.getByLabel('Описание этапа').fill('Сверить числа с исходником.');
     await app.getByRole('button',{name:'Сохранить этап'}).click();
+    await finished.getByText('Сверить числа с исходником.',{exact:true}).waitFor();
     assert.match(await finished.locator('[data-work-clock]').textContent(),/^00:07:/);
     await detail.getByRole('button',{name:'Закрыть данные'}).click();
     await page.getByRole('button',{name:'Лента дня',exact:true}).click();

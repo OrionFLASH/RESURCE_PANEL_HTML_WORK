@@ -23,7 +23,6 @@
     created:['Создание задачи','Дата и время первого сохранения задачи'],
     startDate:['Дата начала задачи','Дата начала, указанная в карточке задачи'],
     stagePlan:['План начала этапа','Запланированное начало каждого этапа'],
-    stageDue:['Срок этапа','Срок, указанный для этапа'],
     due:['Сроки задач и поручений','Сроки задач и поручений'],
     done:['Завершение задачи','Переходы задачи в «Готово»']
   };
@@ -43,7 +42,7 @@
   const mode=ui=>ui.calendarScale||'week';
   const anchor=({ui,today})=>ui.calendarAnchor||today;
   const basis=ui=>Object.hasOwn(sources,ui.calendarBasis)?ui.calendarBasis:'actualStart';
-  const stageSources=new Set(['work','actualStart','actualEnd','stagePlan','stageDue']);
+  const stageSources=new Set(['work','actualStart','actualEnd','stagePlan']);
   const W=TaskModel.work;
   const hasWork=t=>W.items(t).some(stage=>stage.sessions.length);
   const scheduledStart=t=>t.startDate&&!hasWork(t)?t.startDate:undefined;
@@ -80,7 +79,7 @@
     if(by==='work')return projectWork(ctx,from,to);
     const entries=new Map();
     for(const t of ctx.tasks) for(const stage of W.items(t)) {
-      const values=by==='actualStart'?[stage.sessions[0]?.start]:by==='actualEnd'?stage.sessions.map(session=>session.end):[by==='stagePlan'?stage.plan:stage.due];
+      const values=by==='actualStart'?[stage.sessions[0]?.start]:by==='actualEnd'?stage.sessions.map(session=>session.end):[stage.plan];
       for(const at of values) if(Number.isFinite(at)) {
         const date=localDate(at);
         if(date<from||date>=to)continue;

@@ -204,7 +204,6 @@ test('Calendar defaults to the actual first stage start and separates other date
     ['created','2026-12-03',['Работа через полночь']],
     ['startDate','2026-12-02',['Работа через полночь']],
     ['stagePlan','2026-12-01',['Работа через полночь']],
-    ['stageDue','2026-12-06',['Работа через полночь']],
     ['done','2026-12-05',['Работа через полночь']]
   ]){
     await source.selectOption(value);
@@ -257,7 +256,8 @@ test('New task saves planned stages without starting work; quick capture stays u
   const work=app.locator('#work-stage-form');
   await work.getByLabel('Название этапа').fill('Подготовить материалы');
   await work.getByLabel('План начала этапа').fill(`${today}T09:00`);
-  await work.getByLabel('Срок этапа').fill(`${today}T11:00`);
+  assert.equal(await work.getByLabel('Срок этапа').count(),0);
+  await work.getByLabel('Описание этапа').fill('Проверить исходный список');
   await work.getByRole('button',{name:'Добавить этап',exact:true}).click();
   await form.getByText('Подготовить материалы',{exact:true}).waitFor();
   assert.equal(await form.locator('[data-work-op=start]').count(),0);
@@ -275,6 +275,8 @@ test('New task saves planned stages without starting work; quick capture stays u
   assert.equal(planned.due,deadline);
   assert.equal(planned.workStages.length,1);
   assert.equal(planned.workStages[0].status,'ready');
+  assert.equal(planned.workStages[0].description,'Проверить исходный список');
+  assert.equal(Object.hasOwn(planned.workStages[0],'due'),false);
   assert.deepEqual(planned.workStages[0].sessions,[]);
   assert.equal(Object.hasOwn(tasks.find(t=>t.title==='Быстрый ввод'),'plan'),false);
 }));

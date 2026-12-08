@@ -99,7 +99,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     const workDialog=app.locator('#work-dialog');
     await workDialog.locator('[name=title]').fill('Подготовить проверку');
     await workDialog.locator('[name=plan]').fill('2026-12-07T12:00');
-    await workDialog.locator('[name=due]').fill('2026-12-07T13:00');
+    assert.equal(await workDialog.locator('[name=due]').count(),0);
     await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
 
     const active=app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`);
@@ -113,7 +113,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await active.getByRole('button',{name:'Добавить этап',exact:true}).click();
     await workDialog.locator('[name=title]').fill('Сверить результат');
     await workDialog.locator('[name=plan]').fill('2026-12-07T12:00');
-    await workDialog.locator('[name=due]').fill('2026-12-07T13:30');
+    await workDialog.getByLabel('Описание этапа').fill('Сопоставить результат с исходными данными.');
     await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
 
     assert.equal(await mainStage.getAttribute('data-work-status'),'running');

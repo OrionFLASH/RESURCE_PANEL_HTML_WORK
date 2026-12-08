@@ -110,7 +110,14 @@
     return { version: 1, sample: true, tasks, contacts };
   }
   const prefix = '/* Маршруты · Задачи — снимок данных v1 */\nconst TASKS_SNAPSHOT = ';
-  const encode = (s, js = false) => (js ? prefix : '') + JSON.stringify({...s,tasks:s.tasks.map(({plan,...t})=>t)}, null, 2) + (js ? ';\n' : '\n');
+  function withoutStageDeadlines(t){
+    if(Array.isArray(t.workStages))t.workStages=t.workStages.map(stage=>{
+      if(!stage||typeof stage!=='object'||!Object.hasOwn(stage,'due'))return stage;
+      const {due,...current}=stage;return current;
+    });
+    return t;
+  }
+  const encode = (s, js = false) => (js ? prefix : '') + JSON.stringify({...s,tasks:s.tasks.map(({plan,...t})=>withoutStageDeadlines(t))}, null, 2) + (js ? ';\n' : '\n');
   function decode(raw) {
     if (typeof raw !== 'string' || raw.length > 48 * 1024 * 1024) throw Error('Снимок слишком большой.');
     const s = JSON.parse(raw.startsWith(prefix) && raw.endsWith(';\n') ? raw.slice(prefix.length, -2) : raw);
@@ -148,6 +155,7 @@
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       delete t.plan;
       if(!validLinks(t.links)||(Array.isArray(t.workStages)&&t.workStages.some(stage=>!validLinks(stage?.links))))fail();
+      withoutStageDeadlines(t);
       if(t.reminder!=null&&(!reminderDays.includes(t.reminder.days)||('seen' in t.reminder&&!validDay(t.reminder.seen))))fail();
       if (Object.hasOwn(t,'startDate') && !validDay(t.startDate)) fail();
       if (Object.hasOwn(t,'stageWorkflow') && typeof t.stageWorkflow!=='boolean') fail();

@@ -3,7 +3,8 @@
   const statuses={ready:'Не начат',running:'В работе',paused:'На паузе',done:'Завершён',cancelled:'Отменён'};
   const items=t=>t.workStages||[{id:'main',title:'Работа по задаче',status:'ready',sessions:[]}];
   const allFinished=t=>Boolean(t.workStages?.length&&t.workStages.every(stage=>stage.status==='done'));
-  const maxOutcome=1000;
+  const maxOutcome=1000, maxDescription=1000;
+  const validDescription=value=>typeof value==='string'&&value.length<=maxDescription;
   const validOutcome=value=>typeof value==='string'&&value.length<=maxOutcome;
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
   const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -50,7 +51,7 @@
       if(!Array.isArray(stages)||stages.length>100)return false;
       const seen=new Set();
       for(const s of stages){
-        if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||[s.plan,s.due].some(v=>v!==undefined&&!stamp(v))||(s.plan!==undefined&&s.due!==undefined&&s.due<s.plan))return false;
+        if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||(s.plan!==undefined&&!stamp(s.plan))||(s.description!==undefined&&!validDescription(s.description)))return false;
         if(s.request!==undefined&&(!s.request||typeof s.request.person!=='string'||!s.request.person||typeof s.request.text!=='string'||!s.request.text.trim()||s.request.text.length>1000||s.status!=='paused'))return false;
         if(s.outcome!==undefined&&!validOutcome(s.outcome))return false;
         seen.add(s.id);
@@ -106,10 +107,10 @@
     }
     return true;
   }
-  function add(t,title,plan,due){
+  function add(t,title,plan,description=''){
     const stages=items(t);title=title.trim();
-    if(!title||title.length>150||stages.length>=100)return null;
-    const stage={id:root.crypto.randomUUID(),title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
+    if(!title||title.length>150||stages.length>=100||!validDescription(description)||(plan!==undefined&&!stamp(plan)))return null;
+    const stage={id:root.crypto.randomUUID(),title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(description?{description}:{})};
     t.workStages=t.workStages?[...stages,stage]:[stage];return stage;
   }
   function remove(t,id){
@@ -155,7 +156,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,remove,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome};
+  const api={items,statuses,current,valid,action,add,remove,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome,maxDescription};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

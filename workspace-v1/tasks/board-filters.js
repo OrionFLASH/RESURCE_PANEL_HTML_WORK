@@ -15,7 +15,7 @@
   const sortOptions={manual:'Как на доске',due:'По сроку',new:'По созданию: новые',old:'По созданию: старые',title:'По названию'};
   const orders={due:(a,b)=>(TaskModel.taskDue(a)||'9999').localeCompare(TaskModel.taskDue(b)||'9999'),new:(a,b)=>b.created-a.created,old:(a,b)=>a.created-b.created,title:(a,b)=>compare(a.title,b.title)};
   function untriaged(t) {
-    return t.stage==='inbox'&&t.priority==='normal'&&!t.startDate&&!TaskModel.work.items(t).some(s=>s.plan!==undefined||s.due!==undefined)&&!senders(t).length&&!assignments(t).length&&!t.files.length
+    return t.stage==='inbox'&&t.priority==='normal'&&!t.startDate&&!TaskModel.work.items(t).some(s=>s.plan!==undefined||Boolean(s.description))&&!senders(t).length&&!assignments(t).length&&!t.files.length
       &&!['type','project','due','follow','depends','done','next','expect','notes'].some(key=>t[key]?.trim())
       &&!t.events.some(event=>event.kind==='move');
   }

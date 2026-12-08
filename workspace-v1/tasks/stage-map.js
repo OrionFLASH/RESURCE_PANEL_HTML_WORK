@@ -16,9 +16,9 @@
 
   function stageBranch(s,contacts) {
     const request=pendingRequest(s), contact=request&&contacts.get(request.person);
-    const facts=[s.plan===undefined?'':`Начало по плану: ${dateTime.format(s.plan)}`,s.due===undefined?'':`Срок: ${dateTime.format(s.due)}`,`Рабочие интервалы: ${s.sessions.length}`];
+    const facts=[s.plan===undefined?'':`Начало по плану: ${dateTime.format(s.plan)}`,`Рабочие интервалы: ${s.sessions.length}`];
     const requestBranch=contact?`<div class="stage-map-request stage-map-branch">${edge('request','Запрос данных')}<div>${personNode(contact)}<p>${esc(request.text)}</p></div></div>`:request?`<p class="stage-map-facts">Запрос данных: ${esc(request.text)} · Контакт недоступен</p>`:'';
-    return `<li class="stage-map-branch">${edge('stage','Этап работы')}<details class="stage-map-stage" data-map-stage="${esc(s.id)}"${request?' open':''}><summary class="stage-map-node"><strong>${esc(s.title)}</strong><small>${esc(M.work.statuses[s.status])}${request?' · ждёт данные':''}</small></summary>${requestBranch}<p class="stage-map-facts">${esc(facts.filter(Boolean).join(' · '))}</p></details></li>`;
+    return `<li class="stage-map-branch">${edge('stage','Этап работы')}<details class="stage-map-stage" data-map-stage="${esc(s.id)}"${request?' open':''}><summary class="stage-map-node"><strong>${esc(s.title)}</strong><small>${esc(M.work.statuses[s.status])}${request?' · ждёт данные':''}</small></summary>${s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${requestBranch}<p class="stage-map-facts">${esc(facts.filter(Boolean).join(' · '))}</p></details></li>`;
   }
 
   function taskLinks(t,contacts) {

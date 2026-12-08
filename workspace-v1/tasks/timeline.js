@@ -94,7 +94,7 @@
     </section>`;
   }
   function render(ctx) {
-    const date=dateFor(ctx), backlog=ctx.tasks.filter(t=>!t.startDate&&!K.hasWork(t)&&!W.items(t).some(stage=>stage.status!=='cancelled'&&(stage.plan!==undefined||stage.due!==undefined)));
+    const date=dateFor(ctx), backlog=ctx.tasks.filter(t=>!t.startDate&&!K.hasWork(t)&&!W.items(t).some(stage=>stage.status!=='cancelled'&&stage.plan!==undefined));
 
     return `<section class="timeline" aria-label="Лента дня" data-timeline-date="${date}"><header class="timeline-heading"><div class="timeline-days" role="group" aria-label="Дата ленты">
       <button type="button" data-timeline-step="-1" aria-label="Предыдущий день">‹</button>
@@ -145,13 +145,10 @@
         if(stop<start) continue;
         actualRanges.push([W.dateKey(new Date(start)),W.dateKey(new Date(Math.max(start,stop-1)))]);
       }
-      if(stage.status==='cancelled')continue;
-      for(const [at,label] of [[stage.plan,'Начало'],[stage.due,'Срок']]){
-        if(at===undefined)continue;
-        const day=W.dateKey(new Date(at));
-        if(!ctx.timelineWorkPlans.has(day))ctx.timelineWorkPlans.set(day,[]);
-        ctx.timelineWorkPlans.get(day).push({t,stage,label,at});
-      }
+      if(stage.status==='cancelled'||stage.plan===undefined)continue;
+      const at=stage.plan, day=W.dateKey(new Date(at));
+      if(!ctx.timelineWorkPlans.has(day))ctx.timelineWorkPlans.set(day,[]);
+      ctx.timelineWorkPlans.get(day).push({t,stage,label:'Начало',at});
     }
     for(const rows of ctx.timelineWorkPlans.values())rows.sort((a,b)=>a.at-b.at);
     const occupied=[...new Set([...starts.keys(),...ctx.timelineWorkPlans.keys()])].sort();
