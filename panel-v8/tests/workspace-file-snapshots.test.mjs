@@ -12,7 +12,7 @@ test('Downloaded JS files are the startup source in a clean browser',async()=>{
   await cp(fileURLToPath(new URL('../../workspace-v1/',import.meta.url)),parent,{recursive:true});
   const rootFiles=(await readdir(parent,{withFileTypes:true})).filter(item=>item.isFile()&&!item.name.startsWith('.')).map(item=>item.name);
   assert.deepEqual(rootFiles,['index.html']);
-  assert.deepEqual((await readdir(join(parent,'data'))).sort(),['contacts-data.js','display-settings.js','links.js','notes-data.js','tasks-data.js']);
+  assert.deepEqual((await readdir(join(parent,'data'))).sort(),['contacts-data.js','demo-data.js','display-settings.js','links.js','notes-data.js','tasks-data.js']);
   const entry=pathToFileURL(join(parent,'index.html')).href;
   const first=await browser.newContext(); await first.route(/^https?:\/\//,r=>r.abort());
   const page=await first.newPage(); page.setDefaultTimeout(6000);

@@ -37,3 +37,6 @@ samples/
 # Python
 __pycache__/
 *.pyc
+
+# Local Outlook QA samples
+/local-outlook-samples/
