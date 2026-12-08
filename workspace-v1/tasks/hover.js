@@ -87,7 +87,7 @@
     const orders=delegated.slice(0,3).map(([,a])=>`<li class="hover-item"><span>${esc(excerpt(assignmentLabel(a)))}${byId.has(a.person)?` <small>· ${esc(byId.get(a.person))}</small>`:''}</span><span class="badge ${a.status==='done'?'done':'waiting'}"><i></i>${a.status==='done'?'Выполнено':'Поручение'}</span></li>`);
     const shown=cards.length&&orders.length?[cards[0],orders[0],cards[1]||orders[1]].filter(Boolean):[...cards,...orders].slice(0,3);
     const rest=items.length+delegated.length-shown.length;
-    const byDue=!ctx.ui.calendarBasis||ctx.ui.calendarBasis==='due';
+    const byDue=WorkspaceCalendar.basis(ctx.ui)==='due';
     const overdue=byDue?items.filter(t=>!['done','cancelled'].includes(t.stage)&&d<ctx.today).length+delegated.filter(([,a])=>a.status==='open'&&d<ctx.today).length:0;
     return detail(WorkspaceCalendar.dateTitle(d),`<div class="hover-meta"><strong>${done?'Завершений':'Задач'}: ${items.length}</strong>${byDue?`<strong>Поручений: ${delegated.length}</strong>`:''}${overdue?`<span class="task-deadline" data-deadline="overdue">Просрочено: ${overdue}</span>`:''}</div>${shown.length?`<ul>${shown.join('')}</ul>`:'<p>На эту дату записей нет.</p>'}${rest?`<small>Ещё ${rest} · нажмите дату для полного списка</small>`:shown.length?'<small>Нажмите дату для полного списка</small>':''}`);
   }

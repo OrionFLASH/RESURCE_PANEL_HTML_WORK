@@ -43,7 +43,7 @@ async function run(fn,{demo=false,seed=true,data=snapshot}={}) {
       await restoreCopy(page,'test.json',JSON.stringify(data));
       await nav(page,'board').click();
       if(M.work.lanes(data.tasks[0],today,at(today,'12:00')).includes('done'))await app.locator('#board-done').click();
-      await app.locator(`[data-task="${data.tasks[0].id}"]`).waitFor();
+      await app.locator(`#surface [data-task="${data.tasks[0].id}"]`).first().waitFor();
     }
     await fn(page,app);
     assert.deepEqual(errors,[]); assert.deepEqual(outside,[]); assert.deepEqual(failed,[]);
@@ -169,6 +169,47 @@ test('Continuous timeline loads both edges without moving the visible point acro
   assert.ok(dates.length<=9);
   assert.ok(dates.slice(1).every((date,i)=>Date.parse(date)-Date.parse(dates[i])===86400000));
 }));
+
+test('Calendar defaults to the actual first stage start and separates other date sources',()=>run(async(page,app)=>{
+  await nav(page,'calendar').click();
+  const source=app.getByLabel('Даты',{exact:true});
+  assert.equal(await source.inputValue(),'actualStart');
+  const day=d=>app.locator(`[data-calendar-week] .calendar-date[data-calendar-day="${d}"]`);
+  const names=async(d)=>{
+    await day(d).click();
+    const dialog=app.locator('#utility');
+    const titles=await dialog.locator('#calendar-day-tasks .task-title').allTextContents();
+    await dialog.getByRole('button',{name:'Закрыть данные'}).click();
+    return titles;
+  };
+  assert.deepEqual(await names(today),['Задача без срока']);
+  assert.deepEqual(await names('2026-12-05'),[],'A later session is not the first start');
+  assert.deepEqual(await names('2026-12-04'),['Работа через полночь']);
+  for(const [value,date,expected] of [
+    ['work','2026-12-05',['Работа через полночь','Работа через полночь']],
+    ['actualEnd','2026-12-05',['Работа через полночь','Работа через полночь']],
+    ['created','2026-12-03',['Работа через полночь']],
+    ['startDate','2026-12-02',['Работа через полночь']],
+    ['stagePlan','2026-12-01',['Работа через полночь']],
+    ['stageDue','2026-12-06',['Работа через полночь']],
+    ['done','2026-12-05',['Работа через полночь']]
+  ]){
+    await source.selectOption(value);
+    assert.deepEqual(await names(date),expected,value);
+  }
+  await source.selectOption('actualStart');
+  for(const scale of ['Месяц','Квартал','Год']){
+    await app.getByRole('button',{name:scale,exact:true}).click();
+    assert.match(await app.locator(`.calendar-date[data-calendar-day="${today}"]`).getAttribute('aria-label'),/задач: 1/);
+  }
+},{data:{...snapshot,tasks:[
+  M.task({id:'today-actual',title:'Задача без срока',workStages:[{id:'main',title:'Начатая сегодня',status:'running',sessions:[{start:at(today,'12:00'),end:null}]}]},at(today,'10:00')),
+  M.task({id:'overnight',title:'Работа через полночь',stage:'done',startDate:'2026-12-02',
+    events:[{at:at('2026-12-03','09:00'),kind:'create',to:'inbox'},{at:at('2026-12-05','09:30'),kind:'move',from:'active',to:'done'}],
+    workStages:[{id:'main',title:'Многодневный этап',status:'done',plan:at('2026-12-01','09:00'),due:at(today,'17:00'),sessions:[
+      {start:at('2026-12-04','23:30'),end:at('2026-12-05','00:30')},{start:at('2026-12-05','09:00'),end:at('2026-12-05','09:30')}
+    ]}]},at('2026-12-03','09:00'))
+]}}));
 
 test('Calendar agenda opens the selected empty date, not the current timeline date',()=>run(async(page,app)=>{
   await timeline(page,app);

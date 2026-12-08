@@ -165,6 +165,7 @@ test('Saved delegations appear in every workspace view without becoming parent t
  await nav.getByRole('button',{name:'Карта зависимостей'}).click();
  await a.locator('.map-node').filter({hasText:title}).getByText(/Поручения: 1 из 2 открыто/).waitFor();
  await nav.getByRole('button',{name:'Календарь',exact:true}).click();
+ await a.getByLabel('Даты',{exact:true}).selectOption('due');
  const week=a.locator('[data-calendar-week]');
  const deadline=week.locator(`[data-date="${today}"]`);
  await deadline.getByRole('button',{name:/Поручение: Прислать отчёт/}).click();
@@ -181,14 +182,14 @@ test('Saved delegations appear in every workspace view without becoming parent t
  }
  await a.locator(`.calendar-mini [data-calendar-day="${today}"]`).click();
  const agenda=a.getByRole('dialog');
- await agenda.getByText('Задачи со сроком на эту дату · 0',{exact:true}).waitFor();
+ await agenda.getByText('Сроки задач и поручений · задач: 0',{exact:true}).waitFor();
  await agenda.getByRole('heading',{name:'Сроки поручений · 2'}).waitFor();
  await agenda.getByRole('listitem').filter({hasText:'Сверить роли'}).getByRole('button',{name:title,exact:true}).click();
  await preview.getByText(title,{exact:true}).waitFor();
  await preview.getByRole('button',{name:'Закрыть данные'}).click();
  await a.getByLabel('Даты',{exact:true}).selectOption('done');
  await a.locator(`.calendar-mini [data-calendar-day="${today}"]`).click();
- await agenda.getByText('Завершения · 0',{exact:true}).waitFor();
+ await agenda.getByText('Завершение задачи · задач: 0',{exact:true}).waitFor();
  assert.equal(await agenda.getByRole('heading',{name:/Сроки поручений/}).count(),0);
  await agenda.getByRole('button',{name:'Закрыть данные'}).click();
  await nav.getByRole('button',{name:'Статистика',exact:true}).click();

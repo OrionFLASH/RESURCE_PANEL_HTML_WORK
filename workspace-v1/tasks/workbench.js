@@ -146,6 +146,7 @@
     const previous=lastStageCheck;
     lastStageCheck=now;
     if(state.tasks.some(t=>W.lanes(t,today,now)[0]!==t.stage))commit(structuredClone(state));
+    else if(view==='calendar'&&(previous===undefined||W.dateKey(new Date(previous))!==today))render();
     else if(view==='board'&&(previous===undefined||W.dateKey(new Date(previous))!==today||
       state.tasks.some(t=>W.lanes(t,today,previous).join()!==W.lanes(t,today,now).join())))render();
   }

@@ -29,6 +29,7 @@ test('Kanban cards do not show overlays; toolbar and calendar previews still wor
     await app.locator('#search').hover();
     await tip.getByText(/Поиск по задачам/).waitFor();
     await page.locator('[data-task-view=calendar]').click();
+    await app.getByLabel('Даты',{exact:true}).selectOption('due');
     await app.getByRole('button',{name:'Год',exact:true}).click();
     const today=app.locator('.calendar-year-grid [aria-current=date]');
     await today.hover();

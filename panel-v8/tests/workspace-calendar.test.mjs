@@ -18,6 +18,7 @@ test('Calendar shows a full-height standalone week and links compact overviews t
     await nav.getByRole('button',{name:'Календарь',exact:true}).click();
     const week=app.locator('[data-calendar-week]'), month=app.locator('[data-calendar-month]');
     await week.waitFor();
+    await app.getByLabel('Даты',{exact:true}).selectOption('due');
     assert.equal(await week.locator('[data-date]').count(),7);
     assert.equal(await month.count(),0,'Week never renders a month underneath');
     const weekGeometry=()=>week.evaluate(el=>{
