@@ -68,4 +68,4 @@
 .task-preview button:has(>.work-icon){display:inline-flex;align-items:center;gap:5px}
 
 .work-actions [data-work-primary]{border-color:var(--accent);background:var(--mint)}
-.work-closed>summary{margin-block:3px;cursor:pointer;color:var(--muted)}
+.work-stage[data-work-context]{border-inline-start-color:var(--line);background:color-mix(in srgb,var(--muted) 7%,var(--sheet));color:var(--muted)}

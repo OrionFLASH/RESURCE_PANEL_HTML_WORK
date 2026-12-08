@@ -61,10 +61,10 @@
     const id=esc(t.id), compact=mode==='board', editable=mode==='editor', now=Date.now();
     const all=saved||t.workStages?W.items(t):[], today=W.dateKey(new Date(now));
     const started=all.some(s=>s.sessions.length);
-    const stages=compact&&W.managed(t)?all.filter(s=>W.stageLane(t,s,today,started,now)===lane||lane==='done'&&s.status==='cancelled'):all;
-    const running=stages.some(s=>s.status==='running');
+    const projected=compact&&W.managed(t);
+    const isContext=s=>projected&&W.stageLane(t,s,today,started,now)!==lane;
+    const running=all.some(s=>!isContext(s)&&s.status==='running');
     const folders=compact?W.lanes(t,today,now):[];
-    const closed=compact&&lane===folders[0]?all.filter(s=>!stages.includes(s)&&['done','cancelled'].includes(s.status)):[];
     const begin=saved&&!t.workStages&&(t.stage==='ready'||t.stage==='inbox')
       ?`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}">${control('add',compact,undefined,'','begin')}</div>`:'';
     const actionSet={
@@ -76,6 +76,7 @@
     };
     function stageRow(s){
       const key=esc(s.id);
+      const context=isContext(s);
       const manualActive=s.status==='ready'&&!W.managed(t)&&t.stage==='active';
       const preferred={running:'pause',paused:'start',ready:!manualActive&&(!compact||lane==='ready')?'start':''}[s.status];
       const buttons=saved?[...actionSet[s.status]]:[];
@@ -87,19 +88,19 @@
       }).join('');
       const request=s.request?`<p class="work-hint">Ждём от ${esc(people.find(p=>p.id===s.request.person)?.name||'сотрудника')}: ${esc(s.request.text)}</p>`:'';
       const delay=W.stageStartDelay(s,now);
-      const lateMark=s.status==='ready'&&!s.sessions.length&&s.plan!==undefined
+      const lateMark=!context&&s.status==='ready'&&!s.sessions.length&&s.plan!==undefined
         ?`<span class="work-stage-delay" data-stage-start-plan="${s.plan}"${delay?'':' hidden'}>${delay?stageDelayText(delay):''}</span>`:'';
       const outcome=!compact&&s.outcome?`<p class="work-hint"><strong>Итог этапа:</strong> <span>${esc(s.outcome)}</span></p>`:'';
-      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"><header><strong>${esc(s.title)}</strong><span>${manualActive?'Таймер не запущен':W.statuses[s.status]}</span>${clock(s,now)}</header>${lateMark}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined||s.due!==undefined?`<small>${s.plan!==undefined?`Начать ${date(s.plan)}`:''}${s.plan!==undefined&&s.due!==undefined?' · ':''}${s.due!==undefined?`Срок ${date(s.due)}`:''}</small>`:''}<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}</div>${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
+      const actions=context?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}</div>`;
+      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong><span>${manualActive?'Таймер не запущен':W.statuses[s.status]}</span>${clock(s,now)}</header>${lateMark}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined||s.due!==undefined?`<small>${s.plan!==undefined?`Начать ${date(s.plan)}`:''}${s.plan!==undefined&&s.due!==undefined?' · ':''}${s.due!==undefined?`Срок ${date(s.due)}`:''}</small>`:''}${actions}${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
     }
-    const history=closed.length?`<details class="work-closed"><summary>Завершённые и отменённые этапы · ${closed.length}</summary><div class="work-stage-list">${closed.map(stageRow).join('')}</div></details>`:'';
     const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}
       ${!compact&&W.allFinished(t)?'<p class="work-hint"><strong>Все этапы завершены</strong></p>':''}
       ${editable?'<p class="work-hint">План начала определяет готовность этапа. Таймер запускается кнопкой «В работу».</p>':''}
-      <div class="work-stage-list">${stages.map(stageRow).join('')}</div>${history}
+      <div class="work-stage-list">${all.map(stageRow).join('')}</div>
       <div class="work-actions">${begin?'':control('add',compact)}${saved&&W.canResetTask(t)?control('reset-task',compact):''}</div></div>`;
     const membership=folders.length>1?`<div class="work-lanes" aria-label="Колонки задачи">${folders.map(key=>`<span data-work-lane="${key}"${key===lane?' aria-current="true"':''}>${TaskViews.badge(key)}</span>`).join('')}</div>`:'';
-    return membership+begin+(compact?`<details class="work-disclosure"${expanded||running||(stages.length>0&&(lane==='ready'||lane==='active'||W.managed(t)&&lane!=='inbox'))?' open':''}><summary><span>Этапы работ</span> <small>· ${stages.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
+    return membership+begin+(compact?`<details class="work-disclosure"${expanded||running||folders.length>1||(all.length>0&&(lane==='ready'||lane==='active'||projected&&lane!=='inbox'))?' open':''}><summary><span>Этапы работ</span> <small>· ${all.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
   }
   function active(tasks){
     const a=W.current(tasks);
