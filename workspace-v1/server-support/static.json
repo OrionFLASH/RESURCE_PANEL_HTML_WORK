@@ -52,6 +52,7 @@
   "tasks/stage-map.css",
   "tasks/stage-map.js",
   "tasks/statistics.js",
+  "tasks/task-settings.js",
   "tasks/task-view.html",
   "tasks/timeline.css",
   "tasks/timeline.js",

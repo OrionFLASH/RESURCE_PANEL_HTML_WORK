@@ -11,7 +11,9 @@
     for(const clock of document.querySelectorAll('[data-work-anchor]'))clock.textContent=WV.duration(Number(clock.dataset.workBase)+Math.max(0,now-Number(clock.dataset.workAnchor)));
     WV.refreshStageDelays(now);
   },1000);
-  const definitions = [...V.definitions,['statistics','▥','Статистика','Движение задач, проекты, сроки, зависимости и люди — в одном месте.']];
+  const Settings=TaskSettings;
+  let settingsSection='people', editingSetting=null;
+  const definitions = [...V.definitions,['settings','⚙','Настройки задач','Справочники для задач и памяток.'],['statistics','▥','Статистика','Движение задач, проекты, сроки, зависимости и люди — в одном месте.']];
   const $ = s => document.querySelector(s);
   const memoryKey = 'routes.workspace-v1.snapshot', channel = 'routes-relief-v2';
   const demoEntries = ['#demo','#demo-statistics'];
@@ -47,9 +49,9 @@
   }
   const contactsJSON=rows=>JSON.stringify(People.archive(rows));
   // Compare exported datasets, not object insertion order or optional empty directories.
-  const taskJSON=s=>JSON.stringify({tasks:s.tasks,taskTypes:s.taskTypes||[],projects:s.projects||[]},(_,v)=>
+  const taskJSON=s=>JSON.stringify({tasks:s.tasks,taskTypes:s.taskTypes||[],projects:s.projects||[],taskPriorities:s.taskPriorities||[],hiddenTaskTypes:s.hiddenTaskTypes||[],hiddenTaskPriorities:s.hiddenTaskPriorities||[],noteTopics:s.noteTopics??null},(_,v)=>
     v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
-  const hasTaskData=s=>Boolean(s.tasks.length||s.taskTypes?.length||s.projects?.length);
+  const hasTaskData=s=>Boolean(s.tasks.length||s.taskTypes?.length||s.projects?.length||s.taskPriorities?.length||s.hiddenTaskTypes?.length||s.hiddenTaskPriorities?.length||s.noteTopics);
   try {
     const raw = !sandbox && !server && localStorage.getItem(memoryKey);
     if (raw) { state = M.decode(raw); localRaw = raw; }
@@ -170,14 +172,14 @@
   document.addEventListener('visibilitychange',refreshStages);
   addEventListener('focus',refreshStages);
   const boardFilters=WorkspaceBoardFilters.mount({panel:$('#task-filters'),trigger:$('#board-filter-button'),chips:$('#board-filter-chips'),
-    getData:()=>({all:state.tasks,people:state.contacts,types:M.typeChoices(state),projects:state.projects||[],today:localDay(new Date())}),render,onToggle:boardFiltersOpen=>send({boardFiltersOpen})});
+    getData:()=>({all:state.tasks,people:state.contacts,types:M.typeChoices(state),priorities:M.priorityChoices(state),projects:state.projects||[],today:localDay(new Date())}),render,onToggle:boardFiltersOpen=>send({boardFiltersOpen})});
   function visible() {
     const base=searchVisible();
     return view==='board'?boardFilters.filter(base):base;
   }
   function makeContext(tasks=visible()) {
     const date=new Date();
-    return {tasks,filterCancelled:view==='board'&&boardFilters.showsCancelled(),all:state.tasks,ui,people:state.contacts,today:localDay(date),now:date.getTime()};
+    return {tasks,filterCancelled:view==='board'&&boardFilters.showsCancelled(),all:state.tasks,ui,people:state.contacts,priorities:M.priorityChoices(state),today:localDay(date),now:date.getTime()};
   }
   function dashboardContext(context=makeContext()) {
     if(dashboardProject && !context.all.some(t=>(t.project||'Без проекта')===dashboardProject)) dashboardProject='';
@@ -240,6 +242,11 @@
         $('#editor-work').innerHTML=WV.panel(item,'editor',false,'',state.contacts,Boolean(get(item.id)));
         const stage=$('[data-editor-stage]');if(stage)stage.innerHTML=W.lanes(item,W.dateKey(new Date())).map(V.badge).join(' ');
       }
+      return;
+    }
+    if(view==='settings'){
+      $('#quick').hidden=true; $('.workspace-controls').hidden=true;
+      $('#surface').innerHTML=Settings.render(state,settingsSection,editingSetting);
       return;
     }
     const def = definitions.find(([id])=>id===view), base=searchVisible(), tasks=board?boardFilters.filter(base):base;
@@ -688,7 +695,7 @@
     const rows=M.assignments(draft);
     const directoryButton=(key,label)=>`<button type="button" class="directory-add" data-directory="${key}" aria-label="${label}" title="${label}"><span aria-hidden="true">+</span></button>`;
     const projectField=`<div class="directory-field project-field"><div class="directory-caption"><label for="task-project">Проект</label>${directoryButton('project','Добавить проект')}</div><input id="task-project" name="project" maxlength="150" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-project-list" value="${esc(draft.project)}"><ul id="task-project-list" role="listbox" aria-label="Проекты из справочника и задач" hidden></ul></div>`;
-    const typeField=`<div class="directory-field"><div class="directory-caption"><label for="task-type">Тип задачи</label>${directoryButton('type','Добавить тип')}</div><select id="task-type" name="type">${[['','Не указан'],...M.typeChoices(state)].map(([value,label])=>opt(value,label,draft.type)).join('')}</select></div>`;
+    const typeField=`<div class="directory-field"><div class="directory-caption"><label for="task-type">Тип задачи</label>${directoryButton('type','Добавить тип')}</div><select id="task-type" name="type">${[['','Не указан'],...Settings.choices(state,'types',draft.type)].map(([value,label])=>opt(value,label,draft.type)).join('')}</select></div>`;
     const stageField=id&&!W.managed(draft)?select('stage','Стадия',Object.entries(M.stages).filter(([key])=>key!=='cancelled')):`<div class="editor-stage-field"><span>${id?'Стадия по этапам':'Стадия новой задачи'}</span><div data-editor-stage>${V.badge(draft.stage)}</div></div>`;
     const roleGroup=(attrs,label,add,content)=>`<fieldset ${attrs}><legend class="sr">${label}</legend>
       <div class="editor-block-heading"><span aria-hidden="true">${label}</span>${editorIcon(add,'Добавить строку','add')}</div>
@@ -697,7 +704,7 @@
       <section class="form-block" id="editor-basics"><h3>Основное и сроки</h3>
         ${id?`<small>Создана: ${createdTime(draft.created)}</small>`:''}
         ${input('title','Название','required maxlength="180"')}
-        <div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}</div>
+        <div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',Settings.choices(state,'priorities',draft.priority))}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}</div>
         ${reminderFields(draft)}
       </section>
       <div class="editor-column">
@@ -879,8 +886,6 @@
     if(project){
       const known=next.projects?.find(name=>M.nameKey(name)===M.nameKey(project));
       item.project=known||project;
-      // Free entry is also a way to grow the directory; don't block task saving at its limit.
-      if(!known&&project.length<=150&&(next.projects?.length||0)<5000)(next.projects||=[]).push(project);
     }else item.project='';
     if(old?.workStages)item.workStages=editorWorkItem(old).workStages;
     else if(old)delete item.workStages;
@@ -982,6 +987,15 @@
     $('#utility-title').textContent=title; $('#utility-body').innerHTML=content;
     if(!$('#utility').open) $('#utility').showModal();
   }
+  function saveSetting(command,id,text){
+    if(command==='delete'&&!window.confirm('Удалить запись из справочника?'))return;
+    const next=structuredClone(state);
+    const error=Settings.change(next,settingsSection,command,id,text);
+    if(error){alert(error);return;}
+    const previous=editingSetting;editingSetting=null;
+    if(commit(next)){if(settingsSection==='topics'&&sandbox)send({noteTopics:state.noteTopics});alert('Справочник обновлён.');$('[data-settings-name] input')?.focus();}
+    else editingSetting=previous;
+  }
   function openTaskDirectory(kind){
     const project=kind==='project', field=$(`#task-form [name=${project?'project':'type'}]`);
     openUtility('Справочник задач',`<form id="task-directory-form"><p>${project?'Новый проект':'Новый тип задачи'}. Запись сохраняется отдельно от черновика задачи и входит в tasks-data.js.</p><label>Название<input name="name" maxlength="150" required value="${project?esc(field.value):''}"></label><p data-directory-error role="alert" hidden></p><button class="primary">Сохранить в справочник</button></form>`);
@@ -1000,8 +1014,9 @@
       }else{
         const existing=M.typeChoices(next).find(([,label])=>M.nameKey(label)===key);
         let id=existing?.[0];
+        if(id&&next.hiddenTaskTypes?.includes(id)){alert('Тип скрыт. Включите его в настройках задач.');return;}
         if(!id){id=M.uid();(next.taskTypes||=[]).push({id,name});if(!commit(next))return;}
-        field.innerHTML=opt('','Не указан')+M.typeChoices(state).map(([value,label])=>opt(value,label,id)).join('');
+        field.innerHTML=opt('','Не указан')+Settings.choices(state,'types',id).map(([value,label])=>opt(value,label,id)).join('');
       }
       $('#utility').close();
       field.dispatchEvent(new Event('input',{bubbles:true}));
@@ -1029,7 +1044,7 @@
     const t=get(id); if(!t) return;
     const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
-    const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',M.taskDue(t)&&V.short(M.taskDue(t))],['Напоминание',M.reminderDate(t)&&V.short(M.reminderDate(t))],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Команда задачи',M.teamMembers(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
+    const details=[['Проект',t.project],['Приоритет',M.priorityChoices(state).find(([id])=>id===t.priority)?.[1]],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',M.taskDue(t)&&V.short(M.taskDue(t))],['Напоминание',M.reminderDate(t)&&V.short(M.reminderDate(t))],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Команда задачи',M.teamMembers(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
     const prose=new Set(['Что ждём','Следующий шаг','Что сделано','Контекст','Заметки']);
     const factRows=entries=>entries.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('');
     const facts=factRows(details.filter(([label])=>!prose.has(label))), summary=factRows(details.filter(([label])=>prose.has(label)));
@@ -1312,6 +1327,14 @@
     else if(d.calendarDay) {
       openUtility(K.dateTitle(d.calendarDay),K.agenda(d.calendarDay,makeContext()));
     }
+    else if(d.settingsSection&&view==='settings'&&Object.hasOwn(Settings.sections,d.settingsSection)){
+      settingsSection=d.settingsSection;editingSetting=null;render();$(`[data-settings-section="${settingsSection}"]`)?.focus();
+    }
+    else if(d.settingsCancel!==undefined&&view==='settings'){editingSetting=null;render();}
+    else if(d.settingsOp&&view==='settings'){
+      if(d.settingsOp==='rename'){editingSetting=d.entry;render();$('[data-settings-name][data-entry]:not([data-entry=""]) input')?.focus();}
+      else saveSetting(d.settingsOp,d.entry);
+    }
     else if(d.person) { ui.person=d.person; render(); }
     else if(d.drill) drill(d.drill,b);
 
@@ -1328,7 +1351,7 @@
       $('#task-team-title').focus();
       $('#task-team-title').scrollIntoView({block:'start'});
     }
-    else if(d.contactEdit) contacts(d.contactEdit,Boolean(b.closest('.person-entry')));
+    else if(d.contactEdit) contacts(d.contactEdit,view==='settings');
     else if(d.contactDelete) removeContact(d.contactDelete);
     else if(d.previewStage){
       if(moveBoardTask(d.previewTask,d.previewStage,{notify:false})){
@@ -1409,7 +1432,10 @@
     }
   });
   document.addEventListener('submit',e=>{
-    if(e.target.id==='contact-form') {
+    if(e.target.matches('[data-settings-name]')&&view==='settings'){
+      e.preventDefault();
+      saveSetting(e.target.dataset.entry?'rename':'add',e.target.dataset.entry,e.target.elements.name.value);
+    } else if(e.target.id==='contact-form') {
       e.preventDefault(); const values=Object.fromEntries(new FormData(e.target)), id=e.target.dataset.edit || M.uid();
       for(const key of Object.keys(values))values[key]=values[key].trim();
       values.mobile=People.formatMobile(values.mobile);

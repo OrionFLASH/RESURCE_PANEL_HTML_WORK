@@ -9,6 +9,8 @@
   const sections=[['board','panel','Канбан'],['timeline','calendar','Лента дня'],['calendar','calendar','Календарь'],['map','route','Карта зависимостей'],['people','users','Люди и поручения'],['statistics','params','Статистика']];
   sections.unshift(['editor','panel','Создание и редактирование задач']);
   const byId=new Map(sections.map(([key,icon,title])=>[key,{icon,title}]));
+  byId.set('settings',{title:'Настройки задач'});
+  const settingsButton=document.querySelector('[data-open-task-settings]');
   const mode=new URLSearchParams(location.search).get('mode');
   const previewFilters=mode==='demo'&&new URLSearchParams(location.search).get('preview')==='filters';
   const demo=mode==='demo'||['#demo','#demo-statistics','#demo-calendar','#demo-editor','#demo-timeline','#demo-notes'].includes(location.hash);
@@ -18,7 +20,7 @@
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=67'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=68'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   function rpc(operation,raw,contactsRaw){
@@ -84,6 +86,7 @@
     area=next; view=byId.has(id)?id:'board';
     document.body.dataset.area=area;
     const taskMode=area==='tasks';
+    settingsButton.setAttribute('aria-pressed',String(taskMode&&view==='settings'));
     const knowledgeMode=area==='knowledge';
     frame.hidden=!taskMode||!ready;
     loading.hidden=!taskMode||ready;
@@ -124,6 +127,7 @@
       editor.setAttribute('aria-label',byId.get('editor').title);
     }
     if(typeof e.data.boardFiltersOpen==='boolean') document.body.toggleAttribute('data-board-filters-open',area==='tasks'&&view==='board'&&e.data.boardFiltersOpen);
+    if(demo&&Array.isArray(e.data.noteTopics))document.dispatchEvent(new CustomEvent('relief-note-topics',{detail:e.data.noteTopics}));
     if(typeof e.data.status==='string') $('task-mode-status').textContent=e.data.status.slice(0,100);
     if(typeof e.data.status==='string') backup.taskStatus(e.data.status);
     if(['tasks','contacts'].includes(e.data.backupChanged))backup.changed(e.data.backupChanged);
@@ -178,6 +182,10 @@
       const destination=button.id==='backup-nav'?'backup':'knowledge';
       if(area==='tasks'&&guarded) post({command:'leave',destination});
       else choose(destination);
+    }
+    if(button===settingsButton&&area==='tasks'&&view!=='settings'){
+      if(guarded)post({command:'leave',destination:'settings'});
+      else choose('tasks','settings');
     }
     if(button?.dataset.taskView) {
       if(area==='tasks'&&guarded&&button.dataset.taskView!==view) post({command:'leave',destination:button.dataset.taskView});

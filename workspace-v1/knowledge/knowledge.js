@@ -15,6 +15,14 @@
     ['note','Что проверить перед отправкой отчёта','Отчётность','Проверить период, итоговые суммы и пустые строки. Для повторной проверки записать дату и источник выгрузки.'],
     ['link','Справочник по оформлению инструкций','Рабочие правила','Пример записи со ссылкой. Здесь можно сохранить адрес внутреннего ресурса и пояснить, когда он нужен.']
   ];
+  let demoTopics, savedTopics, topicsRevision;
+  function configuredTopics(){
+    if(!server)return demoTopics??['Герои продаж'];
+    const {revision}=server.status();
+    if(revision!==topicsRevision){topicsRevision=revision;savedTopics=server.get('tasks')?.noteTopics;}
+    return Array.isArray(savedTopics)?savedTopics:['Герои продаж'];
+  }
+  document.addEventListener('relief-note-topics',e=>{demoTopics=e.detail;if(initialized)render();});
   let notes=[], picked='', kind='', draft=null, pending=0, saving=false, initialized=false, loadOK=true;
   let fileStatus='missing', fileRaw='', recovery=null;
   const search=$('knowledge-search'), topic=$('knowledge-topic'), feedback=$('knowledge-status');
@@ -34,7 +42,8 @@
     return text+steps+links+files;
   }
   function render(){
-    const topics=[...new Set(['Герои продаж',...notes.map(n=>n.topic).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'ru'));
+    const configured=configuredTopics();
+    const topics=[...new Set([...configured,...notes.map(n=>n.topic).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'ru'));
     const previous=topic.value;
     topic.innerHTML='<option value="">Все темы</option>'+topics.map(t=>`<option>${esc(t)}</option>`).join('');
     topic.value=topics.includes(previous)?previous:'';
@@ -54,7 +63,7 @@
   }
   const status=text=>{feedback.textContent=text;};
   const serverStatus=()=>status(loadOK?server.label('notes'):'Не удалось прочитать памятки на локальном сервере.');
-  if(server)document.addEventListener(server.event,()=>{if(initialized)serverStatus();});
+  if(server)document.addEventListener(server.event,()=>{if(initialized){serverStatus();if(!pane.hidden)render();}});
   function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();const href=a.href;a.remove();setTimeout(()=>URL.revokeObjectURL(href),3000);}
   function draftFiles(){
     $('knowledge-draft-files').innerHTML=draft.files.map((f,i)=>`<li><span>${esc(f.name)}</span><button class="control" type="button" data-remove-file="${i}" aria-label="Удалить вложение ${esc(f.name)}">×</button></li>`).join('');
@@ -220,7 +229,7 @@
     if(server)serverStatus();
     document.dispatchEvent(new CustomEvent('relief-notes-source',{detail:!!recovery}));
   })();
-  window.ReliefKnowledge={open,
+  window.ReliefKnowledge={open:async()=>{await open();render();},
     hasDraft:()=>Boolean(draft||pending||saving),
     prepareInstalled:async raw=>{
       await open();

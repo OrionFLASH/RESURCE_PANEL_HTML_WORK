@@ -114,6 +114,13 @@
       if(summary){
         for(const [key,label] of [['tasks','Задачи'],['contacts','Контакты']])if(summary.before[key])groups.push(D.section(label+suffix,summary.before[key],summary.after[key]));
         if(summary.before.taskTypes?.length||summary.after.taskTypes?.length)groups.push(D.section('Пользовательские типы задач'+suffix,summary.before.taskTypes||[],summary.after.taskTypes||[]));
+        if(summary.before.taskPriorities?.length||summary.after.taskPriorities?.length)groups.push(D.section('Пользовательские приоритеты'+suffix,summary.before.taskPriorities||[],summary.after.taskPriorities||[]));
+        for(const [field,label] of [['hiddenTaskTypes','Скрытые типы задач'],['hiddenTaskPriorities','Скрытые приоритеты'],['noteTopics','Темы памяток']]){
+          if(summary.before[field]||summary.after[field]){
+            const rows=data=>(data[field]??(field==='noteTopics'?['Герои продаж']:[])).map(name=>({id:name,name}));
+            groups.push(D.section(label+suffix,rows(summary.before),rows(summary.after)));
+          }
+        }
         const projectRows=data=>(data.projects||[]).map(name=>({id:name,name}));
         if(summary.before.projects?.length||summary.after.projects?.length)groups.push(D.section('Справочник проектов'+suffix,projectRows(summary.before),projectRows(summary.after)));
       }

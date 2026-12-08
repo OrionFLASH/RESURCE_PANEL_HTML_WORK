@@ -16,6 +16,8 @@
   const validLinks=links=>links===undefined||(Array.isArray(links)&&links.length<=maxLinks&&links.every(link=>link&&typeof link.label==='string'&&link.label.length<=160&&linkUrl(link.url)));
   const nameKey = text => cleanName(text).normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е');
   const typeChoices = state => [...Object.entries(types),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
+  const priorities={normal:'Обычный',high:'Высокий',low:'Низкий'};
+  const priorityChoices=state=>[...Object.entries(priorities),...(state.taskPriorities||[]).map(({id,name})=>[id,name])];
   const DAY = 86400000;
   const uid = () => globalThis.crypto.randomUUID();
   const day = time => new Date(time).toISOString().slice(0, 10);
@@ -139,6 +141,18 @@
         typeIds.add(entry.id);typeNames.add(nameKey(entry.name));
       }
     }
+    const priorityIds=new Set(Object.keys(priorities)), priorityNames=new Set(Object.values(priorities).map(nameKey));
+    if(Object.hasOwn(s,'taskPriorities')){
+      if(!array(s.taskPriorities,100))fail();
+      for(const entry of s.taskPriorities){
+        if(!entry||!id(entry.id)||!named(entry.name)||priorityIds.has(entry.id)||priorityNames.has(nameKey(entry.name)))fail();
+        priorityIds.add(entry.id);priorityNames.add(nameKey(entry.name));
+      }
+    }
+    for(const [field,ids] of [['hiddenTaskTypes',typeIds],['hiddenTaskPriorities',priorityIds]]){
+      if(Object.hasOwn(s,field)&&(!array(s[field],ids.size)||new Set(s[field]).size!==s[field].length||!s[field].every(x=>ids.has(x)&&!(field==='hiddenTaskPriorities'&&x==='normal'))))fail();
+    }
+    if(Object.hasOwn(s,'noteTopics')&&(!array(s.noteTopics,500)||s.noteTopics.some(x=>!named(x)||x.length>80)||new Set(s.noteTopics.map(nameKey)).size!==s.noteTopics.length))fail();
     if(Object.hasOwn(s,'projects')&&(!array(s.projects,5000)||!s.projects.every(named)||new Set(s.projects.map(nameKey)).size!==s.projects.length))fail();
     const contactIds = new Set(), personnelNumbers = new Set(), taskIds = new Set(), fileIds = new Set();
     for (const p of s.contacts) {
@@ -152,7 +166,7 @@
       }
     }
     for (const t of s.tasks) {
-      if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !['high','normal','low'].includes(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
+      if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !priorityIds.has(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       delete t.plan;
       if(!validLinks(t.links)||(Array.isArray(t.workStages)&&t.workStages.some(stage=>!validLinks(stage?.links))))fail();
       withoutStageDeadlines(t);
@@ -215,7 +229,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon };
+  const api = { stages, channels, types, typeChoices, priorities, priorityChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

@@ -110,9 +110,9 @@
       return settings+metrics+panel('movement','Поступило и завершено',dateRange,`<div class="board-stat"><div class="chart-legend"><span>■ Поступило</span><span>■ Завершено</span></div><div class="period-scroll" tabindex="0" role="region" aria-label="График за выбранный период"><div class="bar-chart" style="--days:${bins.length}">${chart}</div></div></div>${caption(`Уникальные задачи на интервал: ${step===7?'7 дней (последний может быть короче)':'1 день'}. При повторном закрытии задача может быть в разных интервалах.`)}`)+bottom;
     },
 
-    projects({tasks,filter,ui,today,button}) {
+    projects({tasks,filter,ui,today,button,priorities}) {
       const unit=filter.unit || 'count', priority=filter.priority || '', order=filter.order || 'name';
-      const settings=controls(select('unit','Единицы',[['count','Число задач'],['percent','Доля в проекте, %']],unit)+select('priority','Приоритет отчёта',[['','Любой'],['high','Высокий'],['normal','Обычный'],['low','Низкий']],priority)+select('order','Порядок проектов',[['name','По названию'],['size','По числу задач'],['late','По просрочке']],order));
+      const settings=controls(select('unit','Единицы',[['count','Число задач'],['percent','Доля в проекте, %']],unit)+select('priority','Приоритет отчёта',[['','Любой'],...(priorities||Object.entries(TaskModel.priorities))],priority)+select('order','Порядок проектов',[['name','По названию'],['size','По числу задач'],['late','По просрочке']],order));
       const set=tasks.filter(t=>(!ui.project || (t.project || 'Без проекта')===ui.project) && (!priority || t.priority===priority));
       const groups=group(set,t=>t.project || 'Без проекта');
       const max=Math.max(1,...[...groups.values()].map(items=>items.length));
