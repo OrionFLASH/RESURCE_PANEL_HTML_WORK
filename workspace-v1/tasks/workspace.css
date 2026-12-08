@@ -51,6 +51,8 @@ main{position:relative;max-width:none;padding:7px 10px 18px;margin:0}
 #editor-basics button.directory-add{display:grid;place-items:center;flex:0 0 23px;width:23px;height:23px;min-height:0;padding:0;font-size:1rem;line-height:1;color:var(--accent);background:var(--sheet);border:1px solid var(--line);border-radius:5px}
 #editor-basics button.directory-add:is(:hover,:focus-visible){border-color:var(--accent)}
 .assignment-block :is(fieldset,select,input,textarea){min-width:0;max-width:100%}
+#task-team label{grid-template-columns:minmax(0,1fr)}
+#task-team select{width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .assignment-block fieldset{border:1px solid var(--line);border-radius:7px;margin:0;padding:8px}
 .assignment-block legend{padding:0 4px;font-weight:600}
 .assignment-rows:not(:empty){display:grid;gap:8px;margin-bottom:8px}

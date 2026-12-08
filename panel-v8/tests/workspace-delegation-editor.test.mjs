@@ -237,3 +237,90 @@ test('Task mail includes all roles from unsaved edits and supports an external C
   assert.deepEqual(await to(),expected);
   assert.equal(await mail.getByLabel('Копия (Cc)',{exact:true}).inputValue(),'');
 },{demo:true}));
+
+test('Task team combines manual and Outlook participants and saves only reviewed contacts',()=>withWorkspace(async({page,app,menu})=>{
+  await menu(editTitle);
+  const team=app.getByRole('region',{name:'Команда задачи'});
+  const add=team.getByRole('button',{name:'Добавить участника'});
+  const members=()=>team.getByLabel('Участник',{exact:true}).locator('option:checked').allTextContents();
+  await add.click();
+  await team.getByLabel('Участник',{exact:true}).selectOption('p3');
+
+  const bytes=await app.locator('body').evaluate(()=>{
+    const {burn,TypeEnum}=TaskMsg;
+    const doc=(name,bytes)=>({name,type:TypeEnum.DOCUMENT,length:bytes.length,binaryProvider:()=>bytes});
+    const prop=(tag,value)=>doc('__substg1.0_'+tag,Array.from(value+'\0').flatMap(ch=>[ch.charCodeAt(0)&255,ch.charCodeAt(0)>>8]));
+    const entries=[{name:'Root Entry',type:TypeEnum.ROOT,length:0,children:[1,2,3,4,5]},
+      prop('0037001F','Задача из письма с командой'),prop('1000001F','Тестовый текст'),
+      prop('0C1A001F','Анна Морозова'),prop('0C1F001F','/o=Sandbox/ou=Test/cn=anna'),prop('5D01001F','P1@SIGMA.EXAMPLE')];
+    function recipient(type,fields){
+      const index=entries.length;
+      entries[0].children.push(index);
+      const properties=new Uint8Array(24),data=new DataView(properties.buffer);
+      data.setUint32(8,0x0c150003,true); data.setUint32(16,type,true);
+      const files=[doc('__properties_version1.0',properties),...fields.map(([tag,value])=>prop(tag,value))];
+      entries.push({name:`__recip_version1.0_#${String(index).padStart(8,'0')}`,type:TypeEnum.DIRECTORY,length:0,
+        children:files.map((_,offset)=>index+1+offset)},...files);
+    }
+    recipient(1,[['3001001F','Лина Смирнова'],['3002001F','EX'],['3003001F','/o=Sandbox/ou=Test/cn=lina'],
+      ['39FE001F','lina@example.test'],['3A06001F','Лина'],['3A11001F','Смирнова'],['3A17001F','Аналитик']]);
+    recipient(2,[['3001001F','Лина Смирнова'],['3003001F','LINA@EXAMPLE.TEST']]);
+    recipient(2,[['3001001F','Павел Орлов'],['3003001F','pavel@example.test']]);
+    recipient(3,[['3001001F','Скрытый получатель'],['3003001F','hidden@example.test']]);
+    return Array.from(burn(entries));
+  });
+  const file={name:'team.msg',mimeType:'application/vnd.ms-outlook',buffer:Buffer.from(bytes)};
+  await app.locator('#add-files').setInputFiles(file);
+  await app.getByRole('button',{name:'Проверить команду задачи'}).click();
+  assert.deepEqual((await members()).map(label=>label.split(' · ')[0]),['Мария Лебедева','Анна Морозова','Лина Смирнова','Павел Орлов']);
+  assert.deepEqual(await senderValues(app),['p1'],'Only the matched sender also fills the existing sender role');
+  assert.equal(await app.locator('.assignment-editor').count(),0);
+  await page.setViewportSize({width:390,height:844});
+  const layout=await team.evaluate(el=>({
+    client:el.clientWidth,scroll:el.scrollWidth,
+    overflowing:[...el.querySelectorAll('div,label,select,button,small')].filter(node=>node.scrollWidth>node.clientWidth+1)
+      .map(node=>[node.tagName,node.clientWidth,node.scrollWidth])
+  }));
+  assert.ok(layout.scroll<=layout.client+1,`Long email labels must fit the team section on a narrow screen: ${JSON.stringify(layout)}`);
+  await page.setViewportSize({width:1440,height:950});
+
+  const lina=team.locator('[data-team-row]').filter({has:app.locator('option:checked',{hasText:'Лина Смирнова'})});
+  await lina.getByRole('button',{name:'Проверить контакт'}).click();
+  const contact=app.getByRole('dialog',{name:'Справочник людей',exact:true});
+  assert.equal(await contact.getByLabel('Имя',{exact:true}).inputValue(),'Лина');
+  assert.equal(await contact.getByLabel('Фамилия',{exact:true}).inputValue(),'Смирнова');
+  assert.equal(await contact.getByLabel('Почта',{exact:true}).inputValue(),'lina@example.test');
+  assert.equal(await contact.getByLabel('Должность',{exact:true}).inputValue(),'Аналитик');
+  await contact.getByLabel('Почта',{exact:true}).fill('lina.checked@example.test');
+  await contact.getByRole('button',{name:/Сохранить/}).click();
+  const pavel=team.locator('[data-team-row]').filter({has:app.locator('option:checked',{hasText:'Павел Орлов'})});
+  await pavel.getByRole('button',{name:'Убрать из команды'}).click();
+
+  await app.getByRole('button',{name:'Добавить или изменить контакт'}).click();
+  assert.equal(await contact.locator('.contact-list').getByText('Лина Смирнова',{exact:true}).count(),0);
+  await contact.getByRole('button',{name:'Закрыть данные'}).click();
+  await save(app);
+  await app.getByRole('button',{name:'Задача из письма с командой',exact:true}).click();
+  const dialog=preview(app);
+  assert.match(await dialog.innerText(),/Команда задачи\s+Мария Лебедева, Анна Морозова, Лина Смирнова/);
+  await dialog.getByRole('button',{name:'Закрыть данные'}).click();
+  await app.locator('#search').fill('Лина Смирнова');
+  await app.locator('.ticket').getByRole('button',{name:'Задача из письма с командой',exact:true}).waitFor();
+  await app.locator('#search').clear();
+  await menu('Люди и поручения');
+  const linaDirectory=app.getByRole('button',{name:/Лина Смирнова/}).first();
+  await linaDirectory.click();
+  await app.getByRole('region',{name:'Участвует в задачах'}).getByText('Задача из письма с командой',{exact:true}).waitFor();
+  assert.equal(await app.getByText('lina.checked@example.test',{exact:true}).count(),1);
+  assert.equal(await app.getByRole('button',{name:/Павел Орлов|Скрытый получатель/}).count(),0);
+
+  await menu(editTitle);
+  await add.click();
+  await team.getByRole('button',{name:'Новый контакт'}).click();
+  await contact.getByLabel('Имя',{exact:true}).fill('Контакт отменённого черновика');
+  await contact.getByRole('button',{name:/Сохранить/}).click();
+  page.once('dialog',dialog=>dialog.accept());
+  await app.getByRole('button',{name:'Назад без сохранения'}).click();
+  await menu('Люди и поручения');
+  assert.equal(await app.getByRole('button',{name:/Контакт отменённого черновика/}).count(),0);
+},{demo:true}));

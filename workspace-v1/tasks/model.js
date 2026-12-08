@@ -28,6 +28,7 @@
   function senders(t) {
     return Object.hasOwn(t, 'senders') ? t.senders : t.from ? [t.from] : [];
   }
+  const teamMembers = t => t.teamMembers ?? [];
   function assignments(t) {
     if (Object.hasOwn(t, 'assignments')) return t.assignments;
     const status = t.stage === 'done' ? 'done' : 'open';
@@ -121,7 +122,7 @@
     const contactIds = new Set(), personnelNumbers = new Set(), taskIds = new Set(), fileIds = new Set();
     for (const p of s.contacts) {
       if (!p || !id(p.id) || contactIds.has(p.id) || !str(p.name, 150) || !p.name.trim() || !['team','sigma','alpha'].every(k => str(p[k], 254))) fail();
-      if ([['firstName',150],['lastName',150],['position',150],['comment',2000],['mobile',80],['sberChat',500]].some(([key,max])=>Object.hasOwn(p,key)&&!str(p[key],max))) fail();
+      if ([['firstName',150],['lastName',150],['email',254],['position',150],['comment',2000],['mobile',80],['sberChat',500]].some(([key,max])=>Object.hasOwn(p,key)&&!str(p[key],max))) fail();
       contactIds.add(p.id);
       if(Object.hasOwn(p,'middleName')&&!str(p.middleName,150))fail();
       if(Object.hasOwn(p,'personnelNumber')) {
@@ -140,8 +141,11 @@
       const legacyContact = (field, replaced) => (replaced && !Object.hasOwn(t, field)) || t[field] === '' || contactIds.has(t[field]);
       if (!legacyContact('from', hasSenders) || !['sent','waitFor'].every(k => legacyContact(k, hasAssignments)) ||
           ((!hasAssignments || Object.hasOwn(t, 'expect')) && !str(t.expect))) fail();
-      if (hasSenders && (!array(t.senders, contactIds.size) || !t.senders.every(person => contactIds.has(person)) ||
-          new Set(t.senders).size !== t.senders.length)) fail();
+      for (const field of ['senders','teamMembers']) {
+        const people=t[field];
+        if (Object.hasOwn(t,field) && (!array(people,contactIds.size) || !people.every(id=>contactIds.has(id)) ||
+            new Set(people).size!==people.length)) fail();
+      }
       if (hasAssignments && (!array(t.assignments, 1000) || !t.assignments.every(a =>
         a && contactIds.has(a.person) && ['sent','wait'].includes(a.kind) && str(a.text) && date(a.due) && ['open','done'].includes(a.status)
       ))) fail();
@@ -188,7 +192,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks };
+  const api = { stages, channels, types, typeChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

@@ -22,6 +22,30 @@ test('Legacy participants remain visible and invalid delegation contacts are rej
  t.assignments=[{person:'missing',kind:'sent',text:'Проверка',due:'',status:'open'}];
  assert.throws(()=>M.decode(M.encode(s)));
 });
+test('Task team and neutral contact email round-trip without changing legacy roles',()=>{
+ const stored=M.demo();
+ const task=stored.tasks[0];
+ const legacySenders=M.senders(task);
+ assert.deepEqual(M.teamMembers(task),[]);
+ task.teamMembers=['p1','p3'];
+ stored.contacts[2].email='third@example.test';
+ const restored=M.decode(M.encode(stored));
+ assert.deepEqual(M.teamMembers(restored.tasks[0]),['p1','p3']);
+ assert.deepEqual(M.senders(restored.tasks[0]),legacySenders);
+ assert.equal(restored.contacts[2].email,'third@example.test');
+ const globals={window:{}};
+ runInNewContext(readFileSync(new URL('../../workspace-v1/contacts/contacts.js',import.meta.url),'utf8'),globals);
+ const directory=globals.window.ReliefContacts;
+ const contactCopy=directory.decode(JSON.stringify(directory.archive(stored.contacts)));
+ assert.equal(contactCopy[2].email,'third@example.test');
+ assert.equal(directory.addresses(contactCopy[2]).at(-1),'third@example.test');
+ assert.equal(Object.hasOwn(contactCopy[0],'email'),false);
+ for(const teamMembers of [null,['missing'],['p1','p1']]){
+   task.teamMembers=teamMembers;
+   assert.throws(()=>M.decode(M.encode(stored)));
+ }
+});
+
 test('Legacy v1 format round-trips multiple senders and independent assignments in JSON and JS',()=>{
  const s=M.demo(), t=s.tasks[0];
  delete t.from; delete t.sent; delete t.waitFor; delete t.expect;

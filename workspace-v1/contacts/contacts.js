@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const format='relief-contacts-v1';
-  const fields={firstName:150,lastName:150,position:150,comment:2000,mobile:80,sberChat:500,middleName:150};
+  const fields={firstName:150,lastName:150,position:150,comment:2000,mobile:80,sberChat:500,middleName:150,email:254};
   const email=s=>typeof s==='string'&&/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(s);
   function formatMobile(value){
     if(!/^[+0-9\s().-]*$/.test(value))return value;
@@ -24,6 +24,7 @@
       const row=normalize(p);
       const result=Object.fromEntries(['id','name','team','sigma','alpha',...Object.keys(fields)].map(k=>[k,row[k]]));
       if(!result.middleName)delete result.middleName;
+      if(!result.email)delete result.email;
       const number=personnelNumber(Object.hasOwn(p,'personnelNumber')?p.personnelNumber:'');
       if(number===null||number&&numbers.has(number))throw Error('Некорректный или повторяющийся табельный номер.');
       if(number){numbers.add(number);result.personnelNumber=number;}
@@ -31,7 +32,7 @@
     });
   }
   const archive=contacts=>({format,contacts:contacts.map(normalize)});
-  const addresses=p=>[...new Map([p?.sigma,p?.alpha].filter(email).map(a=>[a.toLowerCase(),a])).values()];
+  const addresses=p=>[...new Map([p?.sigma,p?.alpha,p?.email].filter(email).map(a=>[a.toLowerCase(),a])).values()];
   const addressList=value=>[...new Map(value.split(/[,;]/).map(a=>a.trim()).filter(Boolean).map(a=>[a.toLowerCase(),a])).values()];
   function mailto(to,subject,body,cc=''){
     const recipients=addressList(to), copies=addressList(cc);
@@ -41,5 +42,5 @@
     const encodeList=list=>list.map(a=>encodeURIComponent(a).replace('%40','@')).join(',');
     return `mailto:${encodeList(recipients)}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g,' '))}&body=${encodeURIComponent(body.replace(/\r\n|\r|\n/g,'\r\n'))}${copy.length?`&cc=${encodeList(copy)}`:''}`;
   }
-  window.ReliefContacts={normalize,decode,archive,addresses,addressList,mailto,fields,personnelNumber,displayPersonnelNumber,formatMobile};
+  window.ReliefContacts={normalize,decode,archive,isEmail:email,addresses,addressList,mailto,fields,personnelNumber,displayPersonnelNumber,formatMobile};
 })();

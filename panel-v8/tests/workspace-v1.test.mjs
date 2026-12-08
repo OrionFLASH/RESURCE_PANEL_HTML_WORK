@@ -108,6 +108,8 @@ for (const engine of (process.env.WORKSPACE_WEBKIT ? ['webkit'] : ['chromium']))
       return Array.from(burn([{name:'Root Entry',type:TypeEnum.ROOT,length:0,children:[1,2,3,4]},doc('0037001F',utf('Письмо из Outlook')),doc('1000001F',utf('Сверить вымышленные строки.')),doc('0C1F001F',utf('test@example.test')),{name:'__attach_version1.0_#00000000',type:TypeEnum.DIRECTORY,length:0,children:[5,6]},doc('3707001F',utf('sample.txt')),doc('37010102',[65,66])]));
     });
     await app.locator('#outlook-file').setInputFiles({name:'sample.msg',mimeType:'application/vnd.ms-outlook',buffer:Buffer.from(msg)});
+    await app.getByRole('button',{name:'Проверить команду задачи',exact:true}).click();
+    assert.match(await app.locator('#task-team option:checked').textContent(),/test@example.test/);
     await text(app,'sample.txt').waitFor().catch(async e=>{throw new Error(`${e.message}\n${JSON.stringify({errors,view:await app.locator('body').getAttribute('data-view'),notice:await app.locator('#notice').textContent()})}`);});
     await text(app,'Письмо прочитано. Проверьте заголовок, отправителя и материалы перед сохранением.').waitFor();
     assert.equal(await app.getByLabel('Название',{exact:true}).inputValue(),'Письмо из Outlook');

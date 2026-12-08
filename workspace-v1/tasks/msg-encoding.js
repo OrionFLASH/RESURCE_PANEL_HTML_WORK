@@ -33,13 +33,33 @@ window.ReliefMsg=(()=>{
     const codec=decoder(bom)||decoder(codePage(data.internetCodepage))||decoder(charset)||decoder(codePage(data.messageCodepage))||choose([bytes]);
     try{return codec.decode(bytes).replace(/\0+$/,'');}catch{return choose([bytes]).decode(bytes).replace(/\0+$/,'');}
   }
+  const text=(value,limit=150)=>typeof value==='string'?value.trim().replace(/\s+/gu,' ').slice(0,limit):'';
+  function participant(row,role){
+    const exchange=typeof row.addressType==='string'&&row.addressType.toUpperCase()==='EX';
+    const email=[row.smtpAddress,exchange?'':row.email]
+      .map(value=>text(value,255)).find(value=>value.length<=254&&ReliefContacts.isEmail(value))||'';
+    const givenName=text(row.givenName), lastName=text(row.surname), middleName=text(row.middleName);
+    const display=text(row.name)||text([givenName,middleName,lastName].filter(Boolean).join(' '));
+    if(!display&&!email)return null;
+    const [family,given]=display.split(/,\s*/,2);
+    const [first,...rest]=(given||display||text(email)).split(' ');
+    const exchangeId=exchange?text(row.email,2048).toLowerCase():'';
+    const identity=email?`smtp:${email.toLowerCase()}`:exchangeId?`exchange:${exchangeId}`:`name:${display.toLocaleLowerCase('ru')}`;
+    return {role,identity,name:display||text(email),firstName:givenName||first,lastName:lastName||(given?family:rest.join(' ')),
+      middleName,email,position:text(row.title),team:text(row.departmentName),mobile:text(row.mobileTelephoneNumber,80)};
+  }
+  function participants(data){
+    const from=participant({name:data.senderName,smtpAddress:data.senderSmtpAddress,email:data.senderEmail,addressType:data.senderAddressType},'from');
+    const recipients=(data.recipients||[]).filter(row=>row.recipType==='to'||row.recipType==='cc');
+    return [from,...recipients.map(row=>participant(row,row.recipType))].filter(Boolean);
+  }
   function read(bytes){
     let reader=new TaskMsg.MsgReader(bytes);
     const samples=[];
     // The first pass reads code-page metadata and samples raw ANSI streams; the reader
     // invokes its decoder before the message's fixed properties have been fully read.
     reader.parserConfig={propertyObserver(owner,tag,raw){
-      if((tag&0xffff)===0x001e&&[0x0037,0x1000,0x0c1a,0x3001,0x3704,0x3707].includes(tag>>>16)&&raw.length&&samples.length<48){
+      if((tag&0xffff)===0x001e&&[0x0037,0x1000,0x0c1a,0x3001,0x3704,0x3707,0x3a06,0x3a11,0x3a17,0x3a18,0x3a44].includes(tag>>>16)&&raw.length&&samples.length<48){
         // Keep complete UTF-8 sequences at the sample boundary.
         let end=Math.min(raw.length,8192);
         if(end<raw.length)while(end>0&&(raw[end]&192)===128)end--;
@@ -58,5 +78,5 @@ window.ReliefMsg=(()=>{
     }
     return {reader,data,html:()=>html(data)};
   }
-  return {read};
+  return {read,participants};
 })();

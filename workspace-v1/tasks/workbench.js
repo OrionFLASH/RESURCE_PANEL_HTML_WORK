@@ -132,7 +132,7 @@
     const q = $('#search').value.trim().toLocaleLowerCase('ru'), stage = view==='board'?'':$('#stage-filter').value;
     const people = q ? new Map(state.contacts.map(p=>[p.id,p.name])) : null;
     return state.tasks.filter(t=>(!stage || t.stage===stage) && (!q || [t.title,t.context,t.project,t.done,t.next,standaloneExpectation(t),t.notes,
-      ...M.senders(t).map(id=>people.get(id)),...M.assignments(t).flatMap(a=>[people.get(a.person),a.text])].join(' ').toLocaleLowerCase('ru').includes(q)));
+      ...M.senders(t).map(id=>people.get(id)),...M.teamMembers(t).map(id=>people.get(id)),...M.assignments(t).flatMap(a=>[people.get(a.person),a.text])].join(' ').toLocaleLowerCase('ru').includes(q)));
   }
   const localDay = date => M.day(date.getTime() - date.getTimezoneOffset() * 60000);
   function syncStages(snapshot,now=Date.now()) {
@@ -496,8 +496,59 @@
   window.addEventListener('blur',endBoardDrag);
   document.addEventListener('keydown',e=>{if(e.key==='Escape')endBoardDrag();});
   document.addEventListener('click',e=>{if(blockBoardClick){e.preventDefault();e.stopImmediatePropagation();}},true);
-  function contactOptions(selected) {
-    return opt('','Не выбрано',selected)+state.contacts.map(p=>opt(p.id,p.name,selected)).join('');
+  const pendingTeamContacts=new Map(), importedTeamIds=new Map();
+  function contactOptions(selected,team=false) {
+    const people=team?[...state.contacts,...pendingTeamContacts.values()]:state.contacts;
+    return opt('','Не выбрано',selected)+people.map(p=>{
+      const label=team?[p.name,...People.addresses(p)].join(' · '):p.name;
+      return opt(p.id,label,selected);
+    }).join('');
+  }
+  const teamFields=()=>[...document.querySelectorAll('[data-team-picker]')];
+  function teamRow(person=''){
+    return `<div class="sender-row" data-team-row><label>Участник<select data-contact-picker data-team-picker aria-label="Участник">${contactOptions(person,true)}</select></label>
+      <button type="button" data-person-create>Новый контакт</button><button type="button" data-team-contact${person?'':' disabled'}>Проверить контакт</button>
+      <button type="button" data-remove-team>Убрать из команды</button><small data-team-new-label${pendingTeamContacts.has(person)?'':' hidden'}>Новый контакт · сохранится вместе с задачей</small></div>`;
+  }
+  function updateTeamRow(field){
+    const row=field.closest('[data-team-row]');
+    row.querySelector('[data-team-contact]').disabled=!field.value;
+    row.querySelector('[data-team-new-label]').hidden=!pendingTeamContacts.has(field.value);
+  }
+  function addTeamMember(person=''){
+    const fields=teamFields();
+    if(person&&fields.some(field=>field.value===person))return;
+    const empty=person&&fields.find(field=>!field.value);
+    if(empty){empty.value=person;updateTeamRow(empty);return empty;}
+    const list=$('#task-team');
+    list.insertAdjacentHTML('beforeend',teamRow(person));
+    return list.lastElementChild.querySelector('select');
+  }
+  const addressKeys=contact=>People.addresses(contact).map(address=>address.toLowerCase());
+  function importTeam(people){
+    const members=new Set();
+    const directory=new Map();
+    for(const person of state.contacts)for(const key of addressKeys(person)){
+      directory.set(key,directory.has(key)?null:person);
+    }
+    for(const {role,identity,...contact} of people){
+      const key=contact.email.toLowerCase();
+      const known=directory.get(key);
+      if(known){
+        if(role==='from')addSender(known.id);
+        members.add(known.id);
+        continue;
+      }
+      const pending=importedTeamIds.get(identity)|| (key&&[...pendingTeamContacts.values()].find(p=>addressKeys(p).includes(key))?.id);
+      if(pending){members.add(pending);continue;}
+      const id=M.uid();
+      const {email,middleName,...details}=contact;
+      importedTeamIds.set(identity,id);
+      pendingTeamContacts.set(id,{id,sigma:'',alpha:'',...details,...(middleName?{middleName}:{}),...(email?{email}:{})});
+      members.add(id);
+    }
+    refreshContactPickers();
+    for(const id of members)addTeamMember(id);
   }
   function senderRow(person=''){
     return `<div class="sender-row"><label>Отправитель<select data-contact-picker aria-label="Отправитель">${contactOptions(person)}</select></label><button type="button" data-person-create>Новый отправитель</button><button type="button" data-remove-sender>Убрать строку</button></div>`;
@@ -573,6 +624,8 @@
     if(view!=='editor') origin={view,scroll:window.scrollY};
     send({editorDraft:false});
     draft=structuredClone(item);
+    pendingTeamContacts.clear();
+    importedTeamIds.clear();
     view='editor';
 
     generation++; pendingFiles=0;
@@ -595,6 +648,9 @@
         ${Object.entries(assignmentKinds).map(([kind,label])=>`<fieldset data-assignment-kind="${kind}"><legend>${label}</legend><div class="assignment-rows">${rows.filter(a=>a.kind===kind).map(assignmentRow).join('')}</div><button type="button" data-add-assignment="${kind}">Добавить строку</button></fieldset>`).join('')}
         ${select('depends','Зависит от задачи',[['','Нет зависимости'],...state.tasks.filter(t=>t.id!==draft.id).map(t=>[t.id,t.title])])}<button type="button" data-action="contacts">Добавить или изменить контакт</button>
       </div>
+      <section class="form-block" aria-labelledby="task-team-title"><h3 id="task-team-title" tabindex="-1">Команда задачи</h3>
+        <div id="task-team">${M.teamMembers(draft).map(teamRow).join('')}</div><button type="button" data-add-team>Добавить участника</button>
+      </section>
       <div class="form-block"><h3>Материалы</h3>${WV.linkEditor(draft.links,'Ссылки задачи')}<label class="file-zone" id="file-zone">Прикрепить файлы / перетащить сюда<input id="add-files" type="file" multiple></label><small>Скриншоты вставляются и через Ctrl/⌘+V. Outlook .msg: оригинал, доступный текст и извлечённые вложения. До 5 МБ на файл.</small><div id="files"></div></div>
       <details class="form-block"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
     setupProjectSuggestions();
@@ -606,6 +662,7 @@
     const values=Object.fromEntries(new FormData($('#task-form')));
     values.links=WV.linkValues($('#task-form'));
     values.senders=[...new Set(senderFields().map(field=>field.value).filter(Boolean))];
+    values.teamMembers=[...new Set(teamFields().map(field=>field.value).filter(Boolean))];
     values.assignments=[...document.querySelectorAll('#editor .assignment-editor')].map(row=>({
       kind:row.closest('fieldset').dataset.assignmentKind,
       ...Object.fromEntries([...row.querySelectorAll('[data-assignment-field]')].map(el=>[el.dataset.assignmentField,el.value]))
@@ -613,7 +670,7 @@
     return values;
   }
   function fileSignature() { return draft.files.map(f=>f.id).join('|'); }
-  function editorSignature(){return JSON.stringify([formValues(),senderFields().map(field=>field.value),get(draft.id)?null:draft.workStages]);}
+  function editorSignature(){return JSON.stringify([formValues(),senderFields().map(field=>field.value),teamFields().map(field=>field.value),get(draft.id)?null:draft.workStages]);}
   let editorScroll=0;
   function dirtyEditor() {
     return draft && (pendingFiles || editorSignature()!==savedForm || fileSignature()!==savedFiles);
@@ -629,7 +686,7 @@
     const keep=suspend&&Boolean(dirtyEditor());
     editorScroll=window.scrollY;
     if($('#utility').open)$('#utility').close();
-    if(!keep){generation++; draft=null; pendingFiles=0;$('#editor-body').replaceChildren();}
+    if(!keep){generation++; draft=null; pendingFiles=0;pendingTeamContacts.clear();importedTeamIds.clear();$('#editor-body').replaceChildren();}
     send({editorDraft:keep});
     const external=['links','knowledge','backup','backup-compare'].includes(destination);
     view=external?'board':destination;
@@ -648,6 +705,20 @@
     delete values.stage;
     if(!M.validLinks(values.links)) { alert('Укажите полный адрес каждой ссылки: https:// или http://.'); return; }
     const item={...draft,...values,title};
+    const usedAddresses=new Set(next.contacts.flatMap(addressKeys));
+    for(const id of item.teamMembers){
+      const person=pendingTeamContacts.get(id);
+      if(!person)continue;
+      const addresses=addressKeys(person);
+      if(addresses.some(address=>usedAddresses.has(address))){
+        alert(`Адрес контакта «${person.name}» уже используется. Выберите существующий контакт или поправьте адрес в команде задачи.`);
+        teamFields().find(field=>field.value===id)?.focus();
+        return;
+      }
+      addresses.forEach(address=>usedAddresses.add(address));
+      next.contacts.push(person);
+    }
+    if(!item.teamMembers.length)delete item.teamMembers;
     if(!item.links.length)delete item.links;
     if(!old||item.startDate||W.managed(old))item.stageWorkflow=true;
     if(!item.startDate)delete item.startDate;
@@ -676,11 +747,14 @@
   }
   async function parseMail(bytes) {
     const mail={subject:'',sender:'',recipients:'',date:'',body:'',error:''}, extracted=[];
+    let people=[];
     const tidy=(v,max=100000)=>String(v || '').slice(0,max);
     try {
       const {reader,data,html}=ReliefMsg.read(bytes);
       if(data.error) throw Error(data.error);
-      mail.subject=tidy(data.subject,180); mail.sender=tidy([data.senderName,data.senderEmail].filter(Boolean).join(' · '),500);
+      people=ReliefMsg.participants(data);
+      const from=people.find(person=>person.role==='from');
+      mail.subject=tidy(data.subject,180); mail.sender=tidy([data.senderName,from?.email||data.senderEmail].filter(Boolean).join(' · '),500);
       mail.recipients=tidy((data.recipients||[]).map(p=>p.email || p.name).filter(Boolean).join(', '),1000);
       mail.date=tidy(data.messageDeliveryTime || data.clientSubmitTime,200); mail.body=tidy(data.body);
       const markup=mail.body?'':html();
@@ -703,7 +777,7 @@
       }
       if(skipped) mail.error=`Не извлечено вложений: ${skipped}. Скачайте оригинал для просмотра в Outlook.`;
     } catch (_) { mail.error='Формат письма не удалось прочитать. Оригинал сохранён для Outlook.'; }
-    return {mail,extracted};
+    return {mail,extracted,people};
   }
   async function addFiles(files,{quickImport=false}={}) {
     const token=generation;
@@ -722,20 +796,22 @@
             const source=$('#task-form [name="source"]'); source.value='mail';
             const title=$('#task-form [name="title"]');
             if(!title.value) title.value=item.mail.subject || (quickImport?f.name.replace(/\.msg$/i,'').slice(0,180):'');
-            const matches=state.contacts.filter(p=>[p.sigma,p.alpha].some(a=>a && item.mail.sender.toLowerCase().split(' · ').includes(a.toLowerCase())));
-            if(matches.length===1)addSender(matches[0].id);
+            importTeam(imported.people);
             const available=Math.max(0,119-draft.files.length);
             draft.files.push(item,...imported.extracted.slice(0,available));
             if(imported.extracted.length>available) item.mail.error+= ' Достигнут лимит числа вложений.';
-            if(quickImport) {
+            if(quickImport||imported.people.length) {
               const context=$('#task-form [name="context"]');
-              if(!context.value && item.mail.body) context.value=item.mail.body;
+              if(quickImport&&!context.value && item.mail.body) context.value=item.mail.body;
               let summary=$('#mail-import-summary');
               if(!summary) {
                 summary=document.createElement('p'); summary.id='mail-import-summary'; summary.className='mail-import-summary'; summary.setAttribute('role','status');
                 $('#editor-body').prepend(summary);
               }
-              summary.textContent=item.mail.error || (!item.mail.body?'Текст письма не извлечён. Проверьте сохранённый оригинал и заполните контекст вручную.':'Письмо прочитано. Проверьте заголовок, отправителя и материалы перед сохранением.');
+              const message=document.createElement('span');
+              message.textContent=item.mail.error || (!item.mail.body?'Текст письма не извлечён. Проверьте сохранённый оригинал и заполните контекст вручную.':'Письмо прочитано. Проверьте заголовок, отправителя и материалы перед сохранением.');
+              summary.replaceChildren(message);
+              if(imported.people.length)summary.insertAdjacentHTML('beforeend',' <button type="button" id="review-team">Проверить команду задачи</button>');
             }
           } else draft.files.push(item);
           draft.events.push(event('file',`Добавлено: ${item.name}`)); showFiles();
@@ -797,7 +873,7 @@
     const t=get(id); if(!t) return;
     const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
-    const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',t.due&&V.short(t.due)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
+    const details=[['Проект',t.project],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',t.due&&V.short(t.due)],['Напомнить',t.follow&&V.short(t.follow)],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Команда задачи',M.teamMembers(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
     const rows=M.assignments(t);
     const assignments=Object.entries(assignmentKinds).map(([kind,label])=>{
       const group=rows.filter(a=>a.kind===kind);
@@ -810,7 +886,7 @@
   function removeContact(id){
     const person=state.contacts.find(p=>p.id===id);
     if(!person)return;
-    const used=t=>M.senders(t).includes(id)||M.assignments(t).some(row=>row.person===id)||W.items(t).some(s=>s.request?.person===id)||[t.from,t.sent,t.waitFor].includes(id);
+    const used=t=>M.senders(t).includes(id)||M.teamMembers(t).includes(id)||M.assignments(t).some(row=>row.person===id)||W.items(t).some(s=>s.request?.person===id)||[t.from,t.sent,t.waitFor].includes(id);
     if(state.tasks.some(used)||[...document.querySelectorAll('#task-form [data-contact-picker]')].some(field=>field.value===id)){
       alert('Сотрудник используется в задачах или черновике. Сначала измените связанные задачи.');return;
     }
@@ -821,13 +897,25 @@
     }
   }
   function refreshContactPickers(){
-    for(const field of document.querySelectorAll('#task-form [data-contact-picker]'))field.innerHTML=contactOptions(field.value);
+    for(const field of document.querySelectorAll('#task-form [data-contact-picker]')){
+      const team=field.hasAttribute('data-team-picker');
+      field.innerHTML=contactOptions(field.value,team);
+      if(team) updateTeamRow(field);
+    }
+  }
+  function selectSavedContact(id){
+    const picker=newPersonPicker;
+    newPersonPicker=null;
+    picker.value=id;
+    if(picker.hasAttribute('data-team-picker'))updateTeamRow(picker);
+    $('#utility').close();picker.focus();
   }
   function contacts(edit='',direct=false) {
-    const p=People.normalize(state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
+    const p=People.normalize(pendingTeamContacts.get(edit)||state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
+    const staged=newPersonPicker?.hasAttribute('data-team-picker')&&(!edit||pendingTeamContacts.has(edit));
     const field=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(key==='personnelNumber'?People.displayPersonnelNumber(p[key]):p[key])}" ${attrs}></label>`;
-    const mail=[['Сигма',p.sigma],['Альфа',p.alpha]].flatMap(([label,address])=>People.addresses({sigma:address}).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
-    openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">Сохранить контакт</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
+    const mail=[['Сигма',p.sigma],['Альфа',p.alpha],['Почта',p.email]].flatMap(([label,address])=>People.addresses({email:address}).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
+    openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('email','Почта','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">${staged?'Сохранить в черновике':'Сохранить контакт'}</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
     const form=$('#contact-form');
     const list=$('#utility .contact-list');
     form.querySelector('[data-action=contacts]')?.remove();
@@ -862,7 +950,7 @@
     const row=assignment||rows.find(a=>a.kind==='wait')||rows.find(a=>a.kind==='sent');
     const options=state.contacts.flatMap(p=>{
       const values=People.addresses(p);
-      return [...values.map(a=>[a,`${p.name} · ${a}`]),...(values.length>1?[[values.join(', '),`${p.name} · оба адреса`]]:[])];
+      return [...values.map(a=>[a,`${p.name} · ${a}`]),...(values.length>1?[[values.join(', '),`${p.name} · ${values.length===2?'оба адреса':'все адреса'}`]]:[])];
     });
     const focus=row?.text?`${row.kind==='wait'?'Ожидаю':'Что нужно сделать'}: ${row.text.slice(0,650)}`:standaloneExpectation(t)&&`Ожидаю: ${standaloneExpectation(t).slice(0,650)}`;
     const subject=(assignment&&row.kind==='sent'?`Поручение: ${t.title}`:t.title).slice(0,180);
@@ -1052,9 +1140,15 @@
 
     else if(d.addSender!==undefined){addSender()?.focus();}
     else if(d.removeSender!==undefined){b.closest('.sender-row').remove();$('[data-add-sender]').focus();}
-    else if(d.personCreate!==undefined) {
+    else if(d.addTeam!==undefined){addTeamMember()?.focus();}
+    else if(d.removeTeam!==undefined){b.closest('[data-team-row]').remove();$('[data-add-team]').focus();}
+    else if(d.personCreate!==undefined||d.teamContact!==undefined) {
       newPersonPicker=b.closest('.assignment-editor,.sender-row').querySelector('[data-contact-picker]');
-      contacts(); $('#contact-form [name=firstName]').focus();
+      contacts(d.teamContact!==undefined?newPersonPicker.value:''); $('#contact-form [name=firstName]').focus();
+    }
+    else if(b.id==='review-team'){
+      $('#task-team-title').focus();
+      $('#task-team-title').scrollIntoView({block:'start'});
     }
     else if(d.contactEdit) contacts(d.contactEdit,Boolean(b.closest('.person-entry')));
     else if(d.contactDelete) removeContact(d.contactDelete);
@@ -1105,6 +1199,7 @@
       field.value=People.addressList(`${field.value}, ${x.value}`).join(', ');
       x.value='';return;
     }
+    if(x.hasAttribute('data-team-picker')) updateTeamRow(x);
     if(x.id==='work-period'){ui.workPeriod=x.value;render();$('#work-period')?.focus();return;}
     if(x.hasAttribute('data-timeline-picker')) {
       if(M.validDay(x.value)) { ui.timelineDate=x.value; render(); $('[data-timeline-picker]').focus({preventScroll:true}); }
@@ -1143,23 +1238,30 @@
       values.name=[values.firstName,values.middleName,values.lastName].filter(Boolean).join(' ');
       if(!values.firstName||values.name.length>150) { alert('Введите имя. Имя, отчество и фамилия вместе — до 150 символов.'); return; }
       const next=structuredClone(state), p=next.contacts.find(p=>p.id===id);
+      const staged=!p&&newPersonPicker?.hasAttribute('data-team-picker');
       const number=People.personnelNumber(values.personnelNumber);
-      if(number===null||number&&next.contacts.some(row=>row.id!==id&&row.personnelNumber===number)) {
+      const duplicate=number&&[...next.contacts,...pendingTeamContacts.values()].some(row=>row.id!==id&&row.personnelNumber===number);
+      if(number===null||duplicate) {
         const error=$('#personnel-error');error.hidden=false;
         error.textContent=number===null?'Введите от 1 до 20 цифр.':'Этот табельный номер уже используется.';
         e.target.elements.personnelNumber.focus();return;
       }
       delete values.personnelNumber;
-      if(p) Object.assign(p,values); else next.contacts.push({id,...values});
-      const entry=p||next.contacts.at(-1);
+      const entry=Object.assign(p||{id},values);
       if(!entry.middleName)delete entry.middleName;
+      if(!entry.email)delete entry.email;
       if(number)entry.personnelNumber=number;else delete entry.personnelNumber;
+      if(staged){
+        pendingTeamContacts.set(id,entry);
+        refreshContactPickers();
+        selectSavedContact(id);
+        return;
+      }
+      if(!p)next.contacts.push(entry);
       if(commit(next)) {
         refreshContactPickers();
         if(newPersonPicker?.isConnected){
-          const picker=newPersonPicker;newPersonPicker=null;
-          picker.value=id;
-          $('#utility').close();picker.focus();
+          selectSavedContact(id);
         }else if(e.target.dataset.direct){
           $('#utility').close();
           ui.person=id;render();

@@ -5,6 +5,8 @@
   names.personnelNumber='Табельный номер';
   names.middleName='Отчество';
   names.workStages='Этапы и фактическое время';
+  names.teamMembers='Команда задачи';
+  names.email='Почта';
   const own=(x,k)=>Object.hasOwn(x,k);
   Object.assign(names,{name:'Полное имя',firstName:'Имя',lastName:'Фамилия',position:'Должность',comment:'По каким вопросам обращаться',mobile:'Мобильный телефон',sberChat:'СберЧат',sigma:'Сигма-адрес',alpha:'Альфа-адрес'});
   function equal(a,b){
