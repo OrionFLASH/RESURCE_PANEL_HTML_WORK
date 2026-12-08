@@ -40,6 +40,13 @@ test('Task team and neutral contact email round-trip without changing legacy rol
  assert.equal(contactCopy[2].email,'third@example.test');
  assert.equal(directory.addresses(contactCopy[2]).at(-1),'third@example.test');
  assert.equal(Object.hasOwn(contactCopy[0],'email'),false);
+ for(const domain of ['sberbank.ru','sber.ru','sba.ru','sberfactoring.ru','example.test','sbrf.ru.example.test'])assert.equal(directory.mailContour(`omega@${domain}`),'sigma');
+ for(const domain of ['OMEGA.SBRF.RU','sbrf.ru','omega.example.test','омега.example.test'])assert.equal(directory.mailContour(`person@${domain}`),'alpha');
+ const legacy={...stored.contacts[0],alpha:'',email:'person@omega.sbrf.ru'};
+ const migrated=directory.decode(JSON.stringify({format:'relief-contacts-v1',contacts:[legacy]}))[0];
+ assert.equal(migrated.alpha,legacy.email);
+ assert.equal(migrated.sigma,legacy.sigma);
+ assert.equal(Object.hasOwn(migrated,'email'),false);
  for(const teamMembers of [null,['missing'],['p1','p1']]){
    task.teamMembers=teamMembers;
    assert.throws(()=>M.decode(M.encode(stored)));

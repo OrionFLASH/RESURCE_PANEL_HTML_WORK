@@ -166,6 +166,7 @@
         personnelNumbers.add(p.personnelNumber);
       }
     }
+    if(typeof window!=='undefined'&&window.ReliefContacts)s.contacts=s.contacts.map(window.ReliefContacts.migrateMail);
     for (const t of s.tasks) {
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !priorityIds.has(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       if(t.knowledgeOrigin!==undefined&&!knowledgeOriginValid(t.knowledgeOrigin))fail();

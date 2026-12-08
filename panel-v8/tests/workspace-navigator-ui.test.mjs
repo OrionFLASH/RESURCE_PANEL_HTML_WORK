@@ -198,12 +198,14 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await task.locator('#utility').getByRole('button',{name:'Закрыть данные'}).click();
   await page.locator('[data-task-view=board]').click();
   const mailTitle='Outlook task without a stage';
-  await task.locator('#outlook-file').setInputFiles({name:'stage-free.eml',mimeType:'message/rfc822',buffer:Buffer.from(`From: Fixture <sender@example.test>\r\nSubject: ${mailTitle}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nMail body\r\n`)});
+  await task.locator('#outlook-file').setInputFiles({name:'stage-free.eml',mimeType:'message/rfc822',buffer:Buffer.from(`From: Fixture <sender@sberbank.ru>\r\nTo: Alpha Example <to@OMEGA.SBRF.RU>, Sigma Example <to@sberfactoring.ru>\r\nCc: Direct Alpha <cc@sbrf.ru>, Direct Sigma <cc@sber.ru>\r\nSubject: ${mailTitle}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nMail body\r\n`)});
   await task.locator('#mail-import-summary').waitFor();
   assert.equal(await task.locator('#task-form [name=title]').inputValue(),mailTitle);
   await task.locator('#task-form').evaluate(form=>{if(!form.checkValidity())throw Error([...form.querySelectorAll(':invalid')].map(e=>`${e.name}: ${e.validationMessage}`).join(' | '));});
   await task.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
   await page.waitForFunction(title=>NavigatorStore.acknowledged('tasks')&&NavigatorStore.state.data.tasks.tasks.some(t=>t.title===title),mailTitle).catch(async error=>{throw Error(`${await task.locator('#notice').textContent()} ${errors.join(' | ')} ${error.message}`);});
+  const importedContacts=await page.evaluate(()=>NavigatorStore.state.data.tasks.contacts.flatMap(p=>[...(p.sigma?[['sigma',p.sigma.toLowerCase()]]:[]),...(p.alpha?[['alpha',p.alpha.toLowerCase()]]:[])]));
+  for(const [contour,address] of [['sigma','sender@sberbank.ru'],['alpha','to@omega.sbrf.ru'],['sigma','to@sberfactoring.ru'],['alpha','cc@sbrf.ru'],['sigma','cc@sber.ru']])assert.ok(importedContacts.some(([key,value])=>key===contour&&value===address),`${address} must be assigned to ${contour}`);
   await page.goto(first.origin+'/#tasks');await page.reload();
   const mailCard=cardIn('inbox',mailTitle);
   await mailCard.waitFor();
@@ -232,6 +234,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   }
   await settings.getByRole('button',{name:'Люди',exact:true}).click();
   await settings.getByRole('button',{name:'Добавить сотрудника'}).click();
+  assert.equal(await task.locator('#contact-form [name=email]').count(),0);
   await task.locator('#contact-form').getByLabel('Имя',{exact:true}).fill('Тестовый сотрудник');
   await task.getByRole('button',{name:'Сохранить контакт'}).click();
   await settings.getByText('Тестовый сотрудник',{exact:true}).waitFor();

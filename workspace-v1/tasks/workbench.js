@@ -601,7 +601,7 @@
       const id=M.uid();
       const {email,middleName,...details}=contact;
       importedTeamIds.set(identity,id);
-      pendingTeamContacts.set(id,{id,sigma:'',alpha:'',...details,...(middleName?{middleName}:{}),...(email?{email}:{})});
+      pendingTeamContacts.set(id,People.migrateMail({id,sigma:'',alpha:'',...details,...(middleName?{middleName}:{}),...(email?{email}:{})}));
       members.add(id);
     }
     refreshContactPickers();
@@ -1101,8 +1101,8 @@
     const p=People.normalize(pendingTeamContacts.get(edit)||state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
     const staged=newPersonPicker?.hasAttribute('data-team-picker')&&(!edit||pendingTeamContacts.has(edit));
     const field=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(key==='personnelNumber'?People.displayPersonnelNumber(p[key]):p[key])}" ${attrs}></label>`;
-    const mail=[['Сигма',p.sigma],['Альфа',p.alpha],['Почта',p.email]].flatMap(([label,address])=>People.addresses({email:address}).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
-    openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('email','Почта','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">${staged?'Сохранить в черновике':'Сохранить контакт'}</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
+    const mail=[['Сигма',p.sigma],['Альфа',p.alpha],['Прежний адрес',p.email]].flatMap(([label,address])=>[address].filter(People.isEmail).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
+    openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">${staged?'Сохранить в черновике':'Сохранить контакт'}</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
     const form=$('#contact-form');
     const list=$('#utility .contact-list');
     form.querySelector('[data-action=contacts]')?.remove();
@@ -1465,9 +1465,9 @@
         e.target.elements.personnelNumber.focus();return;
       }
       delete values.personnelNumber;
-      const entry=Object.assign(p||{id},values);
+      const previous=p||pendingTeamContacts.get(id)||{id};
+      const entry=People.migrateMail({...previous,...values});
       if(!entry.middleName)delete entry.middleName;
-      if(!entry.email)delete entry.email;
       if(number)entry.personnelNumber=number;else delete entry.personnelNumber;
       if(staged){
         pendingTeamContacts.set(id,entry);
@@ -1475,7 +1475,8 @@
         selectSavedContact(id);
         return;
       }
-      if(!p)next.contacts.push(entry);
+      if(p)next.contacts[next.contacts.indexOf(p)]=entry;
+      else next.contacts.push(entry);
       if(commit(next)) {
         refreshContactPickers();
         if(newPersonPicker?.isConnected){

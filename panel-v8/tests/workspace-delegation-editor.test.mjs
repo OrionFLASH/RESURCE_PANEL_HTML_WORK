@@ -334,9 +334,9 @@ test('Task team combines manual and Outlook participants and saves only reviewed
   const contact=app.getByRole('dialog',{name:'Справочник людей',exact:true});
   assert.equal(await contact.getByLabel('Имя',{exact:true}).inputValue(),'Лина');
   assert.equal(await contact.getByLabel('Фамилия',{exact:true}).inputValue(),'Смирнова');
-  assert.equal(await contact.getByLabel('Почта',{exact:true}).inputValue(),'lina@example.test');
+  assert.equal(await contact.getByLabel('Сигма-адрес',{exact:true}).inputValue(),'lina@example.test');
   assert.equal(await contact.getByLabel('Должность',{exact:true}).inputValue(),'Аналитик');
-  await contact.getByLabel('Почта',{exact:true}).fill('lina.checked@example.test');
+  await contact.getByLabel('Сигма-адрес',{exact:true}).fill('lina.checked@example.test');
   await contact.getByRole('button',{name:/Сохранить/}).click();
   const pavel=team.locator('[data-team-row]').filter({has:app.locator('option:checked',{hasText:'Павел Орлов'})});
   await pavel.getByRole('button',{name:'Убрать из команды'}).click();
