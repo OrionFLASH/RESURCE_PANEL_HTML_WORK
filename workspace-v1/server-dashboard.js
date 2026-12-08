@@ -15,8 +15,7 @@
     $('navigator-server-caption').textContent=text;
     status.textContent=[text,active&&location.origin,runtime?.engine&&`Движок: ${runtime.engine}`,runtime?.pid&&`PID: ${runtime.pid}`,runtime?.startedAt&&`Запуск: ${new Date(runtime.startedAt).toLocaleString()}`,active&&`Подтверждённая версия: ${store.state?.revision??'—'}`,store?.state?.updatedAt&&`Последняя запись: ${new Date(store.state.updatedAt).toLocaleString()}`,s.localDrafts&&`Черновики: ${s.localDrafts}`,s.recovered&&`Найдено записей в журнале восстановления: ${s.recovered}`,s.atRisk&&'Браузер ещё не подтвердил сохранение журнала. Скачайте аварийный JSON.',s.error&&String(s.error),pending&&'Есть неподтверждённые изменения. Скачайте аварийную копию перед закрытием.'].filter(Boolean).join('\n');
     for(const control of dialog.querySelectorAll('[data-navigator-live]'))control.disabled=!active||busy;
-    const migration=$('navigator-server-migrate');
-    migration.disabled=!active||busy||Boolean(store.state?.revision)||pending;
+
     $('navigator-server-download').disabled=!active;
     dialog.querySelector('[data-navigator-help]').hidden=active;
   }
@@ -82,13 +81,7 @@
     notice.textContent='Копия скачана из текущей вкладки. Черновики, если есть, входят отдельно и не заменяют сохранённые данные.';
   });
   $('navigator-server-refresh').addEventListener('click',()=>run(async()=>{await store.flush();await refresh();await list();}));
-  $('navigator-server-migrate').addEventListener('click',()=>run(async()=>{
-    if(window.ReliefKnowledge?.hasDraft()||store.draft('tasks')||store.draft('notes'))throw Error('Сначала сохраните или закройте редакторы.');
-    if(!confirm('Однократно перенести установленные рабочие JS в JSON? Файлы JS останутся без изменений.'))return;
-    if(!store.migrate)throw Error('Перенос в этой сборке недоступен.');
-    const result=await store.migrate();
-    if(result.applied)location.reload();else notice.textContent='Нет данных для переноса.';
-  }));
+
   $('navigator-server-backup').addEventListener('click',()=>run(async()=>{
     await store.flush();
     if(store.status().pending)throw Error('Не все изменения записаны. Скачайте аварийную копию.');

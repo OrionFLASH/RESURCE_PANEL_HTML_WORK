@@ -35,12 +35,13 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await page.goto(first.origin+'?qa=server');
   const indicator=page.locator('#navigator-server-toggle');
   await indicator.filter({hasText:'Сервер работает'}).waitFor();
-  await indicator.click();
   const dialog=page.locator('#navigator-server-dialog');
-  page.once('dialog',d=>d.accept());
-  await Promise.all([page.waitForEvent('load'),dialog.getByRole('button',{name:'Перенести из рабочих JS',exact:true}).click()]);
+  const migrated=await page.evaluate(()=>NavigatorStore.migrate());
+  assert.equal(migrated.applied,true);
+  await page.reload();
   await page.waitForFunction(()=>NavigatorStore.state?.data.links?.links.some(link=>link.id==='example'));
   await indicator.click();
+  assert.equal(await dialog.getByRole('button',{name:'Перенести из рабочих JS',exact:true}).count(),0);
   await dialog.getByRole('button',{name:'Создать резервную копию',exact:true}).click();
   await dialog.getByText('Снимок создан.',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
