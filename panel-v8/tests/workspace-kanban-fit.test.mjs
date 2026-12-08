@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {cp,mkdtemp,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
 test('Kanban fits every selected lane without horizontal scrolling',async()=>{
@@ -31,5 +35,31 @@ test('Kanban fits every selected lane without horizontal scrolling',async()=>{
       if(width>=1024)assert.ok(after<before);
       await toggle('done');await toggle('cancelled');
     }
+  }finally{await browser.close();}
+});
+
+test('Kanban fits from first open even if the workspace theme stylesheet is unavailable',async t=>{
+  const source=fileURLToPath(new URL('../../workspace-v1/',import.meta.url));
+  const site=await mkdtemp(join(tmpdir(),'kanban-first-open-'));
+  t.after(()=>rm(site,{recursive:true,force:true}));
+  await cp(source,site,{recursive:true,filter:path=>!/(?:^|[/\\])\.?navigator-data(?:[/\\]|$)/.test(path)&&!/(?:^|[/\\])(?:workspace\.css|(?:tasks-data|contacts-data|display-settings|notes-data|links)\.js)$/.test(path)});
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:900,height:800}});
+    await page.route(/^https?:\/\//,r=>r.abort());
+    await page.goto(pathToFileURL(join(site,'index.html')).href+'?mode=demo#demo');
+    const app=page.frameLocator('#tasks-pane'), board=app.locator('.board');
+    await board.waitFor({timeout:7000});
+    async function check(count){
+      const result=await board.evaluate(el=>({viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,width:el.clientWidth,boardScroll:el.scrollWidth,right:el.getBoundingClientRect().right,lanes:[...el.children].map(n=>({stage:n.dataset.stage,right:n.getBoundingClientRect().right}))}));
+      assert.equal(result.lanes.length,count);
+      assert.ok(result.lanes.every(n=>n.right<=Math.min(result.right,result.viewport)+1),JSON.stringify(result));
+    }
+    await check(4);
+    await app.locator('#board-done').click();
+    await app.locator('#board-cancelled').click();
+    await check(6);
+    await page.setViewportSize({width:390,height:700});
+    await check(6);
   }finally{await browser.close();}
 });
