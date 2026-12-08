@@ -627,6 +627,8 @@
       else if(!list.hidden&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}
     });
   }
+  const createdLabel=at=>new Date(at).toLocaleString('ru-RU');
+  const createdTime=at=>`<time data-task-created datetime="${new Date(at).toISOString()}">${esc(createdLabel(at))}</time>`;
   function openTask(id, navigate=true) {
     if(draft&&dirtyEditor()) {
       view='editor';render();window.scrollTo(0,editorScroll);
@@ -660,6 +662,7 @@
       ${content}</fieldset>`;
     $('#editor-body').innerHTML=`
       <section class="form-block" id="editor-basics"><h3>Основное и сроки</h3>
+        ${id?`<small>Создана: ${createdTime(draft.created)}</small>`:''}
         ${input('title','Название','required maxlength="180"')}
         <div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',[['normal','Обычный'],['high','Высокий'],['low','Низкий']])}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}${input('follow','Напомнить','type="date"')}</div>
       </section>
@@ -769,7 +772,8 @@
     if(old?.workStages)item.workStages=old.workStages;
     else if(old)delete item.workStages;
     if(!item.type) delete item.type;
-    item.events=[...(old?.events||draft.events)];
+    item.created=old?.created??Date.now();
+    item.events=old?[...old.events]:draft.events.map(e=>e.kind==='create'?{...e,at:item.created}:e);
     if(old)item.stage=old.stage;
     if(!W.managed(item))M.move(item,ts);
     if(old) { item.events.push(event('edit','Карточка обновлена')); next.tasks[next.tasks.indexOf(old)]=item; }
@@ -917,7 +921,7 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">${WV.controlIcon('request')}Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.linkList(t.links,'Ссылки задачи')}${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.linkList(t.links,'Ссылки задачи')}${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
@@ -1034,13 +1038,13 @@
     const key=b.dataset.workStage||b.closest('[data-work-stage]')?.dataset.workStage, op=b.dataset.workOp;
     const s=W.items(t).find(x=>x.id===key), index=Number(b.dataset.workIndex);
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
-    if(!get(id)&&['begin','request'].includes(op)){alert('Сначала сохраните задачу.');return;}
-    if(['add','begin','edit','correct','request'].includes(op)){
+    if(!get(id)&&['begin','request','finish'].includes(op)){alert('Сначала сохраните задачу.');return;}
+    if(['add','begin','edit','correct','request','finish'].includes(op)){
       pendingWork={id,key,index,op,clicked:Date.now()};
       $('#work-error').hidden=true;
-      $('#work-dialog-title').textContent=['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':'Настроить этап';
+      $('#work-dialog-title').textContent=['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':op==='finish'?'Завершить этап':'Настроить этап';
       $('#work-dialog-body').innerHTML=WV.form(op,s,s?.sessions[index],state.contacts);
-      workDialog.showModal();$('#work-stage-form input').focus();return;
+      workDialog.showModal();$('#work-stage-form :is(input,textarea,select)').focus();return;
     }
     if(!get(id)){alert('Сначала сохраните задачу, затем запустите или завершите этап.');return;}
     if(op==='reset-stage'||op==='reset-task'){
@@ -1060,6 +1064,7 @@
     const {id,key,index,op,clicked}=pendingWork, values=new FormData(e.target);
     const at=k=>values.get(k)?new Date(values.get(k)).getTime():undefined;
     const ok=applyWork(id,(tasks,t)=>{
+      if(op==='finish')return W.action(tasks,t,key,'finish',Date.now(),values.get('outcome'));
       if(op==='correct')return W.correct(tasks,t,key,index,at('start'),at('end')??null);
       if(op==='request'){
         const s=W.items(t).find(stage=>stage.id===key),person=values.get('person'),text=values.get('text').trim();

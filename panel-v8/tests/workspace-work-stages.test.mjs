@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
+import M from '../../workspace-v1/tasks/model.js';
+
+test('Stage outcomes are optional, survive snapshots, and are not a substitute for completion',()=>{
+  const W=M.work, t=M.task({title:'Сверка'},1);
+  W.add(t,'Первая проверка');
+  const other=W.add(t,'Вторая проверка');
+  assert.equal(W.action([t],t,'main','finish',2,'  Сверено  '),true);
+  assert.equal(W.allFinished(t),false);
+  assert.equal(W.action([t],t,other.id,'finish',3),true);
+  assert.equal(W.allFinished(t),true);
+  assert.equal(other.outcome,undefined);
+  for(const installed of [false,true]){
+    const saved=M.decode(M.encode({version:1,sample:false,contacts:[],tasks:[t]},installed)).tasks[0];
+    assert.equal(saved.workStages[0].outcome,'Сверено');
+    assert.equal(W.allFinished(saved),true);
+  }
+  assert.equal(W.action([t],t,other.id,'start',4),true);
+  assert.equal(W.allFinished(t),false);
+  assert.equal(W.action([t],t,other.id,'cancel',5),true);
+  assert.equal(W.allFinished(t),false);
+});
 
 test('Stage timing starts only after the explicit start and stays consistent across views',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
@@ -18,7 +39,7 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     const demoTimer=app.locator('.lane[data-stage=active] [data-task-key="archive-0-2"] [data-work-op=reset-stage]');
     page.once('dialog',dialog=>dialog.accept());
     await demoTimer.click();
-    const card=app.locator('.lane[data-stage=inbox] .ticket').first();
+    const card=app.locator('.lane[data-stage=inbox] .ticket').filter({has:app.locator('[data-work-op=begin]')}).first();
     const id=await card.getAttribute('data-task-key');
     const title=await card.locator('.task-title').textContent();
     await card.locator('[data-work-op=begin]').click();
@@ -37,6 +58,14 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     const detail=app.getByRole('dialog',{name:'Просмотр задачи'});
     await detail.getByText('Проверить расчёт',{exact:true}).waitFor();
     await detail.locator('.work-stage').filter({hasText:'Проверить расчёт'}).getByRole('button',{name:'Завершить'}).click();
+    const completion=app.getByRole('dialog',{name:'Завершить этап'});
+    await completion.getByRole('button',{name:'Отмена'}).click();
+    assert.equal(await detail.getByText('Завершён',{exact:true}).count(),0);
+    await detail.locator('.work-stage').filter({hasText:'Проверить расчёт'}).getByRole('button',{name:'Завершить'}).click();
+    await completion.getByLabel('Краткий итог этапа').fill('Расчёт проверен');
+    await completion.getByRole('button',{name:'Завершить этап',exact:true}).click();
+    await detail.getByText('Все этапы завершены',{exact:true}).waitFor();
+    await detail.getByText('Расчёт проверен',{exact:true}).waitFor();
     await detail.getByText('Завершён',{exact:true}).waitFor();
     const finished=detail.locator('.work-stage').filter({hasText:'Проверить расчёт'});
     await finished.getByText('Интервалы · 2').click();

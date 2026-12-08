@@ -2,6 +2,9 @@
   'use strict';
   const statuses={ready:'Не начат',running:'В работе',paused:'На паузе',done:'Завершён',cancelled:'Отменён'};
   const items=t=>t.workStages||[{id:'main',title:'Работа по задаче',status:'ready',sessions:[]}];
+  const allFinished=t=>Boolean(t.workStages?.length&&t.workStages.every(stage=>stage.status==='done'));
+  const maxOutcome=1000;
+  const validOutcome=value=>typeof value==='string'&&value.length<=maxOutcome;
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
   const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||Boolean(t.workStages);
@@ -49,6 +52,7 @@
       for(const s of stages){
         if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||[s.plan,s.due].some(v=>v!==undefined&&!stamp(v))||(s.plan!==undefined&&s.due!==undefined&&s.due<s.plan))return false;
         if(s.request!==undefined&&(!s.request||typeof s.request.person!=='string'||!s.request.person||typeof s.request.text!=='string'||!s.request.text.trim()||s.request.text.length>1000||s.status!=='paused'))return false;
+        if(s.outcome!==undefined&&!validOutcome(s.outcome))return false;
         seen.add(s.id);
         const open=s.status==='running';
         if(open!==(s.sessions.at(-1)?.end===null)||((open||s.status==='paused')&&!s.sessions.length)||(s.status==='ready'&&s.sessions.length))return false;
@@ -63,10 +67,11 @@
     periods.sort((a,b)=>a[0]-b[0]);
     return periods.every(([start],i)=>!i||start>=periods[i-1][1]);
   }
-  function action(tasks,t,id,op,now=Date.now()){
+  function action(tasks,t,id,op,now=Date.now(),outcome=''){
     const stages=items(t), s=stages.find(stage=>stage.id===id);
     if(!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:['start'],cancelled:['start']}[s.status]?.includes(op)))return false;
     const active=current(tasks);
+    if(op==='finish'&&!validOutcome(outcome))return false;
     if((active&&now<active.stage.sessions.at(-1).start)||s.sessions.some(p=>(p.end??p.start)>now))return false;
     if(op==='start'){
       if(s.sessions.length>=2000||tasks.some(task=>items(task).some(stage=>stage.sessions.some(p=>p.end!==null&&p.end>now&&p.end>p.start))))return false;
@@ -75,6 +80,10 @@
     }else{
       if(s.status==='running')s.sessions.at(-1).end=now;
       s.status={pause:'paused',finish:'done',cancel:'cancelled'}[op];
+      if(op==='finish'){
+        const text=outcome.trim();
+        if(text)s.outcome=text;else delete s.outcome;
+      }
     }
     if(op!=='pause')delete s.request;
     t.workStages=stages;return true;
@@ -141,7 +150,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset};
+  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

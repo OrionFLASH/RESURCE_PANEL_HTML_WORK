@@ -18,6 +18,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     const title='Проверить этапный маршрут';
     const future='2026-12-08';
 
+    await app.locator('.lane[data-stage=inbox] .lane-sort').selectOption('new');
     await app.locator('.lane[data-stage=inbox] [data-add-stage]').click();
     await app.getByLabel('Название',{exact:true}).fill(title);
     await app.locator('#editor [name=startDate]').fill(future);
@@ -87,12 +88,14 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await relation.getByText(/Сигма:/).waitFor();
     await nav.getByRole('button',{name:'Канбан',exact:true}).click();
     await secondStage.locator('[data-work-op=finish]').click();
+    await workDialog.getByRole('button',{name:'Завершить этап',exact:true}).click();
     await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).waitFor();
     assert.equal(await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).count(),0);
 
     const firstStage=app.locator(`[data-task-key="${id}"] [data-work-stage]`).filter({hasText:'Подготовить проверку'});
     await firstStage.locator('[data-work-op=start]').click();
     await firstStage.locator('[data-work-op=finish]').click();
+    await workDialog.getByRole('button',{name:'Завершить этап',exact:true}).click();
     assert.equal(await app.locator('.lane[data-stage=done]').count(),0);
     const doneToggle=app.locator('#board-done');
     await doneToggle.click();
@@ -132,11 +135,13 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await active.getByText(reopened,{exact:true}).waitFor();
     await ready.getByText(upcoming,{exact:true}).waitFor();
     await active.locator('[data-work-op=finish]').click();
+    await workDialog.getByRole('button',{name:'Завершить этап',exact:true}).click();
     await ready.getByText(upcoming,{exact:true}).waitFor();
     assert.equal(await done.count(),0,'An unstarted stage prevents completion');
     await ready.getByRole('button',{name:'В работу',exact:true}).click();
     assert.equal(await active.locator('.work-stage-delay:visible').count(),0);
     await active.locator('[data-work-op=finish]').click();
+    await workDialog.getByRole('button',{name:'Завершить этап',exact:true}).click();
     await done.waitFor();
     if(await done.locator('.work-disclosure').getAttribute('open')===null)await done.locator('.work-disclosure summary').click();
     await done.locator('[data-work-op=add]').click();

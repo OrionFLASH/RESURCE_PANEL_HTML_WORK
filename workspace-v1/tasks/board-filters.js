@@ -12,7 +12,7 @@
   const initial=()=>({values:{},next:7,age:14});
   const activeCount=f=>Object.values(f.values).reduce((sum,values)=>sum+values.length,0);
   const compare=(a,b)=>a.localeCompare(b,'ru');
-  const sortOptions={manual:'Как на доске',due:'По сроку',new:'Сначала новые',old:'Сначала старые',title:'По названию'};
+  const sortOptions={manual:'Как на доске',due:'По сроку',new:'По созданию: новые',old:'По созданию: старые',title:'По названию'};
   const orders={due:(a,b)=>(a.due||'9999').localeCompare(b.due||'9999'),new:(a,b)=>b.created-a.created,old:(a,b)=>a.created-b.created,title:(a,b)=>compare(a.title,b.title)};
   function untriaged(t) {
     return t.stage==='inbox'&&t.priority==='normal'&&!t.startDate&&!TaskModel.work.items(t).some(s=>s.plan!==undefined||s.due!==undefined)&&!senders(t).length&&!assignments(t).length&&!t.files.length
