@@ -6,6 +6,7 @@
     people:['Люди','Добавление, редактирование и удаление сотрудников. Поручения и задачи сотрудника остаются в разделе «Люди и поручения».','◎'],
     types:['Типы задач','Управляйте вариантами в редакторе. Скрытый тип остаётся на уже заполненных карточках.','◇'],
     priorities:['Приоритеты','Добавляйте свои варианты. «Обычный» остаётся приоритетом новых задач; «Высокий» выделяет срочные карточки.','↑'],
+    channels:['Каналы задач','Источник виден на Канбане и доступен в фильтре «Источник». Для задач из памяток канал заполняется автоматически.','↳'],
     projects:['Проекты','Подсказки из справочника дополняют названия из существующих задач. Ручной ввод остаётся доступен.','▦'],
     topics:['Темы памяток','Подсказки для памяток. Свои темы можно вводить вручную; изменения здесь не переписывают существующие памятки.','▤']
   };
@@ -56,13 +57,13 @@
   function render(state,section,editing){
     const [title,help]=sections[section];
     const people=state.contacts.map(p=>`<li><div><strong>${esc(p.name)}</strong>${p.position||p.team?`<small>${esc(p.position||p.team)}</small>`:''}</div><div class="task-settings-actions"><button type="button" data-contact-edit="${esc(p.id)}" aria-label="Изменить: ${esc(p.name)}">Изменить</button><button type="button" data-contact-delete="${esc(p.id)}" aria-label="Удалить: ${esc(p.name)}">Удалить</button></div></li>`).join('');
-    const rows=section==='people'?people:entries(state,section).map(entry=>{
+    const rows=section==='channels'?Object.values(M.channels).map(label=>`<li><strong>${esc(label)}</strong></li>`).join(''):section==='people'?people:entries(state,section).map(entry=>{
       const {id,name,fixed,hidden,used}=entry;
       if(id===editing)return `<li>${nameForm(section,entry)}</li>`;
       const canHide=lists[section]&&!(section==='priorities'&&id==='normal');
       return `<li><div><strong>${esc(name)}</strong>${hidden?'<small>Скрыт из выбора</small>':used?'<small>Используется в задачах</small>':''}</div><div class="task-settings-actions">${!fixed?button('rename',id,`Переименовать: ${name}`,'Изменить'):''}${canHide?button('toggle',id,`${hidden?'Показать':'Скрыть'}: ${name}`,hidden?'Показать':'Скрыть'):''}${!fixed&&!used?button('delete',id,`Удалить: ${name}`,'Удалить'):''}</div></li>`;
     }).join('');
-    return `<section class="task-settings" aria-label="Настройки задач"><nav aria-label="Разделы настроек">${Object.entries(sections).map(([id,[label,,icon]])=>`<button type="button" data-settings-section="${id}" aria-pressed="${id===section}"><span aria-hidden="true">${icon}</span> ${label}</button>`).join('')}</nav><div class="panel task-settings-panel"><h2>${title}</h2><p>${help}</p>${section==='people'?'<button class="primary" type="button" data-action="add-contact">Добавить сотрудника</button>':nameForm(section)}<ul>${rows||'<li>Список пока пуст.</li>'}</ul></div></section>`;
+    return `<section class="task-settings" aria-label="Настройки задач"><nav aria-label="Разделы настроек">${Object.entries(sections).map(([id,[label,,icon]])=>`<button type="button" data-settings-section="${id}" aria-pressed="${id===section}"><span aria-hidden="true">${icon}</span> ${label}</button>`).join('')}</nav><div class="panel task-settings-panel"><h2>${title}</h2><p>${help}</p>${section==='people'?'<button class="primary" type="button" data-action="add-contact">Добавить сотрудника</button>':section==='channels'?'':nameForm(section)}<ul>${rows||'<li>Список пока пуст.</li>'}</ul></div></section>`;
   }
   window.TaskSettings={sections,change,choices,render};
 })();

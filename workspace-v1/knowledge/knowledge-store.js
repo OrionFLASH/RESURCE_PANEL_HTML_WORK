@@ -8,6 +8,7 @@
   const str=(v,max)=>typeof v==='string'&&v.length<=max;
   const url=v=>{if(!v)return '';try{const u=new URL(v);return ['https:','http:'].includes(u.protocol)?u.href:null;}catch{return null;}};
   const uid=()=>crypto.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const stepId=(step,index)=>step.id??`legacy-step-${index+1}`;
   function decode(raw){
     if(raw.length>backupLimit)throw new Error('Копия слишком велика.');
     const value=JSON.parse(raw), ids=new Set();
@@ -19,11 +20,13 @@
       const steps=Object.hasOwn(n,'steps')?n.steps:[];
       if(!Array.isArray(links)||links.length>maxLinks||links.some(l=>!l||!str(l.label,160)||!str(l.url,2048)||!url(l.url)||url(l.url).length>2048))throw new Error('Некорректная ссылка в копии.');
       if(!Array.isArray(steps)||steps.length>maxSteps||steps.some(s=>!s||!str(s.title,160)||!str(s.text,100000)||!(s.title.trim()||s.text.trim())))throw new Error('Некорректный пункт в копии.');
+      const stepIds=steps.map(stepId);
+      if(new Set(stepIds).size!==stepIds.length||stepIds.some(id=>typeof id!=='string'||!/^[\w-]{1,80}$/.test(id)))throw Error('Некорректный идентификатор пункта.');
       const files=n.files.map(f=>{
         if(!f||!str(f.name,255)||!f.name||!str(f.type,100)||!str(f.data,Math.ceil(limit/3)*4)||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(f.data)||f.data.length*3/4-(f.data.endsWith('==')?2:f.data.endsWith('=')?1:0)>limit)throw new Error('Некорректное вложение в копии.');
         return {name:f.name,type:f.type,data:f.data};
       });
-      return {id:n.id,kind:n.kind,title:n.title,topic:n.topic,text:n.text,links:links.map(l=>({label:l.label,url:url(l.url)})),steps:steps.map(s=>({title:s.title,text:s.text})),updated:n.updated,files};
+      return {id:n.id,kind:n.kind,title:n.title,topic:n.topic,text:n.text,links:links.map(l=>({label:l.label,url:url(l.url)})),steps:steps.map((s,i)=>({id:stepIds[i],title:s.title,text:s.text})),updated:n.updated,files};
     });
   }
   const encode=notes=>JSON.stringify({format:key,notes});
@@ -59,5 +62,5 @@
     reader.onload=()=>resolve({name:file.name||'Скриншот.png',type:file.type,data:reader.result.split(',')[1]});
     reader.readAsDataURL(file);
   });}
-  window.ReliefKnowledgeStore={kinds,imageTypes,uid,url,decode,encode,save,load,fileData,limit,backupLimit,maxLinks,maxSteps};
+  window.ReliefKnowledgeStore={kinds,imageTypes,uid,stepId,url,decode,encode,save,load,fileData,limit,backupLimit,maxLinks,maxSteps};
 })();

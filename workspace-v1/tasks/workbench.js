@@ -125,11 +125,12 @@
     state = next;
     if(peopleChanged&&!server&&!sandbox&&!contactRecovery)try{localStorage.setItem(contactsKey,contactsJSON(state.contacts));}catch{}
     if(initialized&&peopleChanged)send({backupChanged:'contacts'});
-    if(initialized&&tasksChanged)send({backupChanged:'tasks'});
+    if(initialized&&tasksChanged)send({backupChanged:'tasks',knowledgeTasks:sandbox?linkedKnowledgeTasks():undefined});
     if(!server)persist(raw);
     render();
     return true;
   }
+  const linkedKnowledgeTasks=()=>state.tasks.filter(t=>t.knowledgeOrigin).map(({id,title,knowledgeOrigin})=>({id,title,knowledgeOrigin}));
   const get = (id, s = state) => s.tasks.find(t=>t.id===id);
   function change(id, mutate) {
     const next = structuredClone(state), t = get(id,next);
@@ -408,13 +409,22 @@
         })();
       }
       else if(command==='note-to-task') {
-        const {title,context}=e.data.note||{};
-        if(dirtyEditor()||typeof title!=='string'||typeof context!=='string'){send({noteTask:'blocked'});return;}
+        const {title,context,origin:noteOrigin}=e.data.note||{};
+        if(dirtyEditor()||typeof title!=='string'||typeof context!=='string'||!M.knowledgeOriginValid(noteOrigin)){send({noteTask:'blocked'});return;}
         openTask(undefined,false);
+        draft.knowledgeOrigin=noteOrigin;
+        draft.source='knowledge';
+        $('#task-form [name=source]').value='knowledge';
+        $('#task-form [name=source]').disabled=true;
         $('#task-form [name=title]').value=title.slice(0,180);
         $('#task-form [name=context]').value=context.slice(0,100000);
         scheduleJournal();
         send({noteTask:'opened'});
+      }
+      else if(command==='knowledge-links'&&sandbox)send({knowledgeTasks:linkedKnowledgeTasks()});
+      else if(command==='preview-linked-task'){
+        if(view==='editor'||!get(e.data.id))return;
+        previewTask(e.data.id);
       }
       else if(command==='hide-hover') { hideHover(); boardFilters.close(false,{focus:false}); }
       else if(command==='close-board-filters') boardFilters.close(false,{focus:false});
@@ -734,6 +744,7 @@
         <section class="form-block" id="editor-work"></section>
       </div>
       <details class="form-block" id="editor-history"><summary>История задачи (${draft.events.length})</summary><ol class="task-history">${[...draft.events].reverse().map(e=>`<li><time>${esc(new Date(e.at).toLocaleString('ru-RU'))}</time> · ${e.from ? `${M.stages[e.from]} → ${M.stages[e.to]}` : esc(e.text || 'Создана')}</li>`).join('')}</ol></details>`;
+    if(draft.knowledgeOrigin)$('#task-form [name=source]').disabled=true;
     setupProjectSuggestions();
     updateReminderFields();
     savedForm=editorSignature(); savedFiles=fileSignature();
@@ -861,6 +872,7 @@
     delete values.stage;
     if(!M.validLinks(values.links)) { alert('Укажите полный адрес каждой ссылки: https:// или http://.'); return; }
     const item={...draft,...values,title};
+    if(item.knowledgeOrigin)item.source='knowledge';
     const enabled=$('#task-form [name=reminderEnabled]').checked;
     if(enabled&&!item.reminder){alert('Выберите, когда напомнить о задаче.');return;}
     if(enabled&&!M.taskDue(item)){alert('Для напоминания укажите срок или дату начала.');return;}
@@ -896,7 +908,7 @@
     if(!W.managed(item))M.move(item,ts);
     if(old) { item.events.push(event('edit','Карточка обновлена')); next.tasks[next.tasks.indexOf(old)]=item; }
     else next.tasks.unshift(item);
-    if(commit(next)) { leaveEditor(origin.view,undefined,true); alert('Задача сохранена.'); }
+    if(commit(next)) { leaveEditor(!old&&item.knowledgeOrigin?'knowledge':origin.view,undefined,true); alert('Задача сохранена.'); }
   });
   const raster=new Set(['image/png','image/jpeg','image/gif','image/webp','image/bmp']);
   const b64=bytes=>{ let out=''; for(let i=0;i<bytes.length;i+=16384) out+=String.fromCharCode(...bytes.subarray(i,i+16384)); return btoa(out); };
@@ -1044,6 +1056,7 @@
     const t=get(id); if(!t) return;
     const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
+    const originButton=t.knowledgeOrigin?`<button type="button" data-open-note="${esc(id)}">Открыть памятку: ${esc(t.knowledgeOrigin.noteTitle)}${t.knowledgeOrigin.stepTitle?` · ${esc(t.knowledgeOrigin.stepTitle)}`:''}</button>`:'';
     const details=[['Проект',t.project],['Приоритет',M.priorityChoices(state).find(([id])=>id===t.priority)?.[1]],['Тип задачи',M.typeChoices(state).find(([id])=>id===t.type)?.[1]],['Дата начала',t.startDate&&V.short(t.startDate)],['Срок',M.taskDue(t)&&V.short(M.taskDue(t))],['Напоминание',M.reminderDate(t)&&V.short(M.reminderDate(t))],['Кто прислал',M.senders(t).map(id=>people.get(id)).join(', ')],['Команда задачи',M.teamMembers(t).map(id=>people.get(id)).join(', ')],['Что ждём',standaloneExpectation(t)],['Следующий шаг',t.next],['Что сделано',t.done],['Контекст',t.context],['Заметки',t.notes],['Зависит от',get(t.depends)?.title],['Материалы',t.files.map(f=>f.name).join(', ')]];
     const prose=new Set(['Что ждём','Следующий шаг','Что сделано','Контекст','Заметки']);
     const factRows=entries=>entries.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('');
@@ -1053,7 +1066,7 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">${WV.controlIcon('request')}Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div><div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div><div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
@@ -1335,6 +1348,7 @@
       if(d.settingsOp==='rename'){editingSetting=d.entry;render();$('[data-settings-name][data-entry]:not([data-entry=""]) input')?.focus();}
       else saveSetting(d.settingsOp,d.entry);
     }
+    else if(d.openNote){const t=get(d.openNote);if(t?.knowledgeOrigin){$('#utility').close();send({navigate:'knowledge',knowledgeOrigin:t.knowledgeOrigin});}}
     else if(d.person) { ui.person=d.person; render(); }
     else if(d.drill) drill(d.drill,b);
 

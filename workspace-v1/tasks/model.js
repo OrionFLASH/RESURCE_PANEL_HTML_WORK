@@ -2,7 +2,7 @@
   'use strict';
   const work=typeof module!=='undefined'&&module.exports?require('./work-model.js'):root.ReliefWorkModel;
   const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово', cancelled: 'Отменено' };
-  const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча' };
+  const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча', knowledge: 'Памятка' };
   const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса', tournament_update:'Обновление турнирв', tournament_setup:'Настройка турниров' };
   const cleanName = text => text.trim().replace(/\s+/gu,' ');
   const maxLinks=30;
@@ -18,6 +18,7 @@
   const typeChoices = state => [...Object.entries(types),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
   const priorities={normal:'Обычный',high:'Высокий',low:'Низкий'};
   const priorityChoices=state=>[...Object.entries(priorities),...(state.taskPriorities||[]).map(({id,name})=>[id,name])];
+  const knowledgeOriginValid=o=>Boolean(o&&typeof o.noteId==='string'&&o.noteId.length>0&&o.noteId.length<=80&&typeof o.noteTitle==='string'&&o.noteTitle.length<=160&&((o.stepId===undefined&&o.stepTitle===undefined)||(typeof o.stepId==='string'&&/^[\w-]{1,80}$/.test(o.stepId)&&typeof o.stepTitle==='string'&&o.stepTitle.length<=160)));
   const DAY = 86400000;
   const uid = () => globalThis.crypto.randomUUID();
   const day = time => new Date(time).toISOString().slice(0, 10);
@@ -167,6 +168,7 @@
     }
     for (const t of s.tasks) {
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !priorityIds.has(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
+      if(t.knowledgeOrigin!==undefined&&!knowledgeOriginValid(t.knowledgeOrigin))fail();
       delete t.plan;
       if(!validLinks(t.links)||(Array.isArray(t.workStages)&&t.workStages.some(stage=>!validLinks(stage?.links))))fail();
       withoutStageDeadlines(t);
@@ -229,7 +231,7 @@
     const median = lengths.length ? (lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2 : null;
     return { transitions, completed, series, median };
   }
-  const api = { stages, channels, types, typeChoices, priorities, priorityChoices, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon };
+  const api = { stages, channels, types, typeChoices, priorities, priorityChoices, knowledgeOriginValid, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

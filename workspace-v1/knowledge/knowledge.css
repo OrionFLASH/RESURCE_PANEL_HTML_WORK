@@ -22,6 +22,9 @@
 .knowledge-text{white-space:pre-wrap;line-height:1.55}
 .knowledge-steps,.knowledge-links{margin:6px 0 0;padding-inline-start:24px}
 .knowledge-steps li{padding:6px 0;border-top:1px solid var(--stroke-soft,var(--stroke))}
+.knowledge-task-links{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-block:5px}
+.knowledge-task-links strong{color:var(--accent);font-size:.83rem}
+.knowledge-steps [data-linked-highlight]{background:var(--wash);outline:1px solid var(--accent);border-radius:5px}
 .knowledge-steps h5{font-size:.9rem;margin:0 0 3px}
 .knowledge-links li+li{margin-block-start:4px}
 #knowledge-reader h4{margin-bottom:5px}

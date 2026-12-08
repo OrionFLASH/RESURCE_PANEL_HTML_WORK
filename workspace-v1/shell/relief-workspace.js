@@ -16,11 +16,11 @@
   const demo=mode==='demo'||['#demo','#demo-statistics','#demo-calendar','#demo-editor','#demo-timeline','#demo-notes'].includes(location.hash);
   let area='links', view='board', ready=false, loadTimer;
   let frameReady=false, request=0, editorDraft=false;
-  let noteTask=null;
+  let noteTask=null, pendingLinkedTask='';
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=68'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=69'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   function rpc(operation,raw,contactsRaw){
@@ -34,6 +34,11 @@
     });
   }
   const backup=ReliefBackup.mount({demo,rpc});
+  document.addEventListener('relief-open-linked-task',e=>{
+    if(area!=='knowledge'||typeof e.detail!=='string')return;
+    pendingLinkedTask=e.detail;choose('tasks','board');
+    if(frameReady){post({command:'preview-linked-task',id:pendingLinkedTask});pendingLinkedTask='';}
+  });
   document.addEventListener('relief-note-to-task',e=>{
     if(area!=='knowledge'||noteTask)return;
     noteTask={command:'note-to-task',note:e.detail};
@@ -98,7 +103,7 @@
     if(area==='backup'){backup.open();syncLinksBackup();}
     else backup.close();
     $('knowledge-nav').setAttribute('aria-pressed',String(knowledgeMode));
-    if(knowledgeMode) ReliefKnowledge.open();
+    if(knowledgeMode){ReliefKnowledge.open();loadFrame();if(frameReady)post({command:'knowledge-links'});}
     document.querySelector('.task-header-tools').hidden=!taskMode;
     document.querySelector('.task-header-context').hidden=!taskMode;
     $('task-header-hint').hidden=!taskMode;
@@ -135,7 +140,13 @@
     if(e.data.contactRecovery)backup.recoverySignal('contacts');
     const reply=replies.get(e.data.backupReply);
     if(reply){clearTimeout(reply.timer);replies.delete(e.data.backupReply);if(e.data.error)reply.reject(Error(e.data.error));else reply.resolve(e.data.result);}
-    if(e.data.ready) {frameReady=true;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);backup.changed();sync();}
+    if(e.data.ready) {
+      frameReady=true;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);
+      if(area==='knowledge')post({command:'knowledge-links'});
+      if(pendingLinkedTask){sync();post({command:'preview-linked-task',id:pendingLinkedTask});pendingLinkedTask='';}
+      backup.changed();sync();
+    }
+    if(Array.isArray(e.data.knowledgeTasks))ReliefKnowledge.relatedTasks(e.data.knowledgeTasks);
     if(e.data.noteTask&&noteTask){
       noteTask=null;
       if(area==='knowledge'){
@@ -148,6 +159,7 @@
         choose('links','board',e.data.section);
       } else if(['knowledge','backup','backup-compare'].includes(e.data.navigate)) {
         choose(e.data.navigate==='backup-compare'?'backup':e.data.navigate,'board');
+        if(e.data.navigate==='knowledge'&&e.data.knowledgeOrigin)ReliefKnowledge.openOrigin(e.data.knowledgeOrigin);
         if(e.data.navigate==='backup-compare')backup.compare();
       }
       else if(byId.has(e.data.navigate)) choose('tasks',e.data.navigate);

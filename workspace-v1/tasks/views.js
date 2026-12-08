@@ -22,7 +22,7 @@
   const empty = text => `<p class="empty">${text || 'Нет задач в этой выборке.'}</p>`;
   const heading = (title, text = '') => `<div class="section-head"><h2>${title}</h2>${text ? `<span>${text}</span>` : ''}</div>`;
   const dateContext=()=>{const now=Date.now();return {now,today:day(now-new Date(now).getTimezoneOffset()*60000)};};
-  const sourceMarks={manual:'·',mail:'✉',chat:'≡',meeting:'◇'};
+  const sourceMarks={manual:'·',mail:'✉',chat:'≡',meeting:'◇',knowledge:'▤'};
   const source=t=>`<span class="task-source" data-source="${t.source}"><span aria-hidden="true">${sourceMarks[t.source]}</span> ${channels[t.source]}</span>`;
   function signals(t,{today,now}=dateContext()) {
     const closed=['done','cancelled'].includes(t.stage);
