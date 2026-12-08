@@ -15,10 +15,12 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto(entry);
     const nav=page.getByRole('navigation',{name:'Разделы рабочего пространства'});
-    await page.getByRole('heading',{name:'Маршруты · Рельеф',exact:true}).waitFor();
+    const name='Рабочий навигатор — задачи, памятки и ссылки';
+    await page.getByRole('heading',{name,exact:true}).waitFor();
     const appearance=page.getByRole('button',{name:'Оформление',exact:true});
     await appearance.waitFor({timeout:2500});
     await page.locator('#board-grid [data-catalog-link]').first().waitFor();
+    assert.equal(await page.title(),name);
     assert.equal(await page.locator('#link-catalog').count(),0);
     assert.equal(await page.locator('iframe:visible').count(),0);
     await nav.getByText('Ссылки',{exact:true}).click();
@@ -93,6 +95,7 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
     await appearance.click();
     await page.getByRole('button',{name:'Камень',exact:true}).click();
     const selected=await palette();
+    assert.equal(await page.title(),name);
     assert.notDeepEqual(selected,previous);
     await frame.locator('html[data-theme="light"]:not([data-glass])').waitFor();
     assert.deepEqual(await frame.locator('html').evaluate(el=>['canvas','paper','type','accent'].map(k=>getComputedStyle(el).getPropertyValue('--relief-'+k).trim())),selected);
@@ -106,6 +109,7 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
     assert.equal(await page.locator('#tasks-pane').isVisible(),false);
     if(process.env.TASK_QA_DIR) await page.screenshot({path:`${process.env.TASK_QA_DIR}/relief-native.png`});
     await page.setViewportSize({width:390,height:844});
+    assert.ok((await page.getByRole('heading',{name,exact:true}).boundingBox()).width>100);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await nav.getByRole('button',{name:'Канбан',exact:true}).click();
     await frame.getByRole('heading',{name:'Канбан',exact:true}).waitFor();

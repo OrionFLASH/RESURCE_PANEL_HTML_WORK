@@ -666,7 +666,9 @@
     ui.hideTip();
     $("#relief-name").textContent = style.label;
     $("#relief-switch").title = style.label;
-    document.title = (production ? "Ресурсная панель" : "Маршруты · Рельеф") + " · " + style.label;
+    if (!$("title[data-workspace-title]")) {
+      document.title = (production ? "Ресурсная панель" : "Маршруты · Рельеф") + " · " + style.label;
+    }
     paintTheme();
     window.RP.theme.paint();
     repaint();

@@ -9,6 +9,20 @@
 @media(max-width:740px){.prototype[data-variation] #section-rail[aria-label="Разделы рабочего пространства"]{flex:0 0 min(29vw,115px);gap:4px;padding:3px;scrollbar-gutter:auto}#link-sections,#task-sections{padding-left:1px}#section-rail summary{padding:3px 4px;font-size:.72rem}#section-rail summary svg,#section-rail .choice-icon,#section-rail .count{display:none}#section-rail .choice .choice-name{font-size:.68rem;line-height:1.12;white-space:normal;overflow-wrap:anywhere}.task-header-tools output{display:none}.task-header-tools .control{min-height:30px}}
 
 /* Compact task chrome; the original catalog header keeps its own layout. */
+.prototype .gallery > .relief-brand { white-space: normal; }
+@media (max-width: 650px) {
+  .prototype .gallery { flex-wrap: wrap; }
+  .prototype .gallery > .relief-brand {
+    position: static;
+    flex-basis: 100%;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    margin: 0;
+    clip-path: none;
+    font-size: .76rem;
+  }
+}
 .task-header-context[hidden],#task-header-hint[hidden]{display:none}
 .prototype[data-area=tasks] .gallery{justify-content:flex-start;gap:5px 9px}
 .prototype .gallery > #relief-switch { order: 4; margin-inline-start: auto; flex: 0 0 min(154px, 24%); justify-content: flex-start; }

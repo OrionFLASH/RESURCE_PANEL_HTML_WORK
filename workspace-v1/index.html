@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ресурсная панель</title>
+<title data-workspace-title>Рабочий навигатор — задачи, памятки и ссылки</title>
 <link rel="icon" href="data:,">
 <script>
   window.addEventListener("error", function (event) {
@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="catalog/directions.css">
 <link rel="stylesheet" href="catalog/variations.css?v=2">
 <link rel="stylesheet" href="catalog/relief.css?v=3">
-<link rel="stylesheet" href="shell/relief-workspace.css?v=6">
+<link rel="stylesheet" href="shell/relief-workspace.css?v=7">
 <link rel="stylesheet" href="knowledge/knowledge.css?v=3">
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
@@ -27,7 +27,7 @@
 <a class="skip-link" href="#catalog">К каталогу ссылок</a>
 <div class="workspace">
   <header class="gallery">
-    <h1 class="relief-brand">Маршруты · Рельеф</h1>
+    <h1 class="relief-brand" title="Рабочий навигатор — задачи, памятки и ссылки">Рабочий навигатор — задачи, памятки и ссылки</h1>
     <span id="subt" hidden></span>
     <div class="omni" id="omni">
       <span id="sIc"></span>
@@ -152,7 +152,7 @@
       <p id="backup-notice" role="status"></p>
       <dialog id="backup-review" class="backup-dialog backup-review" aria-labelledby="backup-review-title"><header><h3 id="backup-review-title">Сравнение перед восстановлением</h3><strong id="backup-review-name"></strong><p id="backup-review-tasks"></p><p id="backup-review-notes"></p><p id="backup-review-warning"></p></header><div id="backup-diff" tabindex="0" aria-label="Список отличий"></div><footer class="backup-actions"><button class="control" id="backup-cancel" type="button">Отмена</button><button class="control backup-primary" id="backup-confirm" type="button">Подтвердить восстановление</button></footer></dialog>
       <dialog id="backup-help" class="backup-dialog" aria-labelledby="backup-help-title"><header><h3 id="backup-help-title">Как пользоваться резервными копиями</h3></header><div class="backup-help-content">
-        <section><h4>Обновить файлы запуска</h4><ol><li>Сохраните карточки, памятки, ссылки и черновики Ленты дня. Скачайте выделенные JS.</li><li>Замените одноимённые файлы в <code>data/</code> рядом с <code>index.html</code>. Уберите суффикс «(1)», если его добавил браузер. Используйте только файлы из доверенного «Рельефа».</li><li>Нажмите «Перечитать рабочие JS». Сравните содержимое перед заменой данных браузера. Файл-заглушка со значением <code>null</code> не очищает набор; для очистки нужен корректный пустой снимок.</li></ol></section>
+        <section><h4>Обновить файлы запуска</h4><ol><li>Сохраните карточки, памятки, ссылки и черновики Ленты дня. Скачайте выделенные JS.</li><li>Замените одноимённые файлы в <code>data/</code> рядом с <code>index.html</code>. Уберите суффикс «(1)», если его добавил браузер. Используйте только доверенные выгрузки из «Рабочего навигатора».</li><li>Нажмите «Перечитать рабочие JS». Сравните содержимое перед заменой данных браузера. Файл-заглушка со значением <code>null</code> не очищает набор; для очистки нужен корректный пустой снимок.</li></ol></section>
         <section><h4>Хранить и переносить архив</h4><p>Храните датированные JSON в защищённой папке. Не храните рабочие копии в Git: архив не зашифрован. Каталог ссылок и оформление в JSON не входят. Для ссылок сохраняйте отдельно <code>links.js</code>.</p></section>
         <section><h4>Проверить перед восстановлением</h4><p>Сначала скачайте копию текущих данных. При переносе задач со связанными контактами используйте общий JSON или переносите вместе <code>tasks-data.js</code> и <code>contacts-data.js</code>. Отдельные архивы меняют только выбранный набор; памятки из JSON объединяются.</p></section>
       </div><footer><button class="control" id="backup-help-close" type="button">Закрыть справку</button></footer></dialog>
@@ -303,7 +303,7 @@
 <script src="data/display-settings.js"></script>
 <script src="catalog/display-settings.js?v=2"></script>
 <script src="catalog/panel.js?v=7"></script>
-<script src="catalog/concepts.js?v=12"></script>
+<script src="catalog/concepts.js?v=13"></script>
 <script src="catalog/editor-pages.js"></script>
 <script src="data/notes-data.js"></script>
 <script src="contacts/contacts.js?v=5"></script>
