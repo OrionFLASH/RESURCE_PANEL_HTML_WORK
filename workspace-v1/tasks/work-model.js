@@ -35,7 +35,7 @@
     const result=['active','waiting','ready','inbox'].filter(lane=>visible.has(lane));
     if(result.length)return result;
     if(stages.every(s=>s.status==='done'||s.status==='cancelled')&&stages.some(s=>s.status==='done'))return ['done'];
-    if(stages.every(s=>s.status==='cancelled'))return ['cancelled'];
+    if(stages.length&&stages.every(s=>s.status==='cancelled'))return ['cancelled'];
     return [t.startDate&&t.startDate<=today?'ready':'inbox'];
   }
   const current=tasks=>{
@@ -47,7 +47,7 @@
     for(const t of tasks){
       if(t.workStages===undefined)continue;
       const stages=t.workStages;
-      if(!Array.isArray(stages)||!stages.length||stages.length>100||stages[0]?.id!=='main')return false;
+      if(!Array.isArray(stages)||stages.length>100)return false;
       const seen=new Set();
       for(const s of stages){
         if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||[s.plan,s.due].some(v=>v!==undefined&&!stamp(v))||(s.plan!==undefined&&s.due!==undefined&&s.due<s.plan))return false;
@@ -109,8 +109,13 @@
   function add(t,title,plan,due){
     const stages=items(t);title=title.trim();
     if(!title||title.length>150||stages.length>=100)return null;
-    const stage={id:t.workStages?root.crypto.randomUUID():'main',title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
+    const stage={id:t.workStages?.length?root.crypto.randomUUID():'main',title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
     t.workStages=t.workStages?[...stages,stage]:[stage];return stage;
+  }
+  function remove(t,id){
+    if(!t.workStages?.some(s=>s.id===id))return false;
+    t.workStages=t.workStages.filter(s=>s.id!==id);
+    return true;
   }
   function correct(tasks,t,id,index,start,end,now=Date.now()){
     const p=items(t).find(s=>s.id===id)?.sessions[index];
@@ -150,7 +155,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome};
+  const api={items,statuses,current,valid,action,add,remove,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

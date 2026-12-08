@@ -34,6 +34,7 @@
     ['request','Запросить данные','Приостанавливает этап и записывает, от кого ждём ответ.','M3 5h18v14H3zM3 6l9 7 9-7'],
     ['finish','Завершить','Предлагает записать краткий итог, затем закрывает этап и сохраняет фактическое время.','m5 12 4 4L19 6'],
     ['cancel','Отменить','Отменяет этап с сохранением учтённого времени.','M6 6l12 12M18 6 6 18'],
+    ['delete-stage','Удалить этап','Удаляет этап вместе с его фактическим временем. В редакторе применяется при сохранении задачи.','M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7'],
     ['edit','Настроить','Открывает план, срок, ссылки и фактическое время.','m5 15 10-10 4 4L9 19H5zm8-8 4 4'],
     ['correct','Изменить время','Открывает фактический интервал для исправления.','M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'],
     ['reset-stage','Вернуть этап в начало','Сбрасывает фактическое время и ожидание этапа.','M3 11a9 9 0 1 1 3 7M3 4v7h7'],
@@ -91,7 +92,8 @@
       const lateMark=!context&&s.status==='ready'&&!s.sessions.length&&s.plan!==undefined
         ?`<span class="work-stage-delay" data-stage-start-plan="${s.plan}"${delay?'':' hidden'}>${delay?stageDelayText(delay):''}</span>`:'';
       const outcome=!compact&&s.outcome?`<p class="work-hint"><strong>Итог этапа:</strong> <span>${esc(s.outcome)}</span></p>`:'';
-      const actions=context?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}</div>`;
+      const remove=(compact||editable)&&t.workStages?control('delete-stage',compact):'';
+      const actions=context?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}${remove}</div>`;
       return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong><span>${manualActive?'Таймер не запущен':W.statuses[s.status]}</span>${clock(s,now)}</header>${lateMark}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined||s.due!==undefined?`<small>${s.plan!==undefined?`Начать ${date(s.plan)}`:''}${s.plan!==undefined&&s.due!==undefined?' · ':''}${s.due!==undefined?`Срок ${date(s.due)}`:''}</small>`:''}${actions}${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
     }
     const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}

@@ -60,7 +60,7 @@
 
 .work-icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--accent)}
 .work-icon:is([data-tone=pause],[data-tone=reset-stage],[data-tone=reset-task]){color:var(--task-amber)}
-.work-icon[data-tone=cancel]{color:var(--danger)}
+.work-icon:is([data-tone=cancel],[data-tone=delete-stage]){color:var(--danger)}
 .work-control{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 :is(.work-actions,.work-running) .work-control-icon{width:28px;height:28px;min-height:28px;padding:0}
 @media(pointer:coarse){:is(.work-actions,.work-running) .work-control-icon{width:40px;height:40px}}

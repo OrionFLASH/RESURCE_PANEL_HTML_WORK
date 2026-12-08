@@ -25,6 +25,7 @@
   const ui = { shownLanes: new Set() }, statisticFilters = {}, dashboardOpened={};
   const laneToggles = document.querySelectorAll('[data-board-lane]');
   let origin={view:'board',scroll:0}, savedForm='', savedFiles='', awaitingView='';
+  const removedDraftStages=new Set();
   let dashboardProject='';
   const selections = new Map(), statTriggers = new WeakMap();
   const blank=()=>({version:1,sample:false,tasks:[],contacts:[]});
@@ -219,7 +220,7 @@
     if(editing) {
       $('#quick').hidden=true;
       if(draft&&$('#editor-work')){
-        const item=get(draft.id)||draft;
+        const item=editorWorkItem();
         $('#editor-work').innerHTML=WV.panel(item,'editor',false,'',state.contacts,Boolean(get(item.id)));
         const stage=$('[data-editor-stage]');if(stage)stage.innerHTML=W.lanes(item,W.dateKey(new Date())).map(V.badge).join(' ');
       }
@@ -644,6 +645,7 @@
     if(view!=='editor') origin={view,scroll:window.scrollY};
     send({editorDraft:false});
     draft=structuredClone(item);
+    removedDraftStages.clear();
     pendingTeamContacts.clear();
     importedTeamIds.clear();
     view='editor';
@@ -713,7 +715,10 @@
     return values;
   }
   function fileSignature() { return draft.files.map(f=>f.id).join('|'); }
-  function editorSignature(){return JSON.stringify([formValues(),senderFields().map(field=>field.value),teamFields().map(field=>field.value),get(draft.id)?null:draft.workStages]);}
+  function editorWorkItem(item=get(draft.id)||draft){
+    return removedDraftStages.size?{...item,workStages:item.workStages?.filter(s=>!removedDraftStages.has(s.id))}:item;
+  }
+  function editorSignature(){return JSON.stringify([formValues(),senderFields().map(field=>field.value),teamFields().map(field=>field.value),get(draft.id)?null:draft.workStages,[...removedDraftStages]]);}
   let editorScroll=0;
   function dirtyEditor() {
     return draft && (pendingFiles || editorSignature()!==savedForm || fileSignature()!==savedFiles);
@@ -772,7 +777,7 @@
       // Free entry is also a way to grow the directory; don't block task saving at its limit.
       if(!known&&project.length<=150&&(next.projects?.length||0)<5000)(next.projects||=[]).push(project);
     }else item.project='';
-    if(old?.workStages)item.workStages=old.workStages;
+    if(old?.workStages)item.workStages=editorWorkItem(old).workStages;
     else if(old)delete item.workStages;
     if(!item.type) delete item.type;
     item.created=old?.created??Date.now();
@@ -1041,6 +1046,17 @@
     const key=b.dataset.workStage||b.closest('[data-work-stage]')?.dataset.workStage, op=b.dataset.workOp;
     const s=W.items(t).find(x=>x.id===key), index=Number(b.dataset.workIndex);
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
+    if(op==='delete-stage'){
+      if(!t.workStages?.includes(s))return;
+      const loss=s.sessions.length?' Фактическое время этапа будет удалено.':'';
+      const timer=s.status==='running'?' Таймер остановится.':'';
+      const when=mode==='editor'&&get(id)?' Удаление применится после сохранения задачи.':'';
+      if(!window.confirm(`Удалить этап «${s.title}»?${loss}${timer}${when}`))return;
+      if(mode==='editor'&&get(id)){
+        removedDraftStages.add(key);render();send({editorDraft:Boolean(dirtyEditor())});
+      }else if(!applyWork(id,(_tasks,item)=>W.remove(item,key)))alert('Не удалось удалить этап.');
+      return;
+    }
     if(!get(id)&&['begin','request','finish'].includes(op)){alert('Сначала сохраните задачу.');return;}
     if(['add','begin','edit','correct','request','finish'].includes(op)){
       pendingWork={id,key,index,op,clicked:Date.now()};

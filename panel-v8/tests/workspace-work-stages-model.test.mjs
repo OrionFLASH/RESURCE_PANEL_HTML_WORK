@@ -5,6 +5,21 @@ import M from '../../workspace-v1/tasks/model.js';
 const at=(hour,minute=0)=>new Date(2026,11,7,hour,minute).getTime();
 const snapshot=tasks=>({...M.demo(at(9)),tasks});
 
+test('Deleting stages preserves other IDs and round-trips an explicitly empty stage list',()=>{
+  const W=M.work, t=M.task({title:'Task',startDate:'2026-12-07'},at(8));
+  assert.equal(W.remove(t,'main'),false,'The virtual stage is not stored');
+  const first=W.add(t,'First'), remaining=W.add(t,'Remaining');
+  assert.equal(W.action([t],t,first.id,'start',at(9)),true);
+  assert.equal(W.remove(t,first.id),true);
+  assert.equal(W.current([t]),undefined);
+  assert.deepEqual(M.decode(M.encode(snapshot([t]))).tasks[0].workStages,[remaining]);
+  assert.equal(W.remove(t,remaining.id),true);
+  const restored=M.decode(M.encode(snapshot([t]))).tasks[0];
+  assert.deepEqual(W.items(restored),[]);
+  assert.deepEqual(W.lanes(restored,'2026-12-07',at(9)),['ready']);
+  assert.equal(W.add(restored,'New').title,'New');
+});
+
 test('Stage sessions pause, resume and switch without double-counting or moving the task deadline',()=>{
   const a=M.task({title:'First',due:'2026-12-09',startDate:'2026-12-07'},at(8));
   const b=M.task({title:'Second'},at(8));

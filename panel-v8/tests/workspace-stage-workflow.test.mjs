@@ -238,6 +238,58 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
   }finally{await browser.close();}
 });
 
+test('Deleting a stage from Kanban is confirmed; editor deletion is saved with the task',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950},timezoneId:'Europe/Moscow'});
+    page.setDefaultTimeout(5000);
+    await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+03:00'));
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href);
+    const app=page.frameLocator('#tasks-pane'), form=app.locator('#task-form'), stageForm=app.locator('#work-stage-form');
+    const title='Проверка удаления этапов';
+    await app.locator('.lane[data-stage=inbox] [data-add-stage]').click();
+    await form.getByLabel('Название',{exact:true}).fill(title);
+    for(const name of ['Удаляемый первый этап','Оставшийся этап']){
+      await form.locator('[data-work-op=add]').click();
+      await stageForm.getByLabel('Название этапа').fill(name);
+      await stageForm.getByLabel('План начала этапа').fill('2026-12-07T11:00');
+      await stageForm.getByRole('button',{name:'Добавить этап',exact:true}).click();
+    }
+    const save=form.getByRole('button',{name:'Сохранить и вернуться',exact:true});
+    await save.click();
+    const card=app.locator('.lane .ticket').filter({has:app.getByRole('button',{name:title,exact:true})});
+    const stage=(root,name)=>root.locator('[data-work-stage]').filter({hasText:name});
+    const remove=(root,name)=>stage(root,name).getByRole('button',{name:'Удалить этап',exact:true});
+    const first='Удаляемый первый этап', last='Оставшийся этап';
+    await stage(card,first).locator('[data-work-op=start]').click();
+    await stage(card,first).locator('[data-work-op=pause]').waitFor();
+    page.once('dialog',dialog=>dialog.dismiss());
+    await remove(card,first).click();
+    assert.equal(await stage(card,first).count(),2);
+    const confirmation=page.waitForEvent('dialog');
+    page.once('dialog',dialog=>dialog.accept());
+    await remove(card,first).click();
+    assert.match((await confirmation).message(),/фактическ/i);
+    await stage(card,first).waitFor({state:'detached'});
+    await stage(card,last).waitFor();
+    assert.equal(await app.locator('#work-active [data-work-op=pause]').count(),0);
+    await card.locator('.task-title').dblclick();
+    page.once('dialog',dialog=>dialog.accept());
+    await remove(form,last).click();
+    await stage(form,last).waitFor({state:'detached'});
+    page.once('dialog',dialog=>dialog.accept());
+    await form.getByRole('button',{name:'Назад без сохранения',exact:true}).click();
+    await stage(card,last).waitFor();
+    await card.locator('.task-title').dblclick();
+    page.once('dialog',dialog=>dialog.accept());
+    await remove(form,last).click();
+    await save.click();
+    await card.waitFor();
+    assert.equal(await card.locator('[data-work-stage]').count(),0);
+  }finally{await browser.close();}
+});
+
 test('Demo buttons reflect stage status and completed context is read-only on the board',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{
