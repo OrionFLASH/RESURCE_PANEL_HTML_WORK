@@ -85,9 +85,9 @@ test('Legacy v1 format rejects invalid references and malformed new fields',()=>
 });
 test('Legacy demo fixtures remain unchanged alongside examples of multiple participants',()=>{
  const now=Date.UTC(2027,0,6,12), sandbox={TaskModel:M};
- runInNewContext(readFileSync(new URL('../../workspace-v1/tasks/demo-data.js',import.meta.url),'utf8'),sandbox);
+ runInNewContext(readFileSync(new URL('../../workspace-v1/data/demo-data.js',import.meta.url),'utf8'),sandbox);
  const demo=M.decode(M.encode(sandbox.WorkspaceDemo.create(now)));
- assert.equal(demo.tasks.length,110);
+ assert.equal(demo.tasks.length,128);
  assert.equal(demo.contacts.length,8);
  assert.deepEqual(M.demo(now).tasks.map(t=>demo.tasks.find(x=>x.id===t.id)),M.demo(now).tasks);
  const example=demo.tasks.find(t=>t.id==='archive-0-3');
@@ -111,7 +111,7 @@ test('Saved delegations appear in every workspace view without becoming parent t
  const a=p.frameLocator('#tasks-pane'), nav=p.locator('#task-sections');
  const title='Совместная проверка', search=a.getByLabel('Поиск',{exact:true});
  const today='2027-01-06';
- await a.getByText('Задач: 110 из 110',{exact:true}).waitFor();
+ await a.getByText('Задач: 128 из 128',{exact:true}).waitFor();
  await nav.getByRole('button',{name:'Создание и редактирование задач'}).click();
  await a.getByLabel('Название',{exact:true}).fill(title);
  await a.getByLabel('Зависит от задачи').selectOption('demo-1');
@@ -130,7 +130,7 @@ test('Saved delegations appear in every workspace view without becoming parent t
  if(process.env.TASK_QA_DIR) await p.screenshot({path:`${process.env.TASK_QA_DIR}/relief-delegations.png`});
  await a.getByRole('button',{name:'Сохранить и вернуться'}).click();
  const card=a.locator('.ticket').filter({hasText:title});
- await a.getByText('Задач: 111 из 111',{exact:true}).waitFor();
+ await a.getByText('Задач: 129 из 129',{exact:true}).waitFor();
  await card.getByText('Сверить роли',{exact:true}).waitFor();
  await card.getByText('Прислать отчёт',{exact:true}).waitFor();
  assert.equal(await card.count(),1);

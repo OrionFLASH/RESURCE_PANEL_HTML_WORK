@@ -66,3 +66,6 @@
 @media(pointer:coarse){:is(.work-actions,.work-running) .work-control-icon{width:40px;height:40px}}
 
 .task-preview button:has(>.work-icon){display:inline-flex;align-items:center;gap:5px}
+
+.work-actions [data-work-primary]{border-color:var(--accent);background:var(--mint)}
+.work-closed>summary{margin-block:3px;cursor:pointer;color:var(--muted)}

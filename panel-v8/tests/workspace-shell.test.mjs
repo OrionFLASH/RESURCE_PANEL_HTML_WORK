@@ -53,7 +53,7 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
     await frame.getByRole('heading',{name:'Статистика',exact:true}).waitFor();
     assert.equal(await frame.locator('.dashboard-report').count(),5);
     await page.getByRole('link',{name:'Включить деморежим'}).click();
-    await frame.getByText('Задач: 110 из 110',{exact:true}).waitFor();
+    await frame.getByText('Задач: 128 из 128',{exact:true}).waitFor();
     const header=page.locator('header.gallery');
     await header.getByRole('heading',{name:'Канбан',exact:true}).waitFor();
     assert.match(await header.innerText(),/Откройте карточку/);
@@ -62,7 +62,8 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
     assert.ok(headerBox.x+headerBox.width-appearanceBox.x-appearanceBox.width<24);
     const lane=await frame.locator('.lane').first().boundingBox();
     const pane=await page.locator('#tasks-pane').boundingBox();
-    assert.ok(lane.y-pane.y<115,JSON.stringify({lane,pane}));
+    const activeBanner=await frame.locator('#work-active').boundingBox();
+    assert.ok(lane.y-pane.y-(activeBanner?.height||0)<115,JSON.stringify({lane,pane,activeBanner}));
     await header.getByRole('button',{name:'Подсказки',exact:true}).click();
     await frame.getByText('От обращения до результата',{exact:true}).waitFor();
     await frame.getByRole('button',{name:/Открыть сверку/}).click();

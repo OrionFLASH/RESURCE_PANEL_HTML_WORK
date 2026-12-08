@@ -54,7 +54,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
 
     const active=app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`);
     assert.equal(await active.count(),0);
-    await ready.locator('[data-work-op=start]').click();
+    await ready.getByRole('button',{name:'В работу',exact:true}).click();
     const mainStage=active.locator('[data-work-stage]').filter({hasText:'Подготовить проверку'});
     await mainStage.locator('[data-work-op=pause]').waitFor();
     assert.equal(await active.locator('.task-start-delay').count(),0);
@@ -66,7 +66,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
 
     assert.equal(await mainStage.getAttribute('data-work-status'),'running');
-    await ready.locator('[data-work-op=start]').click();
+    await ready.getByRole('button',{name:'В работу',exact:true}).click();
     const taskStages=app.locator(`[data-task-key="${id}"] [data-work-stage]`);
     assert.equal(await taskStages.filter({hasText:'Подготовить проверку'}).getAttribute('data-work-status'),'paused');
     assert.equal(await taskStages.filter({hasText:'Сверить результат'}).getAttribute('data-work-status'),'running');
@@ -128,13 +128,13 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await ready.getByText(upcoming,{exact:true}).waitFor();
     assert.equal(await waiting.getByText(upcoming,{exact:true}).count(),0);
     assert.deepEqual(await ready.locator('[data-work-lane]').evaluateAll(nodes=>nodes.map(node=>node.dataset.workLane)),['waiting','ready']);
-    await waiting.locator('[data-work-op=start]').click();
+    await waiting.getByRole('button',{name:'Продолжить',exact:true}).click();
     await active.getByText(reopened,{exact:true}).waitFor();
     await ready.getByText(upcoming,{exact:true}).waitFor();
     await active.locator('[data-work-op=finish]').click();
     await ready.getByText(upcoming,{exact:true}).waitFor();
     assert.equal(await done.count(),0,'An unstarted stage prevents completion');
-    await ready.locator('[data-work-op=start]').click();
+    await ready.getByRole('button',{name:'В работу',exact:true}).click();
     assert.equal(await active.locator('.work-stage-delay:visible').count(),0);
     await active.locator('[data-work-op=finish]').click();
     await done.waitFor();
@@ -155,14 +155,18 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
     await queued.locator('[data-work-op=start]').click();
     const cancelledLane=app.locator('.lane[data-stage=cancelled]');
+    const cancelledToggle=app.locator('#board-cancelled');
+    const initialCancelled=Number((await cancelledToggle.textContent()).split(' · ').at(-1));
     assert.equal(await cancelledLane.count(),0);
     page.once('dialog',dialog=>dialog.accept());
     await app.locator('.lane[data-stage=active] .ticket').filter({hasText:cancelTitle}).locator('[data-work-op=cancel]').click();
-    await app.getByRole('button',{name:'Отменено · 1',exact:true}).click();
+    assert.equal(await cancelledToggle.textContent(),`Отменено · ${initialCancelled+1}`);
+    await cancelledToggle.click();
     const cancelled=cancelledLane.locator('.ticket').filter({hasText:cancelTitle});
     await cancelled.getByRole('button',{name:'Вернуть в работу',exact:true}).click();
     await app.locator('.lane[data-stage=active]').getByRole('button',{name:cancelTitle,exact:true}).waitFor();
-    await app.getByRole('button',{name:'Отменено · 0',exact:true}).click();
+    assert.equal(await cancelledToggle.textContent(),`Отменено · ${initialCancelled}`);
+    await cancelledToggle.click();
     assert.equal(await cancelledLane.count(),0);
     const resettable=app.locator('.lane[data-stage=active] .ticket').filter({hasText:cancelTitle});
     page.once('dialog',dialog=>dialog.accept());
@@ -177,5 +181,37 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await legend.getByText('Управление этапами',{exact:true}).waitFor();
     assert.equal(await legend.locator('.work-icon[data-tone=reset-task]').count(),1);
     await legend.getByText('Вернуть этап в начало',{exact:true}).waitFor();
+  }finally{await browser.close();}
+});
+
+test('Demo buttons reflect stage status and allow resetting one completed stage from the board',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950},timezoneId:'Europe/Moscow'});
+    await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+03:00'));
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href);
+    const app=page.frameLocator('#tasks-pane');
+    const ticket=(lane,id)=>app.locator(`.lane[data-stage=${lane}] [data-task-key="${id}"]`);
+    const ready=ticket('ready','stage-demo-0-0');
+    await ready.locator('[data-work-op=start][data-work-primary]').waitFor();
+    const active=ticket('active','archive-0-2');
+    await active.locator('[data-work-op=pause][data-work-primary]').waitFor();
+    assert.equal(await active.locator('[data-work-op=start]').count(),0);
+    await ticket('active','archive-0-4').getByRole('button',{name:'Начать учёт времени',exact:true}).waitFor();
+    await ticket('ready','demo-2').locator('[data-work-op=start][data-work-primary]').waitFor();
+    const paused=ticket('waiting','stage-demo-3-0');
+    await paused.getByRole('button',{name:'Продолжить',exact:true}).waitFor();
+    await paused.getByRole('button',{name:'Вернуть этап в начало',exact:true}).waitFor();
+    const mixed=ticket('ready','stage-demo-7-0');
+    await mixed.locator('.work-closed>summary').click();
+    const completed=mixed.locator('[data-work-stage=prepare]');
+    const reset=completed.getByRole('button',{name:'Вернуть этап в начало',exact:true});
+    await reset.waitFor();
+    page.once('dialog',dialog=>dialog.accept());
+    await reset.click();
+    await mixed.locator('[data-work-stage=main][data-work-status=ready]').waitFor();
+    await ticket('inbox','stage-demo-7-0').locator('[data-work-stage=prepare][data-work-status=ready]').waitFor();
+    assert.equal(await mixed.locator('.work-closed').count(),0);
   }finally{await browser.close();}
 });

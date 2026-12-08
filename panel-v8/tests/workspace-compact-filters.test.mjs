@@ -16,7 +16,7 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     await page.route(/^https?:\/\//,route=>route.abort());
     await page.goto(new URL('index.html?mode=demo#demo',root).href);
     const frame=page.frameLocator('#tasks-pane');
-    await frame.getByText('Задач: 110 из 110',{exact:true}).waitFor();
+    await frame.getByText('Задач: 128 из 128',{exact:true}).waitFor();
     const trigger=frame.getByRole('button',{name:'Фильтры задач'});
     assert.equal(await trigger.count(),1,'Kanban toolbar exposes the approved filter panel');
     await trigger.click();
@@ -30,9 +30,9 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     assert.equal(await panel.locator('[data-facet-open]').count(),10);
     const initialHeaders=await headers();
     assert.equal(initialHeaders.length,10,'every collapsed section has a task count');
-    assert.equal(await sectionTotal('project'),'110');
-    assert.equal(await sectionTotal('person'),'110');
-    assert.ok(Number(await sectionTotal('due'))<110,'tasks without any matching deadline option are not counted');
+    assert.equal(await sectionTotal('project'),'128');
+    assert.equal(await sectionTotal('person'),'128');
+    assert.ok(Number(await sectionTotal('due'))<128,'tasks without any matching deadline option are not counted');
     assert.equal(await panel.locator('[data-facet-open][aria-expanded=true]').count(),0);
     assert.ok(await panel.locator('.facet-scroll').evaluate(el=>el.scrollHeight<=el.clientHeight));
     const quick=panel.getByRole('group',{name:'Быстрые условия'});
@@ -42,10 +42,10 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     await quick.getByRole('switch',{name:'Просрочено',exact:true}).check();
     assert.equal(await section('due').getByRole('switch',{name:'Просрочено',exact:true}).isChecked(),true);
     const late=await total();
-    assert.ok(late>0&&late<110);
+    assert.ok(late>0&&late<128);
     assert.equal(await laneTotal(),late);
     assert.deepEqual(await headers(),Array(10).fill(String(late)));
-    assert.equal(await count(),`Задач: ${late} из 110`);
+    assert.equal(await count(),`Задач: ${late} из 128`);
     assert.equal(await quick.getByRole('switch',{name:'Сегодня',exact:true}).evaluate(input=>input.labels[0].querySelector('b').textContent),'0');
     await section('due').getByRole('switch',{name:'Сегодня',exact:true}).check();
     assert.ok(await total()>late,'deadline conditions combine with OR');
@@ -76,7 +76,7 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     await panel.getByRole('button',{name:'Готово'}).click();
     await trigger.click();
     await panel.getByRole('button',{name:'Очистить'}).click();
-    assert.equal(await total(),110);
+    assert.equal(await total(),128);
     await page.keyboard.press('Escape');
     assert.equal(await laneTotal(),late);
     await frame.getByRole('combobox',{name:'Сортировка: В работе'}).selectOption('title');
@@ -86,7 +86,7 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     await panel.getByRole('button',{name:'Готово'}).click();
     const doneToggle=frame.locator('#board-done');
     await doneToggle.click();
-    assert.ok(await laneTotal()>110,'A task may appear in several stage columns');
+    assert.ok(await laneTotal()>128,'A task may appear in several stage columns');
     await doneToggle.click();
     assert.equal(await frame.getByRole('combobox',{name:'Сортировка: В работе'}).inputValue(),'title');
     assert.equal(await frame.getByRole('combobox',{name:'Сортировка: Ожидание'}).inputValue(),'due');
@@ -116,7 +116,7 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     assert.equal(await trigger.count(),0);
     await page.goto(new URL('index.html?mode=demo&preview=filters#demo',root).href);
     await panel.waitFor();
-    assert.equal(await total(),110);
+    assert.equal(await total(),128);
     assert.deepEqual(await headers(),initialHeaders);
     const untriaged=quick.getByRole('switch',{name:'Неразобранные',exact:true});
     assert.equal(await untriaged.isDisabled(),true);
@@ -137,7 +137,7 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     assert.equal(await total(),0,'assigning a type takes the task out of the untriaged queue');
     assert.equal(await untriaged.isChecked(),true);
     await untriaged.uncheck();
-    assert.equal(await total(),111);
+    assert.equal(await total(),129);
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 });

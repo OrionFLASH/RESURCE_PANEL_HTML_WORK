@@ -26,7 +26,7 @@ test('Backup center exports both datasets and confirms replacement before import
   const wait=page.waitForEvent('download');
   await pane.getByRole('button',{name:'Скачать общую копию JSON'}).click();
   const raw=await readFile(await (await wait).path()); const data=JSON.parse(raw);
-  assert.equal(data.tasks.tasks.length,110);
+  assert.equal(data.tasks.tasks.length,128);
   const taskFile=data.tasks.tasks.flatMap(t=>t.files).find(f=>f.name==='roster-pilot.csv');
   assert.ok(taskFile?.data,'the shared copy contains task attachment bytes');
   assert.equal(Buffer.from(data.notes.notes.find(n=>n.title==='Запись для копии').files[0].data,'base64').toString(),'note payload');

@@ -44,13 +44,13 @@ for (const engine of (process.env.WORKSPACE_WEBKIT ? ['webkit'] : ['chromium']))
     await app.getByRole('button',{name:'Добавить во входящие'}).click();
     await text(page,'Сохранено локально').waitFor();
     await page.getByRole('link',{name:'Включить деморежим'}).click();
-    await text(app,'Задач: 110 из 110').waitFor();
+    await text(app,'Задач: 128 из 128').waitFor();
     const total=await app.locator('#count').textContent();
     assert.ok(Number(total.match(/из (\d+)/)?.[1])>=90,total);
     assert.equal(await text(app,'Личная проверка').count(),0);
     const ages=await app.locator('body').evaluate(()=>{const {tasks,contacts}=TaskModel.decode(TaskModel.encode(WorkspaceDemo.create()));return {tasks:tasks.length,contacts:contacts.length,projects:new Set(tasks.map(t=>t.project)).size,span:Math.max(...tasks.map(t=>t.created))-Math.min(...tasks.map(t=>t.created)),events:tasks.flatMap(t=>t.events).length};});
     assert.ok(ages.span>=350*86400000 && ages.events>300);
-    assert.deepEqual([ages.tasks,ages.contacts,ages.projects],[110,8,6]);
+    assert.deepEqual([ages.tasks,ages.contacts,ages.projects],[128,8,6]);
     if(process.env.TASK_QA_DIR) await page.screenshot({path:`${process.env.TASK_QA_DIR}/workspace-board-${engine}.png`});
     const lanes=app.locator('.board > .lane');
     const laneOrder=()=>lanes.evaluateAll(nodes=>nodes.map(node=>node.dataset.stage));

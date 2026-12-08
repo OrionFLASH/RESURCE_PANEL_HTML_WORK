@@ -15,8 +15,12 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     await page.route(/^https?:\/\//,route=>route.abort());
     await page.goto(entry.href);
     const app=page.frameLocator('#tasks-pane');
+    const demoTimer=app.locator('.lane[data-stage=active] [data-task-key="archive-0-2"] [data-work-op=reset-stage]');
+    page.once('dialog',dialog=>dialog.accept());
+    await demoTimer.click();
     const card=app.locator('.lane[data-stage=inbox] .ticket').first();
     const id=await card.getAttribute('data-task-key');
+    const title=await card.locator('.task-title').textContent();
     await card.locator('[data-work-op=begin]').click();
     await app.getByLabel('Название этапа').fill('Проверить расчёт');
     await app.locator('#work-dialog').getByRole('button',{name:'Добавить этап',exact:true}).click();
@@ -61,11 +65,11 @@ test('Stage timing starts only after the explicit start and stays consistent acr
       return parent.left<stage.left&&parent.width<stage.width&&parent.height===stage.height;
     }));
     assert.match(await actual.locator('.timeline-actual-duration').textContent(),/^00:04:/);
-    await app.getByText('План и сроки этапов · 2',{exact:true}).first().waitFor();
+    await app.locator('.work-day-planned').filter({hasText:'Проверить расчёт'}).first().locator('summary').waitFor();
     await page.getByRole('button',{name:'Статистика',exact:true}).click();
     await app.getByText('Учёт рабочего времени',{exact:true}).click();
     await app.locator('#work-report').getByText(/Фактическая работа/).waitFor();
     await app.locator('[data-work-bucket=all]').click();
-    await app.locator('#work-report tbody tr').filter({hasText:'00:07:'}).waitFor();
+    await app.locator('#work-report tbody tr').filter({hasText:title}).filter({hasText:'00:07:'}).waitFor();
   }finally{await browser.close();}
 });

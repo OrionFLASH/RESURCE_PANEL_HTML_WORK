@@ -84,8 +84,7 @@
       ]);
     }
     const yesterday=offsetDate(-1), earlier=offsetDate(-2);
-    const midnight=at(today,'00:00');
-    const recent={start:Math.max(midnight,now-105*60000),end:Math.max(midnight+1,now-75*60000)};
+    const recent={start:now-105*60000,end:now-75*60000};
     stages(archive.get('archive-0-6'),[
       stage('main','Собрать исходную выгрузку','done',[session(earlier,'10:00','10:35')]),
       stage('check','Пересчитать контрольные строки','done',[session(earlier,'14:00','14:30'),session(yesterday,'09:15','09:50')]),
@@ -107,6 +106,55 @@
     meeting.startDate=today;
     meeting.title=`Принять участие в рабочей встрече — ${meeting.title.split(' — ').at(-1)}`;
     meeting.workStages=[stage('main','Подготовить вопросы к встрече','ready'),stage('visit','Участвовать во встрече','ready'),stage('notes','Зафиксировать решения','ready')];
+    const examples=[
+      ['Подготовить материалы к выпуску','Панель','release','ready','Проверить список изменений'],
+      ['Проверить доступы перед приёмкой','Доступы','access','late','Сверить матрицу ролей'],
+      ['Согласовать контрольные показатели','Отчётность','reporting','future','Уточнить методику расчёта'],
+      ['Проверить повторные обращения','Поддержка','incident','request','Получить список от поддержки'],
+      ['Сверить работу на узком экране','Качество','qa','paused','Повторить прерванную проверку'],
+      ['Передать инструкцию на публикацию','Обучение','docs','done','Согласовать окончательный текст'],
+      ['Остановить дубль заявки','Поддержка','support','cancelled','Проверить причину дубля'],
+      ['Проверить изменения по частям','Качество','review','mixed','Подготовить вторую проверку'],
+      ['Разобрать задачу без даты','Панель','coordination','inbox','Собрать вводные']
+    ];
+    for(const [index,[title,project,type,scenario,step]] of examples.entries()){
+      for(const [variant,scope] of ['Команда','Поддержка'].entries()){
+        const created=now-(4+index+variant)*D;
+        const id=`stage-demo-${index}-${variant}`;
+        const person=variant?'p8':'p6';
+        const task=M.task({id,title:`${title} · ${scope}`,project,type,source:variant?'mail':'manual',
+          context:`Демонстрационная задача. ${step}.`,next:step,teamMembers:['p5',person],
+          ...(scenario==='mixed'?{depends:`stage-demo-0-${variant}`}:{})},created);
+        const offset=(index*2+variant)*9;
+        const slot=minute=>at(yesterday,`${String(17+Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`);
+        const elapsed=[{start:slot(offset),end:slot(offset+7)}];
+        const tomorrow=at(offsetDate(1),'10:00');
+        const due=at(offsetDate(1),'15:00');
+        const planned={plan:scenario==='future'?tomorrow:now-(scenario==='late'?90:10)*60000,due};
+        if(scenario==='ready')task.startDate=today;
+        const status={request:'paused',paused:'paused',done:'done',cancelled:'cancelled'}[scenario]||'ready';
+        task.stageWorkflow=true;
+        task.workStages=[stage('main',step,status,
+          ['paused','done','cancelled'].includes(status)?elapsed:[],
+          scenario==='inbox'?{}:scenario==='ready'?{due}:{...planned,...(scenario==='request'?{request:{person,text:'Подтвердить данные для следующего этапа'}}:{})})];
+        if(scenario==='mixed'){
+          task.workStages.push(stage('prepare','Собрать вводные','done',elapsed));
+          task.workStages.push(stage('verify','Сверить результат с источником','ready',[],{plan:tomorrow,due:at(offsetDate(1),'16:00')}));
+        }
+        if(status==='done'||status==='cancelled')M.move(task,status,elapsed[0].end);
+        else task.stage=M.work.lanes(task,today,now)[0];
+        state.tasks.push(task);
+      }
+    }
+    const active=archive.get('archive-0-2');
+    const startedAt=now-20*60000;
+    active.workStages=[
+      stage('main','Сверить контрольные суммы','running',[{start:startedAt,end:null}],{plan:startedAt-5*60000,due:at(offsetDate(1),'12:00')}),
+      stage('review','Передать сводку на проверку','ready',[],{plan:at(offsetDate(1),'14:00'),due:at(offsetDate(1),'17:00')})
+    ];
+    active.stageWorkflow=true;
+    active.teamMembers=['p3','p6','p7'];
+    for(const task of state.tasks)if(task.workStages)task.stage=M.work.lanes(task,today,now)[0];
     state.tasks.sort((a,b)=>b.created-a.created);
     return state;
   }
