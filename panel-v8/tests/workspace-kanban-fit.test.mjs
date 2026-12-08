@@ -6,6 +6,29 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
+test('Returning to Kanban keeps the host and child within their own viewports',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const context=await browser.newContext({viewport:{width:1440,height:850}});
+    const page=await context.newPage();
+    await page.route(/^https?:\/\//,r=>r.abort());
+    await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href);
+    const frame=page.locator('#tasks-pane'), app=page.frameLocator('#tasks-pane');
+    await app.locator('.board').waitFor();
+    await app.locator('#board-done').click();await app.locator('#board-cancelled').click();
+    await page.locator('#knowledge-nav').click();
+    await page.setViewportSize({width:1100,height:600});
+    await page.locator('#tasks-nav > summary').click();
+    await app.locator('.board').waitFor();
+    // Simulate larger browser text inside the restored task frame.
+    await app.locator('html').evaluate(el=>{el.style.fontSize='32px';});
+    const host=await frame.evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+    const child=await app.locator('.board').evaluate(el=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,board:el.clientWidth,boardScroll:el.scrollWidth,lanes:[...el.children].map(node=>node.getBoundingClientRect().right),overflow:[...el.querySelectorAll('.lane *')].filter(node=>node.getBoundingClientRect().right>node.closest('.lane').getBoundingClientRect().right+1).slice(0,12).map(node=>[node.tagName,node.getAttribute('class')])}));
+    assert.equal(child.lanes.length,6);
+    assert.ok(host.left>=0&&host.right<=host.width+1&&host.scroll<=host.width+1&&child.scroll<=child.width+1&&child.boardScroll<=child.board+1&&child.lanes.every(right=>right<=child.width+1),JSON.stringify({host,child}));
+  }finally{await browser.close();}
+});
+
 test('Kanban fits every selected lane without horizontal scrolling',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{
