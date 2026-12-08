@@ -84,7 +84,10 @@ test('Kanban compact filters preview actual lane totals and apply or discard cha
     await trigger.click();
     await panel.getByRole('button',{name:'Очистить'}).click();
     await panel.getByRole('button',{name:'Готово'}).click();
+    const doneToggle=frame.locator('#board-done');
+    await doneToggle.click();
     assert.ok(await laneTotal()>110,'A task may appear in several stage columns');
+    await doneToggle.click();
     assert.equal(await frame.getByRole('combobox',{name:'Сортировка: В работе'}).inputValue(),'title');
     assert.equal(await frame.getByRole('combobox',{name:'Сортировка: Ожидание'}).inputValue(),'due');
     await trigger.click();

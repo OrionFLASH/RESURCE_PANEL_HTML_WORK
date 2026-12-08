@@ -22,7 +22,8 @@
     if (location.hash !== initialHash && (location.hash === '' || demoEntries.includes(location.hash))) location.reload();
   });
 
-  const ui = {}, statisticFilters = {}, dashboardOpened={};
+  const ui = { shownLanes: new Set() }, statisticFilters = {}, dashboardOpened={};
+  const laneToggles = document.querySelectorAll('[data-board-lane]');
   let origin={view:'board',scroll:0}, savedForm='', savedFiles='', awaitingView='';
   let dashboardProject='';
   const selections = new Map(), statTriggers = new WeakMap();
@@ -200,9 +201,13 @@
     const board=view==='board';
     if(!board) boardFilters.close(false,{refresh:false,focus:false});
     $('#board-filter-button').hidden=!board;
-    $('#board-cancelled').hidden=!board;
-    $('#board-cancelled').setAttribute('aria-pressed',String(Boolean(ui.showCancelled)));
-    $('#board-cancelled').textContent=`Отменено · ${state.tasks.filter(t=>t.stage==='cancelled').length}`;
+    for(const toggle of laneToggles) {
+      const stage=toggle.dataset.boardLane;
+      toggle.hidden=!board;
+      if(!board) continue;
+      toggle.setAttribute('aria-pressed',String(ui.shownLanes.has(stage)));
+      toggle.textContent=`${M.stages[stage]} · ${state.tasks.filter(t=>t.stage===stage).length}`;
+    }
     $('#stage-control').hidden=board;
     if(!board) $('#board-filter-chips').hidden=true;
     const editing=view==='editor';
@@ -411,7 +416,11 @@
     if (commit(next)) { e.currentTarget.reset(); $('#quick-dialog').close(); alert('Задача добавлена во входящие.'); }
   });
   $('#search').addEventListener('input', render);
-  $('#board-cancelled').addEventListener('click',()=>{ui.showCancelled=!ui.showCancelled;render();});
+  for(const toggle of laneToggles) toggle.addEventListener('click',()=>{
+    const stage=toggle.dataset.boardLane;
+    if(!ui.shownLanes.delete(stage)) ui.shownLanes.add(stage);
+    render();
+  });
   $('#stage-filter').addEventListener('change', render);
   $('#surface').addEventListener('change',e=>{
     const {laneSort}=e.target.dataset;

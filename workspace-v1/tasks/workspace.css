@@ -111,5 +111,3 @@ button:not(.primary):hover,tbody tr:hover{background:var(--mint)}
 @media(max-width:620px){#quick{flex-wrap:wrap}#quick input{order:-1;flex:1 0 100%}}
 .lane.cancelled,.badge.cancelled,.stage-strip .cancelled,.flow-nodes .cancelled{--stage:#d89a9a;--wash:color-mix(in srgb,var(--sheet) 87%,#d89a9a)}
 .badge.cancelled,.stage-strip .cancelled,.flow-nodes .cancelled{color:var(--ink)}
-.board[data-show-cancelled]{grid-template-columns:repeat(6,minmax(0,1fr))}
-@media(max-width:1180px){.board[data-show-cancelled]{grid-template-columns:repeat(6,minmax(166px,1fr))}}

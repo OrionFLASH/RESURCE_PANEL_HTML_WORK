@@ -79,8 +79,8 @@
       const {tasks,ui}=ctx;
       const {sortOptions,orders}=WorkspaceBoardFilters;
       const cardContext={...ctx,peopleNames:new Map(ctx.people.map(p=>[p.id,p.name]))};
-      const showCancelled=ui.showCancelled||ctx.filterCancelled;
-      return `<div class="board"${showCancelled?' data-show-cancelled':''}>${entries.filter(([id])=>id!=='cancelled'||showCancelled).map(([id,label])=>{
+      const lanes=entries.filter(([id])=>!['done','cancelled'].includes(id)||ui.shownLanes.has(id)||(id==='cancelled'&&ctx.filterCancelled));
+      return `<div class="board" style="--lane-count:${lanes.length}">${lanes.map(([id,label])=>{
         const set=tasks.filter(t=>TaskModel.work.lanes(t,ctx.today).includes(id)), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||'manual';
         if(orders[order]) set.sort(orders[order]);
         const chunk=set.slice(0,limit);

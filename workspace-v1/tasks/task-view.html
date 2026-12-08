@@ -6,9 +6,9 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; object-src 'none'; base-uri 'none'; img-src data:; form-action 'none'">
 <title>Маршруты · Задачи</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="workbench.css?v=5">
+<link rel="stylesheet" href="workbench.css?v=6">
 <link rel="stylesheet" href="mixed.css">
-<link rel="stylesheet" href="workspace.css?v=11">
+<link rel="stylesheet" href="workspace.css?v=12">
 <link rel="stylesheet" href="calendar.css?v=12">
 <link rel="stylesheet" href="timeline.css?v=9">
 <link rel="stylesheet" href="hover.css?v=2">
@@ -23,7 +23,7 @@
 <script defer src="../data/contacts-data.js"></script>
 <script defer src="../contacts/contacts.js?v=4"></script>
 <script defer src="demo-data.js?v=3"></script>
-<script defer src="views.js?v=19"></script>
+<script defer src="views.js?v=20"></script>
 <script defer src="stage-map.js?v=2"></script>
 <script defer src="work-views.js?v=11"></script>
 <script defer src="calendar.js?v=13"></script>
@@ -34,7 +34,7 @@
 <script defer src="msg-reader.js"></script>
 <script defer src="msg-encoding.js"></script>
 <script defer src="board-filters.js?v=9"></script>
-<script defer src="workbench.js?v=40"></script>
+<script defer src="workbench.js?v=41"></script>
 <script defer src="../pencil/context.js?v=7"></script>
 </head>
 <body data-task-document>
@@ -45,7 +45,7 @@
 <div class="workspace-command-row">
 <div id="quick" class="toolbar"><button class="primary" type="button" data-action="new">+ Новая задача</button><button type="button" data-action="outlook" data-hover-hint="Открыть редактор задачи и приложить письмо Outlook .msg">Из Outlook .msg</button></div>
 <input id="outlook-file" aria-label="Файл Outlook" type="file" accept=".msg,application/vnd.ms-outlook" hidden>
-<div class="workspace-controls"><div class="filters"><label>Поиск <input id="search" data-hover-hint="Поиск по задачам, участникам и тексту поручений" type="search" placeholder="Задача или человек"></label><label id="stage-control">Стадия <select id="stage-filter" data-hover-hint="Показать задачи только на выбранной стадии" aria-label="Стадия"></select></label><button id="board-filter-button" type="button" hidden aria-label="Фильтры задач" aria-haspopup="dialog" aria-controls="task-filters" aria-expanded="false"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8z"/></svg> Фильтры <b></b></button><button id="board-cancelled" type="button" aria-pressed="false" hidden>Отменено</button><button data-action="clear">Сбросить</button><output id="count"></output></div><div id="board-filter-chips" aria-label="Выбранные фильтры задач" hidden></div><div id="calendar-nav" hidden></div></div>
+<div class="workspace-controls"><div class="filters"><label>Поиск <input id="search" data-hover-hint="Поиск по задачам, участникам и тексту поручений" type="search" placeholder="Задача или человек"></label><label id="stage-control">Стадия <select id="stage-filter" data-hover-hint="Показать задачи только на выбранной стадии" aria-label="Стадия"></select></label><button id="board-filter-button" type="button" hidden aria-label="Фильтры задач" aria-haspopup="dialog" aria-controls="task-filters" aria-expanded="false"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8z"/></svg> Фильтры <b></b></button><button id="board-done" type="button" data-board-lane="done" aria-pressed="false" hidden>Готово</button><button id="board-cancelled" type="button" data-board-lane="cancelled" aria-pressed="false" hidden>Отменено</button><button data-action="clear">Сбросить</button><output id="count"></output></div><div id="board-filter-chips" aria-label="Выбранные фильтры задач" hidden></div><div id="calendar-nav" hidden></div></div>
 </div>
 
 <div id="surface" tabindex="-1"></div><section id="drill" hidden aria-labelledby="drill-title"><div class="section-head"><h2 id="drill-title"></h2><button data-action="close-drill" aria-label="Закрыть выборку">×</button></div><div id="drill-list"></div></section>
