@@ -22,6 +22,7 @@
     const parent=window.parent;
     if(parent.location.origin===location.origin&&parent.NavigatorStore?.active){server=parent.NavigatorStore;serverDocument=parent.document;}
   }catch{}
+  if(!sandbox&&!server){location.replace('../server-required.html');return;}
 
   addEventListener('pageshow', e=>{ if(e.persisted && sandbox) location.reload(); });
   addEventListener('hashchange', () => {
@@ -1414,8 +1415,6 @@
             if(next.sample||next.contactsExternal)throw Error('Нужен полный рабочий снимок.');
             state=next;
           }catch{invalidServerTasks=true;state=blank();}
-        }else if(diskContacts&&!pendingDiskTasks){
-          try{state=M.decode(M.encode({...state,contacts:diskContacts}));}catch{}
         }
         return;
       }

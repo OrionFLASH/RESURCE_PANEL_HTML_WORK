@@ -203,7 +203,7 @@
       steps:i===0?[{title:'Выбрать период',text:'Откройте нужный месяц и проверьте даты отчёта.'},{title:'Проверить команду',text:'Убедитесь, что выбран фильтр вашей команды.'},{title:'Сверить итог',text:'Сравните результат на экране с выгрузкой.'}]:[],updated:Date.now()-i*86400000,files:[]}));
     else if(server){
       try{
-        const raw=server.get('notes')??window.RELIEF_NOTES_FILE;
+        const raw=server.get('notes');
         if(raw!=null)notes=S.decode(JSON.stringify(raw));
       }catch{loadOK=false;}
     }else {

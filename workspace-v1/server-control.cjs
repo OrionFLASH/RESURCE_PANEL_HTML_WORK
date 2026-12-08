@@ -16,6 +16,19 @@ function readRuntime(){
 }
 const address=port=>`http://127.0.0.1${port===80?'':':'+port}`;
 const request=(url,options)=>fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(1500)});
+async function runningAddress(instance){
+  if(!instance)return null;
+  const origin=address(instance.port);
+  try{
+    const response=await request(origin+'/server-bootstrap.js');
+    const text=await response.text();
+    const match=/^window\.NavigatorServerBoot=JSON\.parse\(("[\s\S]*")\);\s*$/.exec(text);
+    if(!response.ok||!match)return null;
+    const boot=JSON.parse(JSON.parse(match[1]));
+    if(boot.pid===instance.pid&&boot.token===instance.token&&readRuntime()?.token===instance.token)return origin+'/';
+  }catch{}
+  return null;
+}
 async function stop(){
   const instance=readRuntime();
   if(!instance){console.log('NOT_RUNNING: this folder has no server runtime record.');return;}
@@ -35,6 +48,7 @@ function startOptions(args){
   for(let i=0;i<args.length;i++){
     const key=args[i].toLowerCase();
     if(key==='-background')options.background=true;
+    else if(key==='-reuse')options.reuse=true;
     else if(key==='-engine'||key==='-port'||key==='-python'){
       if(i+1===args.length)throw Error(`Missing value for ${args[i]}`);
       options[key.slice(1)]=args[++i];
@@ -46,7 +60,11 @@ function startOptions(args){
   return options;
 }
 async function start(args){
-  const {background,engine,port,python}=startOptions(args);
+  const {background,engine,port,python,reuse}=startOptions(args);
+  if(reuse){
+    const existing=await runningAddress(readRuntime());
+    if(existing){console.log(`OPEN ${existing}`);return;}
+  }
   const primary=engine==='node', executable=primary?process.execPath:python;
   const script=join(__dirname,primary?'server.cjs':'server.py');
   if(!background){
@@ -85,5 +103,5 @@ async function start(args){
   const [action,...args]=process.argv.slice(2);
   if(action==='start')await start(args);
   else if(action==='stop'&&!args.length)await stop();
-  else throw Error('Usage: node server-control.cjs start [-Background] [-Engine Node|Python] [-Port 8765] | stop');
+  else throw Error('Usage: node server-control.cjs start [-Background] [-Reuse] [-Engine Node|Python] [-Port 8765] | stop');
 })().catch(error=>{console.error(error.message);process.exitCode=1;});

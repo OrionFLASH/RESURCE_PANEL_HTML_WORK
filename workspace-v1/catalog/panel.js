@@ -2464,7 +2464,7 @@
   // ---------- Старт ----------
   function boot() {
     RP.icons.inject();
-    var D = catalogServer?.get('links') ?? window.RP_LINKS, err = window.RP_LOAD_ERROR;
+    var D = catalogServer ? catalogServer.get('links') ?? {sections:[],links:[]} : window.RP_LINKS ?? (demoCatalog ? {sections:[],links:[]} : undefined), err = window.RP_LOAD_ERROR;
     if (!D) {
       if (window.RP_LINKS_MISSING) return fail("Не найден " + linksPath(), "Проверьте рабочий файл links.js в папке data/.");
       if (err) {

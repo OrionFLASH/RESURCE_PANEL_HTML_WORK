@@ -1,5 +1,6 @@
 [
   "index.html",
+  "server-required.html",
   "server-client.js",
   "server-dashboard.js",
   "server-dashboard.css",

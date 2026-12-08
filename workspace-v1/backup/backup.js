@@ -40,6 +40,7 @@
   }
   function mount({demo,rpc}){
     const pane=$('backup-pane'), notice=$('backup-notice'), details=$('backup-review');
+    const server=!demo&&window.NavigatorStore?.active?window.NavigatorStore:null;
     const keys=Object.keys(labels), instructionsKey='relief-backup-js-downloads-v1:'+location.pathname;
     const filenames=[...Object.values(names),'links.js','display-settings.js'];
     const downloaded=new Set();
@@ -49,6 +50,11 @@
     let dismissed=false;
     function recoverySignal(k){recoveryFlags.add(k);paint();}
     function paint(){
+      if(server){
+        $('backup-state').textContent='Рабочие данные хранятся на локальном сервере';
+        $('backup-local').textContent=taskText;
+        return;
+      }
       $('backup-start-alert').hidden=demo||dismissed||!pane.hidden||!recoveryFlags.size;
       const diskChanges=keys.filter(k=>sources[k]?.different&&sources[k].file!=='invalid');
       const settings=window.ReliefDisplaySettings, settingsChanged=!demo&&settings.changed();
@@ -80,7 +86,7 @@
       for(const row of pane.querySelectorAll('.backup-recovery'))row.hidden=!row.querySelector('button:not([hidden])');
     }
     async function refresh(){
-      if(demo)return;
+      if(demo||server)return;
       const check=++refreshing;
       await Promise.all(keys.map(async k=>{
         try{const s=await(k==='notes'?ReliefKnowledge.source():rpc(k==='tasks'?'source':'contacts-source'));if(check!==refreshing)return;sources[k]=s;if(s.recovery)recoveryFlags.add(k);else recoveryFlags.delete(k);}
@@ -252,7 +258,7 @@
       if(tasks||contacts)result=await rpc('restore',tasks,contacts);
       if(knowledge)try{notesLocal=await knowledge.apply();}catch(error){throw Error(`${tasks?'Задачи уже восстановлены. ':''}Памятки не восстановлены: ${error.message}`);}
       await refresh();
-      notice.textContent=result?.local===false||!notesLocal?'Копия загружена, но часть данных осталась только в памяти. Скачайте копию до закрытия страницы.':'Восстановление завершено. Проверьте данные, затем скачайте и замените рабочие JS для обновления запуска.';
+      notice.textContent=result?.local===false||!notesLocal?'Копия загружена, но запись не подтверждена. Скачайте копию до закрытия страницы.':server?'Восстановление завершено. Данные сохранены в серверном JSON.':'Восстановление завершено.';
     }
     async function run(action, prefix){
       if(busy)return;

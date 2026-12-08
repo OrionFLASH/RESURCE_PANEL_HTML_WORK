@@ -13,7 +13,10 @@
     button.dataset.status=!active?'file':degraded?'error':pending||!runtime?'pending':'online';
     const text=!active?'Без сервера':s.conflict?'Конфликт версий':s.offline||healthFailed?'Сервер недоступен':s.error?'Ошибка сохранения':pending?'Ожидает записи':runtime?'Сервер работает':'Проверка сервера';
     $('navigator-server-caption').textContent=text;
+    const tasks=store?.state?.data.tasks;
+    const taskSource=active&&(tasks===undefined?'В серверном JSON нет набора задач. Для переноса используйте «Резервные копии».':`Источник задач: серверный JSON · записей: ${tasks?.tasks?.length??'—'}`);
     status.textContent=[text,active&&location.origin,runtime?.engine&&`Движок: ${runtime.engine}`,runtime?.pid&&`PID: ${runtime.pid}`,runtime?.startedAt&&`Запуск: ${new Date(runtime.startedAt).toLocaleString()}`,active&&`Подтверждённая версия: ${store.state?.revision??'—'}`,store?.state?.updatedAt&&`Последняя запись: ${new Date(store.state.updatedAt).toLocaleString()}`,s.localDrafts&&`Черновики: ${s.localDrafts}`,s.recovered&&`Найдено записей в журнале восстановления: ${s.recovered}`,s.atRisk&&'Браузер ещё не подтвердил сохранение журнала. Скачайте аварийный JSON.',s.error&&String(s.error),pending&&'Есть неподтверждённые изменения. Скачайте аварийную копию перед закрытием.'].filter(Boolean).join('\n');
+    if(taskSource)status.textContent+='\n'+taskSource;
     for(const control of dialog.querySelectorAll('[data-navigator-live]'))control.disabled=!active||busy;
 
     $('navigator-server-download').disabled=!active;
