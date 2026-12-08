@@ -13,7 +13,7 @@
     button.dataset.status=!active?'file':degraded?'error':pending||!runtime?'pending':'online';
     const text=!active?'Без сервера':s.conflict?'Конфликт версий':s.offline||healthFailed?'Сервер недоступен':s.error?'Ошибка сохранения':pending?'Ожидает записи':runtime?'Сервер работает':'Проверка сервера';
     $('navigator-server-caption').textContent=text;
-    status.textContent=[text,active&&location.origin,runtime?.engine&&`Движок: ${runtime.engine}`,runtime?.pid&&`PID: ${runtime.pid}`,runtime?.startedAt&&`Запуск: ${new Date(runtime.startedAt).toLocaleString()}`,active&&`Версия на диске: ${store.state?.revision??'—'}`,store?.state?.updatedAt&&`Последняя запись: ${new Date(store.state.updatedAt).toLocaleString()}`,s.error&&String(s.error),pending&&'Есть неподтверждённые изменения. Скачайте аварийную копию перед закрытием.'].filter(Boolean).join('\n');
+    status.textContent=[text,active&&location.origin,runtime?.engine&&`Движок: ${runtime.engine}`,runtime?.pid&&`PID: ${runtime.pid}`,runtime?.startedAt&&`Запуск: ${new Date(runtime.startedAt).toLocaleString()}`,active&&`Подтверждённая версия: ${store.state?.revision??'—'}`,store?.state?.updatedAt&&`Последняя запись: ${new Date(store.state.updatedAt).toLocaleString()}`,s.localDrafts&&`Черновики: ${s.localDrafts}`,s.recovered&&`Найдено записей в журнале восстановления: ${s.recovered}`,s.atRisk&&'Браузер ещё не подтвердил сохранение журнала. Скачайте аварийный JSON.',s.error&&String(s.error),pending&&'Есть неподтверждённые изменения. Скачайте аварийную копию перед закрытием.'].filter(Boolean).join('\n');
     for(const control of dialog.querySelectorAll('[data-navigator-live]'))control.disabled=!active||busy;
     const migration=$('navigator-server-migrate');
     migration.disabled=!active||busy||Boolean(store.state?.revision)||pending;
@@ -63,6 +63,11 @@
     if(s.pending||s.conflict||s.offline||s.error||window.ReliefKnowledge?.hasDraft()||document.body.dataset.taskView==='editor'||store.draft('tasks')||store.draft('notes'))throw Error('Перед восстановлением сохраните изменения и закройте редакторы. При конфликте сначала скачайте аварийную копию.');
     const revision=store.state.revision;
     if(!source||source.version!==1||!source.data||Array.isArray(source.data)||typeof source.data!=='object')throw Error('Нужен JSON-архив серверного режима.');
+    const data=source.data;
+    if(Object.keys(data).some(key=>!Object.hasOwn(fields,key)))throw Error('Архив содержит неизвестный набор данных.');
+    if(Object.hasOwn(data,'tasks')&&TaskModel.decode(JSON.stringify(data.tasks)).sample)throw Error('Демоархив нельзя установить как рабочие задачи.');
+    if(Object.hasOwn(data,'notes'))ReliefKnowledgeStore.decode(JSON.stringify(data.notes));
+    if(Object.hasOwn(data,'links')&&!RP.core.validate(data.links).ok)throw Error('Каталог ссылок в архиве повреждён.');
     if(!confirm(`Восстановить ${label}? Все серверные наборы будут заменены. Перед заменой сервер создаст резервную копию.\n\n${summary(source.data)}`))return;
     await store.request('/__navigator/restore',{method:'POST',body:{revision,data:source.data}});
     location.reload();
@@ -78,9 +83,11 @@
   });
   $('navigator-server-refresh').addEventListener('click',()=>run(async()=>{await store.flush();await refresh();await list();}));
   $('navigator-server-migrate').addEventListener('click',()=>run(async()=>{
+    if(window.ReliefKnowledge?.hasDraft()||store.draft('tasks')||store.draft('notes'))throw Error('Сначала сохраните или закройте редакторы.');
     if(!confirm('Однократно перенести установленные рабочие JS в JSON? Файлы JS останутся без изменений.'))return;
     if(!store.migrate)throw Error('Перенос в этой сборке недоступен.');
-    await store.migrate(); await refresh(); await list(); notice.textContent='Перенос завершён.';
+    const result=await store.migrate();
+    if(result.applied)location.reload();else notice.textContent='Нет данных для переноса.';
   }));
   $('navigator-server-backup').addEventListener('click',()=>run(async()=>{
     await store.flush();

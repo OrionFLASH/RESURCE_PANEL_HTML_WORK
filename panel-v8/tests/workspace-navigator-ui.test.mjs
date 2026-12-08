@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {cp,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
@@ -18,7 +18,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   for(const [name,global] of [['tasks-data','RELIEF_TASKS_FILE'],['contacts-data','RELIEF_CONTACTS_FILE'],['notes-data','RELIEF_NOTES_FILE'],['display-settings','RELIEF_DISPLAY_SETTINGS']]){
     await writeFile(join(root,'data',name+'.js'),`window.${global} = null;\n`);
   }
-  await writeFile(join(root,'data/links.js'),'window.RP_LINKS = { sections: {}, links: [] };\n');
+  await writeFile(join(root,'data/links.js'),'window.RP_LINKS = { sections: [{id:"fixture",name:"Fixture"}], links: [{id:"example",section:"fixture",title:"Fixture Link",url:"https://example.invalid/"}] };\n');
   async function start(port='0'){
     const child=spawn(process.execPath,[join(root,'server.cjs'),port],{stdio:['ignore','pipe','pipe']});
     const closed=once(child,'close');processes.push({child,closed});
@@ -37,6 +37,10 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await indicator.filter({hasText:'Сервер работает'}).waitFor();
   await indicator.click();
   const dialog=page.locator('#navigator-server-dialog');
+  page.once('dialog',d=>d.accept());
+  await Promise.all([page.waitForEvent('load'),dialog.getByRole('button',{name:'Перенести из рабочих JS',exact:true}).click()]);
+  await page.waitForFunction(()=>NavigatorStore.state?.data.links?.links.some(link=>link.id==='example'));
+  await indicator.click();
   await dialog.getByRole('button',{name:'Создать резервную копию',exact:true}).click();
   await dialog.getByText('Снимок создан.',{exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -49,8 +53,21 @@ test('Navigator persists work, reports outage and exports pending edits without 
   };
   await add('Server smoke task');
   await page.waitForFunction(()=>NavigatorStore.state?.data.tasks?.tasks.some(t=>t.title==='Server smoke task'));
+  const taskButton=task.getByRole('button',{name:'Server smoke task',exact:true});
+  await taskButton.dblclick();
+  await task.locator('#add-files').setInputFiles({name:'sample.txt',mimeType:'text/plain',buffer:Buffer.from('Attachment bytes')});
+  await task.getByText('sample.txt',{exact:true}).waitFor();
+  await task.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+  await page.waitForFunction(()=>NavigatorStore.state?.data.tasks?.tasks.find(t=>t.title==='Server smoke task')?.files.length===1);
   const state=JSON.parse(await readFile(join(root,'.navigator-data/state.json'),'utf8'));
-  assert.ok(state.data.tasks.tasks.some(t=>t.title==='Server smoke task'));
+  const storedTask=state.data.tasks.tasks.find(t=>t.title==='Server smoke task');
+  assert.equal(storedTask.files.length,1);
+  assert.equal(Object.hasOwn(storedTask.files[0],'data'),false);
+  const attachmentRoot=join(root,'.navigator-data','attachments','tasks');
+  const paths=await readdir(attachmentRoot,{recursive:true,withFileTypes:true});
+  const blob=paths.find(p=>p.isFile());
+  assert.ok(blob);
+  assert.equal(await readFile(join(blob.parentPath??blob.path,blob.name),'utf8'),'Attachment bytes');
   first.child.kill();await first.closed;
   await add('Pending offline task');
   await indicator.filter({hasText:'Сервер недоступен'}).waitFor();
@@ -62,6 +79,18 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
   await start(new URL(first.origin).port);
   await page.waitForFunction(()=>NavigatorStore.state.data.tasks.tasks.some(t=>t.title==='Pending offline task'));
+  await page.reload();
+  await page.waitForFunction(()=>NavigatorStore.state.data.tasks.tasks.find(t=>t.title==='Server smoke task')?.files[0]?.data);
+  assert.equal(await page.evaluate(()=>atob(NavigatorStore.state.data.tasks.tasks.find(t=>t.title==='Server smoke task').files[0].data)),'Attachment bytes');
+  await indicator.click();
+  const backup=dialog.locator('#navigator-server-versions li').filter({has:page.locator('span').filter({hasText:/версия 1$/})}).first();
+  page.once('dialog',d=>d.accept());
+  try {
+    await Promise.all([page.waitForEvent('load',{timeout:6000}),backup.getByRole('button',{name:'Восстановить',exact:true}).click()]);
+  } catch(error) {
+    throw Error(await page.locator('#navigator-server-notice').textContent(),{cause:error});
+  }
+  assert.equal(await page.evaluate(()=>NavigatorStore.state.data.tasks?.tasks.length??0),0);
   assert.deepEqual(errors,[]);
   const offline=await browser.newPage();
   await offline.route(/^https?:\/\//,r=>r.abort());
