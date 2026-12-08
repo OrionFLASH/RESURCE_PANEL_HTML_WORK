@@ -107,6 +107,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await ready.getByRole('button',{name:'В работу',exact:true}).click();
     const mainStage=active.locator('[data-work-stage]').filter({hasText:'Подготовить проверку'});
     await mainStage.locator('[data-work-op=pause]').waitFor();
+    const firstStageId=await mainStage.getAttribute('data-work-stage');
     assert.equal(await active.locator('.task-start-delay').count(),0);
 
     await active.getByRole('button',{name:'Добавить этап',exact:true}).click();
@@ -131,7 +132,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await workDialog.getByRole('button',{name:'Перевести этап в ожидание'}).click();
     const nav=page.locator('#task-sections');
     await nav.getByRole('button',{name:'Карта зависимостей',exact:true}).click();
-    const relation=app.locator(`[data-map-task="${id}"] [data-map-stage="main"]`);
+    const relation=app.locator(`[data-map-task="${id}"] [data-map-stage="${firstStageId}"]`);
     await relation.getByText('Нужна сверка источника',{exact:true}).waitFor();
     await relation.getByText('Анна Морозова',{exact:true}).click();
     await relation.getByText(/Сигма:/).waitFor();
@@ -153,7 +154,7 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     assert.equal(await app.locator(`.lane[data-stage=waiting] [data-task-key="${id}"]`).count(),0);
 
     const done=app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`);
-    await done.locator('[data-work-stage=main]').getByRole('button',{name:'Вернуть в работу',exact:true}).click();
+    await done.locator(`[data-work-stage="${firstStageId}"]`).getByRole('button',{name:'Вернуть в работу',exact:true}).click();
     await active.waitFor();
     assert.equal(await app.locator(`.lane[data-stage=done] [data-task-key="${id}"]`).count(),0);
     await active.locator('.task-title').click();

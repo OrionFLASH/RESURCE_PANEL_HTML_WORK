@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
 <link rel="stylesheet" href="shell/density.css?v=1">
+<link rel="stylesheet" href="server-dashboard.css">
 </head>
 <body data-edition="production" class="prototype" data-concept="relief" data-variation data-marks="glaze">
 <a class="skip-link" href="#catalog">К каталогу ссылок</a>
@@ -62,6 +63,7 @@
     <div class="task-header-context" hidden><h2 id="task-header-title"></h2><span id="task-header-mode"></span></div>
     <p id="task-header-hint" hidden></p>
     <div class="task-header-tools" hidden><button class="control" type="button" data-task-command="quick">Быстрая задача</button><button class="control" type="button" data-task-command="help">Подсказки</button><button class="control" type="button" data-task-command="legend" aria-haspopup="dialog">Легенда</button><button class="control" type="button" data-task-command="contacts">Контакты</button><a class="control" id="task-demo-toggle" href="index.html?mode=demo#demo">Включить деморежим</a><output id="task-mode-status" class="sr" aria-live="polite">Рабочие данные</output></div>
+    <button id="navigator-server-toggle" class="control" type="button" aria-haspopup="dialog" aria-controls="navigator-server-dialog"><span class="navigator-server-dot" aria-hidden="true"></span><span id="navigator-server-caption">Хранилище</span></button>
     <button id="relief-switch" class="control" type="button" data-menu="relief" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" aria-label="Оформление">
       <span data-icon="layers"></span><span id="relief-name" class="wide-label">Стиль</span><span class="relief-chevron" aria-hidden="true">⌄</span>
     </button>
@@ -298,23 +300,47 @@
 <div class="rp-err" id="rp-error" role="alert" hidden></div>
 
 
+<script src="server-bootstrap.js"></script>
+<script src="server-client.js"></script>
 <script src="data/links.js" onerror="window.RP_LINKS_MISSING = true"></script>
 <script src="catalog/version.js"></script>
 <script src="data/display-settings.js"></script>
-<script src="catalog/display-settings.js?v=2"></script>
-<script src="catalog/panel.js?v=7"></script>
+<script src="catalog/display-settings.js?v=3"></script>
+<script src="catalog/panel.js?v=8"></script>
 <script src="catalog/concepts.js?v=13"></script>
 <script src="catalog/editor-pages.js"></script>
 <script src="data/notes-data.js"></script>
 <script src="contacts/contacts.js?v=5"></script>
 <script src="knowledge/knowledge-store.js?v=3"></script>
-<script src="knowledge/knowledge.js?v=6"></script>
+<script src="knowledge/knowledge.js?v=7"></script>
+<script src="tasks/work-model.js?v=12"></script>
+<script src="tasks/model.js?v=11"></script>
+<script src="data/tasks-data.js"></script>
+<script src="data/contacts-data.js"></script>
+<script src="server-support/navigator-legacy.js"></script>
 <script src="backup/backup-diff.js?v=4"></script>
 <script src="backup/backup.js?v=11"></script>
 <script src="shell/relief-workspace.js?v=62"></script>
+<script defer src="server-dashboard.js"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
 <script src="pencil/bug_report_zip.js"></script>
 <script src="pencil/bug_reports.js"></script>
+<dialog id="navigator-server-dialog" aria-labelledby="navigator-server-title">
+  <h2 id="navigator-server-title">Локальный сервер</h2>
+  <pre id="navigator-server-detail" aria-live="polite"></pre>
+  <p data-navigator-help>Открыт режим без серверной записи. Для серверного режима остановите редактирование, сохраните данные и запустите сервер из этой папки.</p>
+  <div class="backup-actions">
+    <button id="navigator-server-refresh" class="control" type="button" data-navigator-live>Повторить запись и обновить</button>
+    <button id="navigator-server-migrate" class="control" type="button" data-navigator-live>Перенести из рабочих JS</button>
+    <button id="navigator-server-backup" class="control" type="button" data-navigator-live>Создать резервную копию</button>
+    <button id="navigator-server-download" class="control" type="button">Скачать аварийный JSON</button>
+  </div>
+  <h3>Резервные копии</h3>
+  <ul id="navigator-server-versions"></ul>
+  <label>Восстановить серверный JSON <input id="navigator-server-import" type="file" accept=".json,application/json" data-navigator-live></label>
+  <p id="navigator-server-notice" role="status"></p>
+  <button id="navigator-server-close" class="control" type="button">Закрыть</button>
+</dialog>
 </body>
 </html>

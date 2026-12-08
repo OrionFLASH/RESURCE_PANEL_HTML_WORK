@@ -2,7 +2,8 @@
 (() => {
   'use strict';
   const S=ReliefKnowledgeStore, params=new URLSearchParams(location.search);
-  const demo=params.get('mode')==='demo'||/^#demo(?:$|-)/.test(location.hash);
+  const demo=params.get('mode')==='demo'||params.get('demo')==='1'||/^#demo(?:$|-)/.test(location.hash);
+  const server=!demo&&window.NavigatorStore?.active?window.NavigatorStore:null;
   const pane=document.querySelector('#knowledge-pane'), dialog=document.querySelector('#knowledge-editor');
   const $=id=>document.getElementById(id), form=dialog.querySelector('form');
   const esc=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -52,12 +53,32 @@
     reader.innerHTML=n?`<div class="knowledge-reader-head"><div><small>${S.kinds[n.kind]}${n.topic?` · ${esc(n.topic)}`:''} · ${date.format(n.updated)}</small><h3>${esc(n.title)}</h3></div><div class="backup-actions"><button type="button" class="control" data-knowledge="create-task">Создать задачу</button><button type="button" class="control" data-knowledge="edit">Редактировать</button></div></div>${contents(n)}`:'<p class="knowledge-empty">Здесь откроется выбранная запись. Чтобы сохранить материал, нажмите «Новая запись».</p>';
   }
   const status=text=>{feedback.textContent=text;};
+  const serverStatus=()=>status(loadOK?server.label('notes'):'Не удалось прочитать памятки на локальном сервере.');
+  if(server)document.addEventListener(server.event,()=>{if(initialized)serverStatus();});
   function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();const href=a.href;a.remove();setTimeout(()=>URL.revokeObjectURL(href),3000);}
   function draftFiles(){
     $('knowledge-draft-files').innerHTML=draft.files.map((f,i)=>`<li><span>${esc(f.name)}</span><button class="control" type="button" data-remove-file="${i}" aria-label="Удалить вложение ${esc(f.name)}">×</button></li>`).join('');
     form.querySelector('[type=submit]').disabled=Boolean(pending)||saving;
   }
   const editorStatus=text=>{$('knowledge-editor-status').textContent=text;};
+  let draftTouched=false,journalTimer;
+  function journalDraft(){
+    if(!server)return;
+    clearTimeout(journalTimer);
+    if(!draft||!draftTouched){server.setDraft('notes',null);return;}
+    const value={...draft};
+    for(const name of ['kind','title','topic','text'])value[name]=form.elements[name].value;
+    server.setDraft('notes',{note:value,pendingFiles:pending});
+  }
+  function scheduleJournal(){
+    if(!server||!draft)return;
+    draftTouched=true;clearTimeout(journalTimer);journalTimer=setTimeout(journalDraft,250);
+  }
+  if(server){
+    addEventListener('pagehide',journalDraft);
+    addEventListener('beforeunload',e=>{journalDraft();if(server.status().atRisk){e.preventDefault();e.returnValue='';}});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)journalDraft();});
+  }
   const blank={steps:()=>({title:'',text:''}),links:()=>({label:'',url:''})};
   const entryLimit={steps:S.maxSteps,links:S.maxLinks};
   function drawEntries(key,focusIndex,action){
@@ -77,8 +98,11 @@
   form.addEventListener('input',e=>{
     const row=e.target.closest('[data-entry]'), field=e.target.dataset.field;
     if(draft&&row&&field)draft[row.dataset.entry][Number(row.dataset.index)][field]=e.target.value;
+    scheduleJournal();
   });
+  form.addEventListener('change',scheduleJournal);
   function edit(note){
+    draftTouched=false;
     draft=note?structuredClone(note):{id:S.uid(),kind:kind||'note',title:'',topic:topic.value,text:'',links:[],steps:[],files:[]};
     if(!draft.links.length)draft.links.push(blank.links());
     form.reset();for(const name of ['kind','title','topic','text']) form.elements[name].value=draft[name];
@@ -98,19 +122,24 @@
         if(target===draft&&target.files.length<15)target.files.push(entry);
       }
     } catch {editorStatus('Не удалось прочитать вложение.');}
-    finally {pending--;if(draft)draftFiles();}
+    finally {pending--;if(draft){draftFiles();scheduleJournal();}}
   }
   $('knowledge-add-files').addEventListener('change',e=>{addFiles([...e.target.files]);e.target.value='';});
   dialog.addEventListener('paste',e=>{const images=[...(e.clipboardData?.files||[])].filter(f=>S.imageTypes.has(f.type));if(images.length){e.preventDefault();addFiles(images);}});
   const drop=$('knowledge-drop');
   drop.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
   drop.addEventListener('drop',e=>{e.preventDefault();addFiles([...e.dataTransfer.files]);});
-  function cancel(){if(!saving){draft=null;dialog.close();}}
+  function closeDraft(){draft=null;journalDraft();dialog.close();}
+  function cancel(){if(!saving)closeDraft();}
   dialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
   async function commit(next){
-    if(S.encode(next).length>S.backupLimit)throw new Error('Общий объём памяток превышает лимит резервной копии.');
-    const ok=demo||(!recovery&&await S.save(next));
-    notes=next;status(demo?'Изменено в деморежиме':ok?'Сохранено локально':'Сохранено только до закрытия страницы. Выгрузите JSON.');
+    const raw=S.encode(next);
+    if(raw.length>S.backupLimit)throw new Error('Общий объём памяток превышает лимит резервной копии.');
+    if(server&&!loadOK)throw Error('Снимок памяток не читается. Восстановите его из резервной копии.');
+    if(server&&!server.save('notes',JSON.parse(raw)))throw Error('Памятки не поставлены в очередь сохранения.');
+    const ok=server?server.acknowledged('notes'):demo||(!recovery&&await S.save(next));
+    notes=next;
+    if(server)serverStatus();else status(demo?'Изменено в деморежиме':ok?'Сохранено локально':'Сохранено только до закрытия страницы. Выгрузите JSON.');
     render();
     document.dispatchEvent(new CustomEvent('relief-backup-change',{detail:{dataset:'notes',local:ok}}));
   }
@@ -127,7 +156,7 @@
     }
     n.steps=draft.steps.map(s=>({title:s.title.trim(),text:s.text.trim()})).filter(s=>s.title||s.text);
     n.updated=Date.now();saving=true;draftFiles();
-    try{picked=n.id;kind='';search.value='';topic.value='';await commit([...notes.filter(item=>item.id!==n.id),n]);draft=null;dialog.close();}
+    try{picked=n.id;kind='';search.value='';topic.value='';await commit([...notes.filter(item=>item.id!==n.id),n]);closeDraft();}
     catch(error){editorStatus(error.message);}
     finally{saving=false;if(draft)draftFiles();}
   });
@@ -135,17 +164,18 @@
     const b=e.target.closest('button');if(!b||saving||!draft)return;
     if(b.dataset.addEntry){
       const key=b.dataset.addEntry, index=draft[key].length;
-      if(index<entryLimit[key]){draft[key].push(blank[key]());drawEntries(key,index);}
+      if(index<entryLimit[key]){draft[key].push(blank[key]());drawEntries(key,index);scheduleJournal();}
     }
     if(b.dataset.entryAction){
       const row=b.closest('[data-entry]'), key=row.dataset.entry, list=draft[key], i=Number(row.dataset.index), action=b.dataset.entryAction;
       if(action==='remove'){list.splice(i,1);drawEntries(key,Math.min(i,list.length-1));}
       else {const to=i+(action==='up'?-1:1);if(to>=0&&to<list.length){[list[i],list[to]]=[list[to],list[i]];drawEntries(key,to,action);}}
+      scheduleJournal();
     }
     if(b.dataset.knowledge==='cancel')cancel();
-    if(b.dataset.removeFile!==undefined){draft.files.splice(Number(b.dataset.removeFile),1);draftFiles();}
+    if(b.dataset.removeFile!==undefined){draft.files.splice(Number(b.dataset.removeFile),1);draftFiles();scheduleJournal();}
     if(b.dataset.knowledge==='delete'&&confirm('Удалить эту памятку вместе с вложениями?')){
-      saving=true;try{await commit(notes.filter(n=>n.id!==draft.id));draft=null;dialog.close();}catch(error){editorStatus(error.message);}finally{saving=false;}
+      saving=true;try{await commit(notes.filter(n=>n.id!==draft.id));closeDraft();}catch(error){editorStatus(error.message);}finally{saving=false;}
     }
   });
   pane.addEventListener('click',e=>{
@@ -171,7 +201,12 @@
     if(demo) notes=sample.map(([kind,title,topic,text],i)=>({id:`example-${i}`,kind,title,topic,text,
       links:i===0?[{label:'Пример формы',url:'https://example.com/form'},{label:'Пример выгрузки',url:'https://example.com/report'}]:i===3?[{label:'Пример ссылки',url:'https://example.com/'}]:[],
       steps:i===0?[{title:'Выбрать период',text:'Откройте нужный месяц и проверьте даты отчёта.'},{title:'Проверить команду',text:'Убедитесь, что выбран фильтр вашей команды.'},{title:'Сверить итог',text:'Сравните результат на экране с выгрузкой.'}]:[],updated:Date.now()-i*86400000,files:[]}));
-    else {
+    else if(server){
+      try{
+        const raw=server.get('notes')??window.RELIEF_NOTES_FILE;
+        if(raw!=null)notes=S.decode(JSON.stringify(raw));
+      }catch{loadOK=false;}
+    }else {
       try {
         if(window.RELIEF_NOTES_FILE===undefined)throw Error('Отсутствует снимок');
         if(window.RELIEF_NOTES_FILE!==null){notes=S.decode(JSON.stringify(window.RELIEF_NOTES_FILE));fileRaw=S.encode(notes);fileStatus='file';}
@@ -182,6 +217,7 @@
       } else notes=loaded.notes;
     }
     initialized=true;status(recovery?'Загружен notes-data.js · есть резервная версия':fileStatus==='file'?'Загружен notes-data.js':loadOK?'':'Локальная копия недоступна. Можно восстановить её из JSON.');render();
+    if(server)serverStatus();
     document.dispatchEvent(new CustomEvent('relief-notes-source',{detail:!!recovery}));
   })();
   window.ReliefKnowledge={open,
@@ -191,14 +227,16 @@
       const next=S.decode(raw), encoded=S.encode(next), saved=recovery;
       return {before:notes,after:next,saved,apply:async()=>{
         if(draft||pending||saving)throw Error('Сначала сохраните или отмените черновик памятки.');
-        if((saved!==null||S.encode(notes)!==encoded)&&!await S.save(next))throw Error('Не удалось обновить копию памяток в браузере; памятки не заменены.');
+        if(server){if(!server.save('notes',JSON.parse(encoded)))throw Error('Памятки не поставлены в очередь сохранения.');}
+        else if((saved!==null||S.encode(notes)!==encoded)&&!await S.save(next))throw Error('Не удалось обновить копию памяток в браузере; памятки не заменены.');
         notes=next;recovery=null;fileRaw=encoded;fileStatus='file';loadOK=true;render();status('Загружен notes-data.js');
-        document.dispatchEvent(new CustomEvent('relief-backup-change',{detail:{dataset:'notes',local:true}}));
+        if(server)serverStatus();
+        document.dispatchEvent(new CustomEvent('relief-backup-change',{detail:{dataset:'notes',local:server?server.acknowledged('notes'):true}}));
       }};
     },
     source:async()=>{await open();return {file:fileStatus,recovery:recovery!==null,browser:fileStatus!=='file'&&notes.length>0,different:fileRaw?fileRaw!==S.encode(notes):notes.length>0};},
     recovery:async()=>{await open();return recovery===null?null:S.encode(recovery);},
-    discardRecovery:async()=>{await open();recovery=null;await commit(notes);return feedback.textContent==='Сохранено локально';},
+    discardRecovery:async()=>{await open();if(server)return server.acknowledged('notes');recovery=null;await commit(notes);return feedback.textContent==='Сохранено локально';},
     snapshot:async()=>{await open();if(!loadOK)throw Error('Хранилище памяток не удалось прочитать.');return JSON.parse(S.encode(notes));},
     prepareRestore:async(raw,fromBrowser=false)=>{
       await open();
@@ -206,7 +244,7 @@
       for(const n of restored)if(!merged.has(n.id)||merged.get(n.id).updated<n.updated)merged.set(n.id,n);
       const next=fromBrowser?restored:[...merged.values()];
       S.decode(S.encode(next));
-      return {count:restored.length,before:notes,after:next,apply:async()=>{if(fromBrowser)recovery=null;await commit(next);loadOK=true;return demo||feedback.textContent==='Сохранено локально';}};
+      return {count:restored.length,before:notes,after:next,apply:async()=>{if(fromBrowser)recovery=null;await commit(next);loadOK=true;if(server){await server.flush();return server.acknowledged('notes');}return demo||feedback.textContent==='Сохранено локально';}};
     }
   };
 })();

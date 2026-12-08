@@ -1,8 +1,10 @@
 /* Ported from SPOD_PROM / SPOD-Web / app/core. */
-/* Local AI bug-report collection. No server or external dependencies. */
+/* AI bug-report collection: portable browser storage or the workspace server bridge. */
 (function(root){
 'use strict';
 const localKey='routes.workspace-v1.bug-reports';
+const params=new URLSearchParams(location.search),demo=params.get('mode')==='demo'||params.get('demo')==='1'||/^#demo(?:-|$)/.test(location.hash);
+const server=!demo&&root.NavigatorStore?.active?root.NavigatorStore:null;
 const $=id=>document.getElementById(id),MAX_REPORTS=30,MAX_FILE=20*1024*1024;
 const host=document.createElement('div');host.dataset.bugUi='true';host.innerHTML=`
 <dialog id="bug-editor" class="bug-dialog" aria-labelledby="bug-title">
@@ -105,10 +107,14 @@ grip.addEventListener('keydown',event=>{
 });
 root.addEventListener('resize',placeToolbar);
 syncLayer();
-let reports=[],draft=null,activeShot=0,awaitingShot=false,storageOk=false,loaded=false,persistQueue=Promise.resolve(),stream=null,video=null,busy=false,imageBusy=false,imageRevision=0,statusTimer=null,previewRevision=0,replaceDecision=null;
+let reports=[],draft=null,activeShot=0,awaitingShot=false,storageOk=false,serverUnreadable=false,loaded=false,persistQueue=Promise.resolve(),stream=null,video=null,busy=false,imageBusy=false,imageRevision=0,statusTimer=null,previewRevision=0,replaceDecision=null;
 const now=()=>new Date().toISOString(),id=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
 function notify(text){$('bug-status').textContent=text;$('bug-status').hidden=false;clearTimeout(statusTimer);statusTimer=setTimeout(()=>$('bug-status').hidden=true,6000);}
-function storageLabel(){return storageOk?'Черновики сохранены в браузере.':'Хранилище недоступно или заполнено: замечания только в памяти. Скачайте ZIP до закрытия вкладки.';}
+function storageLabel(){
+ if(demo)return 'Демо · замечания только до обновления.';
+ if(server)return serverUnreadable?'Не удалось прочитать замечания на локальном сервере.':!storageOk?'Замечания только в памяти. Скачайте ZIP до закрытия вкладки.':server.label('reports');
+ return storageOk?'Черновики сохранены в браузере.':'Хранилище недоступно или заполнено: замечания только в памяти. Скачайте ZIP до закрытия вкладки.';
+}
 function update(){ $('bug-count').textContent=String(reports.length);$('bug-open').setAttribute('aria-label','Замечания для ИИ: '+reports.length);$('bug-storage').textContent=storageLabel();$('bug-download').disabled=!reports.length||busy;$('bug-clear').disabled=!reports.length||busy;$('bug-stop').hidden=$('bug-float-stop').hidden=!stream;$('bug-shot').hidden=!awaitingShot;toolbar.toggleAttribute('data-draft',!!draft);$('bug-pencil').setAttribute('aria-label',draft?'Вернуться к замечанию':'Добавить замечание для ИИ');placeToolbar();document.querySelectorAll('#bug-items button').forEach(button=>button.disabled=busy||(!!draft&&button.hasAttribute('data-bug-edit'))); }
 function dataURL(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});}
 const shotOf=()=>draft?.screenshots[activeShot];
@@ -128,11 +134,18 @@ function deserialize(raw){
  });
 }
 
-function openStorage(){try{reports=deserialize(JSON.parse(localStorage.getItem(localKey)||'[]'));storageOk=true;}catch(_){storageOk=false;}loaded=true;update();}
-function persist(){const copy=reports.slice();persistQueue=persistQueue.then(async()=>{try{const serial=await Promise.all(copy.map(async report=>({...report,screenshots:await Promise.all(report.screenshots.map(async shot=>{
+function readLegacy(){const raw=JSON.parse(localStorage.getItem(localKey));if(raw!==null)deserialize(raw);return raw;}
+if(server)root.NavigatorReadLegacyReports=()=>{try{return readLegacy();}catch{return null;}};
+function openStorage(){
+ try{reports=deserialize(server?server.get('reports')??[]:demo?[]:readLegacy()??[]);storageOk=true;}
+ catch{storageOk=false;serverUnreadable=!!server;}
+ loaded=true;update();
+}
+function persist(){if(demo)return Promise.resolve();const copy=reports.slice();persistQueue=persistQueue.then(async()=>{try{const serial=await Promise.all(copy.map(async report=>({...report,screenshots:await Promise.all(report.screenshots.map(async shot=>{
  const {blob,...image}=shot.image;
  return {...shot,image:{...image,png:await dataURL(blob)}};
-}))})));localStorage.setItem(localKey,JSON.stringify(serial));storageOk=true;}catch(_){storageOk=false;}update();});return persistQueue;}
+}))})));if(server)storageOk=!serverUnreadable&&server.save('reports',serial);else{localStorage.setItem(localKey,JSON.stringify(serial));storageOk=true;}}catch(_){storageOk=false;}update();});return persistQueue;}
+if(server)document.addEventListener(server.event,()=>{if(loaded)$('bug-storage').textContent=storageLabel();});
 
 function stopCapture(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(video){video.srcObject=null;video=null;}update();}
 root.addEventListener('pagehide',stopCapture);
@@ -403,7 +416,7 @@ $('bug-form').onsubmit=async e=>{
   if(index>=0)reports[index]=saved;else reports.push(saved);
   await persist();discard();
   if($('bug-list').open){list();$('bug-list-close').focus();}
-  notify(storageOk?'Замечание добавлено. Скачать пакет можно через кнопку с папкой.':'Замечание в памяти. Скачайте пакет до закрытия вкладки.');
+  notify(demo?'Замечание добавлено в деморежиме.':server&&storageOk?storageLabel():storageOk?'Замечание добавлено. Скачать пакет можно через кнопку с папкой.':'Замечание в памяти. Скачайте пакет до закрытия вкладки.');
  }finally{busy=false;$('bug-save').disabled=false;update();}
 };
 function list(){

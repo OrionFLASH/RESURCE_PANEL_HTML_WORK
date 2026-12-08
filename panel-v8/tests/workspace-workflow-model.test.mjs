@@ -52,7 +52,7 @@ test('A planned stage reaches readiness at its exact planned time without acquir
   assert.deepEqual(W.lanes(t,'2026-12-08',plan),['ready']);
   assert.equal(t.workStages[0].sessions.length,0);
   const fresh={};
-  assert.equal(W.add(fresh,'Запланированный этап',plan).id,'main');
+  assert.match(W.add(fresh,'Запланированный этап',plan).id,/^[0-9a-f-]{36}$/);
   assert.equal(fresh.workStages.length,1);
 });
 

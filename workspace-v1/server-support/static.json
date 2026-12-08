@@ -1,6 +1,9 @@
 [
   "index.html",
   "server-client.js",
+  "server-dashboard.js",
+  "server-dashboard.css",
+  "server-support/navigator-legacy.js",
   "backup/backup-diff.js",
   "backup/backup.css",
   "backup/backup.js",

@@ -16,6 +16,12 @@
   const memoryKey = 'routes.workspace-v1.snapshot', channel = 'routes-relief-v2';
   const demoEntries = ['#demo','#demo-statistics'];
   const initialHash = location.hash, sandbox = demoEntries.includes(initialHash);
+  let server, serverDocument;
+  // Portable frames can be opaque-origin; use their existing messaging and storage only.
+  if(!sandbox&&/^https?:$/.test(location.protocol))try{
+    const parent=window.parent;
+    if(parent.location.origin===location.origin&&parent.NavigatorStore?.active){server=parent.NavigatorStore;serverDocument=parent.document;}
+  }catch{}
 
   addEventListener('pageshow', e=>{ if(e.persisted && sandbox) location.reload(); });
   addEventListener('hashchange', () => {
@@ -31,12 +37,12 @@
   const blank=()=>({version:1,sample:false,tasks:[],contacts:[]});
   let state = sandbox?WorkspaceDemo.create():blank(), view = initialHash==='#demo-statistics'?'statistics':'board', draft, toastTimer, generation = 0, pendingFiles = 0;
   let db, localRaw, pendingWrites = 0, writes = Promise.resolve(), unsaved = false, confirmedModeExit = false;
-  let taskFileStatus='missing', taskRecovery=null, taskFileRaw='';
+  let taskFileStatus='missing', taskRecovery=null, taskFileRaw='', invalidServerTasks=false;
   const People=ReliefContacts, contactsKey='relief-contacts-recovery-v1';
   let diskContacts=null, cachedContacts=null, contactRecovery=null, contactFileStatus='missing', pendingDiskTasks=null;
   if(!sandbox) {
     try{if(window.RELIEF_CONTACTS_FILE!=null){diskContacts=People.decode(JSON.stringify(window.RELIEF_CONTACTS_FILE));contactFileStatus='file';}else if(window.RELIEF_CONTACTS_FILE===undefined)contactFileStatus='invalid';}catch{contactFileStatus='invalid';}
-    try{const raw=localStorage.getItem(contactsKey);if(raw)cachedContacts=People.decode(raw);}catch{}
+    if(!server)try{const raw=localStorage.getItem(contactsKey);if(raw)cachedContacts=People.decode(raw);}catch{}
   }
   const contactsJSON=rows=>JSON.stringify(People.archive(rows));
   // Compare exported datasets, not object insertion order or optional empty directories.
@@ -44,7 +50,7 @@
     v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
   const hasTaskData=s=>Boolean(s.tasks.length||s.taskTypes?.length||s.projects?.length);
   try {
-    const raw = !sandbox && localStorage.getItem(memoryKey);
+    const raw = !sandbox && !server && localStorage.getItem(memoryKey);
     if (raw) { state = M.decode(raw); localRaw = raw; }
 
   } catch (_) { $('#storage').textContent = 'Автосохранение недоступно'; }
@@ -82,6 +88,7 @@
   }
   function persist(raw) {
     if(sandbox) return;
+    if(server)return server.save('tasks',JSON.parse(raw));
     if(taskRecovery){unsaved=true;$('#storage').textContent='Только в памяти · сначала разберите резервную версию задач';return;}
     pendingWrites++; $('#storage').textContent='Сохраняется…';
     writes=writes.then(async()=>{
@@ -101,19 +108,22 @@
   addEventListener('beforeunload',e=>{
     const confirmed=confirmedModeExit;
     confirmedModeExit=false;
-    if(unsaved || pendingWrites || (!confirmed && dirtyEditor())) { e.preventDefault(); e.returnValue=''; }
+    if(server)journalEditor();
+    if(unsaved || pendingWrites || (server?.status().atRisk) || (!confirmed && dirtyEditor())) { e.preventDefault(); e.returnValue=''; }
   });
   function commit(next,deriveStages=true) {
+    if(invalidServerTasks){alert('Снимок задач на сервере не читается. Восстановите его из резервной копии.');return false;}
     if(deriveStages)syncStages(next);
     let raw;
     try { raw = M.encode(next); M.decode(raw); } catch (e) { alert(e.message); return false; }
+    if(server&&!persist(raw)){alert('Сохранение недоступно до завершения переноса. Ваши изменения не приняты.');return false;}
     const peopleChanged=contactsJSON(next.contacts)!==contactsJSON(state.contacts);
     const tasksChanged=taskJSON(next)!==taskJSON(state);
     state = next;
-    if(peopleChanged&&!sandbox&&!contactRecovery)try{localStorage.setItem(contactsKey,contactsJSON(state.contacts));}catch{}
+    if(peopleChanged&&!server&&!sandbox&&!contactRecovery)try{localStorage.setItem(contactsKey,contactsJSON(state.contacts));}catch{}
     if(initialized&&peopleChanged)send({backupChanged:'contacts'});
     if(initialized&&tasksChanged)send({backupChanged:'tasks'});
-    persist(raw);
+    if(!server)persist(raw);
     render();
     return true;
   }
@@ -146,7 +156,10 @@
     const now=Date.now(),today=W.dateKey(new Date(now));
     const previous=lastStageCheck;
     lastStageCheck=now;
-    if(state.tasks.some(t=>W.lanes(t,today,now)[0]!==t.stage))commit(structuredClone(state));
+    if(state.tasks.some(t=>W.lanes(t,today,now)[0]!==t.stage)){
+      if(server){state=structuredClone(state);syncStages(state,now);render();}
+      else commit(structuredClone(state));
+    }
     else if(view==='calendar'&&(previous===undefined||W.dateKey(new Date(previous))!==today))render();
     else if(view==='board'&&(previous===undefined||W.dateKey(new Date(previous))!==today||
       state.tasks.some(t=>W.lanes(t,today,previous).join()!==W.lanes(t,today,now).join())))render();
@@ -293,6 +306,12 @@
   let initialized=false;
   const send=message=>window.parent.postMessage({channel,...message},'*');
   const status=()=>$('#storage').textContent;
+  function serverStatus(){
+    $('#storage').textContent=invalidServerTasks?'Не удалось прочитать задачи на локальном сервере':server.label('tasks');
+  }
+  if(server)serverDocument.addEventListener(server.event,serverStatus);
+  addEventListener('pagehide',()=>{if(server){journalEditor();serverDocument.removeEventListener(server.event,serverStatus);}});
+  addEventListener('pageshow',e=>{if(server&&e.persisted){serverDocument.addEventListener(server.event,serverStatus);serverStatus();}});
   const tokens=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
   function checkBackupDrafts(){
     if(dirtyEditor()||pendingFiles||$('#quick-dialog').open||$('#work-dialog').open||$('#utility:modal :is(#contact-form,#mail-form)'))
@@ -308,11 +327,14 @@
           try {
             await writes;
             let result;
-            if(operation==='read') result={data:state,local:!unsaved,status:status()};
+            if(operation==='read') {
+              if(invalidServerTasks)throw Error(status());
+              result={data:state,local:server?server.acknowledged('tasks'):!unsaved,status:status()};
+            }
             else if(operation==='source') result={file:taskFileStatus,recovery:Boolean(taskRecovery),browser:Boolean(localRaw||taskFileStatus!=='file'&&hasTaskData(state)||taskRecovery),different:taskFileRaw?taskJSON(state)!==taskFileRaw:hasTaskData(state)};
             else if(operation==='contacts-source')result={file:contactFileStatus,recovery:!!contactRecovery,browser:!diskContacts&&state.contacts.length>0,different:diskContacts?contactsJSON(diskContacts)!==contactsJSON(state.contacts):state.contacts.length>0};
             else if(operation==='contacts-recovery')result={raw:contactRecovery&&contactsJSON(contactRecovery)};
-            else if(operation==='contacts-discard') {localStorage.setItem(contactsKey,contactsJSON(state.contacts));contactRecovery=null;result={local:true};}
+            else if(operation==='contacts-discard') {if(!server)localStorage.setItem(contactsKey,contactsJSON(state.contacts));contactRecovery=null;result={local:true};}
             else if(operation==='recovery') result={raw:taskRecovery};
             else if(operation==='draft-check') {
               checkBackupDrafts();
@@ -345,30 +367,31 @@
                 if(raw===taskRecovery)taskRecovery=null;
                 if(book)contactRecovery=null;
                 if(!commit(next)) throw Error('Не удалось применить снимок задач.');
-                if(book&&!sandbox)try{localStorage.setItem(contactsKey,contactsJSON(next.contacts));}catch{}
+                if(book&&!sandbox&&!server)try{localStorage.setItem(contactsKey,contactsJSON(next.contacts));}catch{}
                 await writes;
               }
               if(operation==='reread-apply') {
                 checkBackupDrafts();
                 const changedPeople=contactsJSON(next.contacts)!==contactsJSON(state.contacts);
                 const useBook=Boolean(book)||changedPeople;
-                if(useBook&&(contactRecovery||changedPeople))localStorage.setItem(contactsKey,contactsJSON(next.contacts));
-                const save=raw&&(taskRecovery||taskJSON(next)!==taskJSON(state)||changedPeople);
+                if(!server&&useBook&&(contactRecovery||changedPeople))localStorage.setItem(contactsKey,contactsJSON(next.contacts));
+                const save=raw&&(taskRecovery||taskJSON(next)!==taskJSON(state)||changedPeople)||server&&changedPeople;
                 if(raw){taskRecovery=null;taskFileRaw=taskJSON(next);taskFileStatus='file';}
                 if(useBook)contactRecovery=null;
                 if(book){diskContacts=book;contactFileStatus='file';}
                 if(save&&!commit(next,false))throw Error('Не удалось применить рабочие JS задач и контактов.');
-                if(!raw&&changedPeople){state=next;render();send({backupChanged:'contacts'});}
+                if(!server&&!raw&&changedPeople){state=next;render();send({backupChanged:'contacts'});}
                 await writes;
-                if(raw&&!unsaved)$('#storage').textContent='Загружен tasks-data.js';
+                if(server)serverStatus();
+                else if(raw&&!unsaved)$('#storage').textContent='Загружен tasks-data.js';
                 send({status:status()});
               }
-              result={tasks:next.tasks.length,contacts:next.contacts.length,local:installed?(!raw||!unsaved):!unsaved&&!contactRecovery,
+              result={tasks:next.tasks.length,contacts:next.contacts.length,local:server?server.acknowledged('tasks'):installed?(!raw||!unsaved):!unsaved&&!contactRecovery,
                 ...(preview?{before:state,after:next}:{}),
                 ...(installed&&preview?{savedTasks:raw&&taskRecovery?M.decode(taskRecovery):null,savedContacts:book&&contactRecovery?contactRecovery:null}:{})};
             } else if(operation==='discard-recovery') {
               taskRecovery=null;persist(M.encode(state));await writes;
-              result={local:!unsaved};
+              result={local:server?server.acknowledged('tasks'):!unsaved};
             } else throw Error('Неизвестная операция резервного копирования.');
             send({backupReply:request,result});
           } catch(error) {send({backupReply:request,error:error.message});}
@@ -380,6 +403,7 @@
         openTask(undefined,false);
         $('#task-form [name=title]').value=title.slice(0,180);
         $('#task-form [name=context]').value=context.slice(0,100000);
+        scheduleJournal();
         send({noteTask:'opened'});
       }
       else if(command==='hide-hover') { hideHover(); boardFilters.close(false,{focus:false}); }
@@ -390,7 +414,7 @@
         const {destination,section}=e.data;
         if(destination==='mode') {
           await writes;
-          if(unsaved) { alert('Не удалось сохранить данные локально. Перед переключением выгрузите копию.'); return; }
+          if(unsaved||server?.status().atRisk) { alert('Данные только в памяти. Перед переключением выгрузите копию.'); return; }
           confirmedModeExit=true; send({switchMode:true});
         }
         else send({navigate:destination,section});
@@ -636,6 +660,7 @@
     if(id&&!savedTask)return;
     if(draft&&dirtyEditor()&&id&&id!==draft.id) {
       if(!confirm('Отменить несохранённый черновик и открыть выбранную задачу?'))return;
+      server?.setDraft('tasks',null);
     }else if(draft&&dirtyEditor()) {
       view='editor';render();window.scrollTo(0,editorScroll);
       if(navigate){awaitingView='editor';send({navigate:'editor'});}
@@ -723,10 +748,26 @@
   function dirtyEditor() {
     return draft && (pendingFiles || editorSignature()!==savedForm || fileSignature()!==savedFiles);
   }
+  let journalTimer;
+  function journalEditor(){
+    if(!server)return;
+    clearTimeout(journalTimer);
+    server.setDraft('tasks',dirtyEditor()?{task:{...draft,...formValues()},removedStages:[...removedDraftStages],
+      pendingContacts:[...pendingTeamContacts.values()],importedTeamIds:[...importedTeamIds],pendingFiles}:null);
+  }
+  function scheduleJournal(){
+    if(!server||!draft)return;
+    clearTimeout(journalTimer);journalTimer=setTimeout(journalEditor,250);
+  }
+  if(server){
+    for(const event of ['input','change','click'])$('#task-form').addEventListener(event,scheduleJournal);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)journalEditor();});
+  }
   function leaveEditor(destination=origin.view,section,saved=false,suspend=false) {
     if((!suspend||destination==='mode')&&!saved&&dirtyEditor()&&!confirm('Выйти без сохранения изменений?')) return;
     if(destination==='mode') {
       // Do not drop the draft until navigation actually succeeds.
+      journalEditor();
       confirmedModeExit=true;
       setTimeout(()=>{ confirmedModeExit=false; },1000);
       send({switchMode:true}); return;
@@ -735,6 +776,7 @@
     editorScroll=window.scrollY;
     if($('#utility').open)$('#utility').close();
     if(!keep){generation++; draft=null; pendingFiles=0;pendingTeamContacts.clear();importedTeamIds.clear();$('#editor-body').replaceChildren();}
+    journalEditor();
     send({editorDraft:keep});
     const external=['links','knowledge','backup','backup-compare'].includes(destination);
     view=external?'board':destination;
@@ -792,6 +834,7 @@
   const b64=bytes=>{ let out=''; for(let i=0;i<bytes.length;i+=16384) out+=String.fromCharCode(...bytes.subarray(i,i+16384)); return btoa(out); };
   const rawFile=(name,type,bytes,role)=>({id:M.uid(),name:name.slice(0,512),type:type.slice(0,255),data:b64(bytes),at:Date.now(),...(role?{role}:{})});
   function showFiles() {
+    scheduleJournal();
     $('#files').innerHTML=draft.files.map(f=>`<article class="file-item">${raster.has(f.type)?`<img src="data:${f.type};base64,${esc(f.data)}" alt="Скриншот">`:''}<div><strong>${esc(f.name)}</strong><small>${f.role==='attachment'?'Из письма · ':''}${Math.round(f.data.length*0.75/1024)} КБ</small>${f.mail ? `<details><summary>${esc(f.mail.subject || 'Просмотр письма')}</summary><p>${esc([f.mail.sender,f.mail.recipients,f.mail.date].filter(Boolean).join(' · '))}</p><p class="mail-body">${esc(f.mail.body || f.mail.error || 'Текст недоступен. Оригинал сохранён.')}</p>${f.mail.error && f.mail.body ? `<p>${esc(f.mail.error)}</p>`:''}${f.mail.body ? `<button type="button" data-file-context="${esc(f.id)}">Добавить текст в контекст</button>`:''}</details>`:''}<div class="pills"><button type="button" data-file-open="${esc(f.id)}">Скачать</button><button type="button" data-file-remove="${esc(f.id)}">Убрать</button></div>${get(draft.id) && state.tasks.length>1 ? `<label>Перенести в задачу <select data-file-transfer="${esc(f.id)}">${opt('','Выбрать задачу')}${state.tasks.filter(t=>t.id!==draft.id).map(t=>opt(t.id,t.title)).join('')}</select></label>`:''}</div></article>`).join('') || '<p class="empty">Вложений пока нет.</p>';
   }
   async function parseMail(bytes) {
@@ -1034,7 +1077,7 @@
     if(draft?.id!==id)return false;
     const t=structuredClone(draft);
     if(!mutate([t],t)||!W.valid([t]))return false;
-    draft.workStages=t.workStages;render();send({editorDraft:Boolean(dirtyEditor())});return true;
+    draft.workStages=t.workStages;render();scheduleJournal();send({editorDraft:Boolean(dirtyEditor())});return true;
   }
   function refreshWorkDetail(id){
     const panel=$('#utility .work-panel');
@@ -1053,7 +1096,7 @@
       const when=mode==='editor'&&get(id)?' Удаление применится после сохранения задачи.':'';
       if(!window.confirm(`Удалить этап «${s.title}»?${loss}${timer}${when}`))return;
       if(mode==='editor'&&get(id)){
-        removedDraftStages.add(key);render();send({editorDraft:Boolean(dirtyEditor())});
+        removedDraftStages.add(key);render();scheduleJournal();send({editorDraft:Boolean(dirtyEditor())});
       }else if(!applyWork(id,(_tasks,item)=>W.remove(item,key)))alert('Не удалось удалить этап.');
       return;
     }
@@ -1363,6 +1406,19 @@
 
         return;
       }
+      if(server){
+        const data=server.get('tasks');
+        if(data!==undefined){
+          try{
+            const next=M.decode(JSON.stringify(data));
+            if(next.sample||next.contactsExternal)throw Error('Нужен полный рабочий снимок.');
+            state=next;
+          }catch{invalidServerTasks=true;state=blank();}
+        }else if(diskContacts&&!pendingDiskTasks){
+          try{state=M.decode(M.encode({...state,contacts:diskContacts}));}catch{}
+        }
+        return;
+      }
       let timeout;
       try { db=await Promise.race([openDatabase(),new Promise((_,reject)=>{ timeout=setTimeout(reject,1800); })]); }
       finally { clearTimeout(timeout); }
@@ -1375,11 +1431,12 @@
       $('#storage').textContent=raw||localRaw?'Сохранено локально':'Локально · IndexedDB';
     } catch (_) { $('#storage').textContent=localRaw?'Сохранено локально':'Локально · доступен экспорт'; }
     finally {
-      if(taskFileStatus==='file'){
+      if(server)serverStatus();
+      else if(taskFileStatus==='file'){
         if(localRaw&&taskJSON(M.decode(localRaw))!==taskFileRaw)taskRecovery=M.encode(M.decode(localRaw));
         $('#storage').textContent=taskRecovery?'Загружен tasks-data.js · есть резервная версия':'Загружен tasks-data.js';
       }
-      if(!sandbox){
+      if(!sandbox&&!server){
         if(pendingDiskTasks)try {
           const next=M.decode(M.encode({...pendingDiskTasks,contacts:diskContacts||cachedContacts||state.contacts}));
           if(next.sample)throw Error('Демофайл');

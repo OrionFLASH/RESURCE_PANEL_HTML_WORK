@@ -857,10 +857,15 @@
   // ---------- Хранилище: localStorage может быть недоступен — каждое обращение в try/catch ----------
   var catalogParameters = new URLSearchParams(location.search);
   var demoCatalog = catalogParameters.get("demo") === "1" || catalogParameters.get("mode") === "demo" || /^#demo(?:-|$)/.test(location.hash);
+  var catalogServer = !demoCatalog && window.NavigatorStore?.active ? window.NavigatorStore : null;
   var demoPreferences = Object.create(null);
   RP.store = {
     get: function (key, def) {
       if (window.ReliefDisplaySettings?.handles(key)) return window.ReliefDisplaySettings.get(key, def);
+      if (catalogServer) {
+        var preferences = catalogServer.get('preferences') || {};
+        return Object.hasOwn(preferences, key) ? preferences[key] : def;
+      }
       var v;
       try { v = demoCatalog ? demoPreferences[key] : window.localStorage.getItem("workspace-v1.catalog." + key); } catch (e) { return def; }
       if (v == null) return def;
@@ -870,6 +875,7 @@
       if (window.ReliefDisplaySettings?.handles(key)) return window.ReliefDisplaySettings.set(key, val);
       try {
         if (demoCatalog) demoPreferences[key] = JSON.stringify(val);
+        else if (catalogServer) return catalogServer.save('preferences', {...catalogServer.get('preferences'), [key]:val});
         else window.localStorage.setItem("workspace-v1.catalog." + key, JSON.stringify(val));
         return true;
       } catch (e) { return false; }
@@ -1846,16 +1852,18 @@
     // ----- Изменения: счётчик, предупреждение при закрытии вкладки, перерисовка страницы -----
     function onUnload(e) { e.preventDefault(); e.returnValue = ""; return ""; }
     function paintDirty() {
-      window.onbeforeunload = A.n && !A.local ? onUnload : null;
+      if(catalogServer) A.local=catalogServer.acknowledged('links');
+      else if(!demoCatalog) window.onbeforeunload = A.n && !A.local ? onUnload : null;
       document.dispatchEvent(new CustomEvent('relief-links-state',{detail:{changed:!!A.n,local:!!A.local}}));
       var el = $("#aDirty"); if (!el) return;
-      el.textContent = A.n ? "Файл не обновлён · правок: " + A.n : "Файл актуален"; el.classList.toggle("on", !!A.n);
+      el.textContent = catalogServer ? A.saveBlocked ? 'Правки только в памяти. Сохраните снова после завершения переноса.' : catalogServer.label('links') : demoCatalog ? 'Демо · изменения до обновления' : A.n ? "Файл не обновлён · правок: " + A.n : "Файл актуален"; el.classList.toggle("on", !!A.n);
       $("#aRevert").disabled = !A.n;
       var v = RP.core.validate(W()), box = $("#aVal");
       $("#aDown").disabled = !v.ok;
       box.innerHTML = v.errors.concat(v.warnings).map(function (x, i) { return '<li class="' + (i < v.errors.length ? "err" : "") + '">' + esc(x) + "</li>"; }).join("");
       box.hidden = !box.children.length;
     }
+    if(catalogServer)document.addEventListener(catalogServer.event,()=>{if(A.work)paintDirty();});
     var reT = 0;
     function recheck() { clearTimeout(reT); if (!S.check()) reT = setTimeout(recheck, 1000); }   // идёт проверка — повторить после
     // Применить рабочую копию: статусы изменённых/новых ссылок сбрасываются и перепроверяются
@@ -1870,7 +1878,8 @@
         if (checkable(l)) again = true;
       });
       if (counted) A.n = sameLinks(W(),A.base) ? 0 : A.n + 1;
-      try {
+      if(catalogServer)A.saveBlocked=!catalogServer.save('links',W());
+      else if(!demoCatalog)try {
         if(A.n)localStorage.setItem(linksCacheKey, JSON.stringify({base:RP.core.serializeLinks(A.base),work:W()}));
         else localStorage.removeItem(linksCacheKey);
         A.local=!!A.n;
@@ -1879,6 +1888,7 @@
       if (again) recheck();
       paintDirty(); if (!light) paintBody();
     }
+    if(catalogServer)window.addEventListener('beforeunload',e=>{if(A.saveBlocked)onUnload(e);});
     function commit() { apply(true); }
 
     // ----- Шторка -----
@@ -1886,7 +1896,7 @@
       var d = $("#drawer");
       d.classList.add("adm");
       d.innerHTML = '<button class="btn ic x" type="button" aria-label="Закрыть" title="Закрыть">' + I("close") + "</button>" +
-        '<h2 id="dTitle">Администрирование</h2><p>«Сохранить» применяет правки и сохраняет копию в этом браузере. Для переноса скачайте links.js.</p>' +
+        '<h2 id="dTitle">Администрирование</h2><p>' + (catalogServer ? '«Сохранить» применяет правки и ставит их в очередь локального сервера. links.js — отдельная выгрузка.' : demoCatalog ? 'Правки деморежима действуют до обновления страницы.' : '«Сохранить» применяет правки и сохраняет копию в этом браузере. Для переноса скачайте links.js.') + '</p>' +
         '<div class="atabs" role="tablist" aria-label="Разделы администрирования">' +
         '<button type="button" role="tab" id="atLinks" aria-controls="apLinks">Ссылки</button>' +
         '<button type="button" role="tab" id="atScripts" aria-controls="apScripts">Скрипты</button></div>' +
@@ -2312,7 +2322,7 @@
       a.href = url; a.download = "links.js"; a.hidden = true;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-      RP.toast("links.js скачан — замените " + linksPath() + " и обновите страницу", "export");
+      RP.toast(catalogServer ? "links.js скачан. Данные сервера не изменены." : "links.js скачан — замените " + linksPath() + " и обновите страницу", "export");
       document.dispatchEvent(new CustomEvent('relief-links-download'));
     }
     function revert() {
@@ -2388,7 +2398,7 @@
         var next = RP.core.normalize(raw), verdict = RP.core.validate(next);
         if (!verdict.ok) throw Error('links.js: ' + verdict.errors[0]);
         var before = W(), different = !sameLinks(before,next), saved = null;
-        try {
+        if(!catalogServer&&!demoCatalog)try {
           var cached = JSON.parse(localStorage.getItem(linksCacheKey));
           if(cached?.work && RP.core.validate(cached.work).ok && !sameLinks(cached.work,before)) saved = cached.work;
         } catch (_) {}
@@ -2454,7 +2464,7 @@
   // ---------- Старт ----------
   function boot() {
     RP.icons.inject();
-    var D = window.RP_LINKS, err = window.RP_LOAD_ERROR;
+    var D = catalogServer?.get('links') ?? window.RP_LINKS, err = window.RP_LOAD_ERROR;
     if (!D) {
       if (window.RP_LINKS_MISSING) return fail("Не найден " + linksPath(), "Проверьте рабочий файл links.js в папке data/.");
       if (err) {
@@ -2481,7 +2491,7 @@
     $("#theme").addEventListener("click", RP.theme.toggle);
     paintVersion(); bindReset();
     loadedLinks = D;
-    try {
+    if(!catalogServer&&!demoCatalog)try {
       var cached = JSON.parse(localStorage.getItem(linksCacheKey));
       if(cached && cached.base === RP.core.serializeLinks(D) && RP.core.validate(cached.work).ok && RP.core.serializeLinks(cached.work)!==cached.base) {
         D=cached.work;restoredLinks=true;RP.admin.state.local=true;

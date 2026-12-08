@@ -17,7 +17,10 @@ test('Deleting stages preserves other IDs and round-trips an explicitly empty st
   const restored=M.decode(M.encode(snapshot([t]))).tasks[0];
   assert.deepEqual(W.items(restored),[]);
   assert.deepEqual(W.lanes(restored,'2026-12-07',at(9)),['ready']);
-  assert.equal(W.add(restored,'New').title,'New');
+  const next=W.add(restored,'New');
+  assert.equal(next.title,'New');
+  assert.notEqual(next.id,first.id,'A new stage must not reuse the deleted stage ID');
+  assert.equal(M.decode(M.encode(snapshot([restored]))).tasks[0].workStages[0].id,next.id);
 });
 
 test('Stage sessions pause, resume and switch without double-counting or moving the task deadline',()=>{

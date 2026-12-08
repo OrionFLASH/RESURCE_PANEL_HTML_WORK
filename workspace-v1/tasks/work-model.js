@@ -109,7 +109,7 @@
   function add(t,title,plan,due){
     const stages=items(t);title=title.trim();
     if(!title||title.length>150||stages.length>=100)return null;
-    const stage={id:t.workStages?.length?root.crypto.randomUUID():'main',title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
+    const stage={id:root.crypto.randomUUID(),title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(due===undefined?{}:{due})};
     t.workStages=t.workStages?[...stages,stage]:[stage];return stage;
   }
   function remove(t,id){
