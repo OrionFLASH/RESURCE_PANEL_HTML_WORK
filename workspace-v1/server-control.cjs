@@ -49,6 +49,7 @@ function startOptions(args){
     const key=args[i].toLowerCase();
     if(key==='-background')options.background=true;
     else if(key==='-reuse')options.reuse=true;
+    else if(key==='-requiredata')options.requireData=true;
     else if(key==='-engine'||key==='-port'||key==='-python'){
       if(i+1===args.length)throw Error(`Missing value for ${args[i]}`);
       options[key.slice(1)]=args[++i];
@@ -60,7 +61,14 @@ function startOptions(args){
   return options;
 }
 async function start(args){
-  const {background,engine,port,python,reuse}=startOptions(args);
+  const {background,engine,port,python,reuse,requireData}=startOptions(args);
+  if(requireData){
+    const file=join(dir,'state.json');
+    let state;
+    try{state=JSON.parse(fs.readFileSync(file,'utf8'));}
+    catch{throw Error(`Cannot read ${file}. Copy the whole workspace-v1 folder, including .navigator-data. An empty database was not created.`);}
+    if(!state?.data||!Object.keys(state.data).length)throw Error(`No saved data in ${file}. Copy .navigator-data from the working folder before opening Navigator.`);
+  }
   if(reuse){
     const existing=await runningAddress(readRuntime());
     if(existing){console.log(`OPEN ${existing}`);return;}
@@ -103,5 +111,5 @@ async function start(args){
   const [action,...args]=process.argv.slice(2);
   if(action==='start')await start(args);
   else if(action==='stop'&&!args.length)await stop();
-  else throw Error('Usage: node server-control.cjs start [-Background] [-Reuse] [-Engine Node|Python] [-Port 8765] | stop');
+  else throw Error('Usage: node server-control.cjs start [-Background] [-Reuse] [-RequireData] [-Engine Node|Python] [-Port 8765] | stop');
 })().catch(error=>{console.error(error.message);process.exitCode=1;});

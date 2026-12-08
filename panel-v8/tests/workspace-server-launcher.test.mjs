@@ -20,6 +20,7 @@ test('one-click Windows wrapper opens the confirmed local address and falls back
   const text=await readFile(new URL('open-navigator.cmd',workspace),'utf8');
   assert.doesNotMatch(text,/powershell|\.ps1|python/i);
   assert.match(text,/%~dp0server-control\.cjs" start -Background -Reuse/);
+  assert.match(text,/-RequireData/);
   assert.match(text,/start "" "%[A-Z_]+%"/i);
   assert.match(text,/clip\.exe/i);
 });
@@ -29,6 +30,7 @@ test('launcher returns while a detached server remains available and stops it by
   const call=(...args)=>exec(process.execPath,[join(root,'server-control.cjs'),...args],{timeout:15000});
   try{
     for(const name of ['server.cjs','server-control.cjs','server-support'])await cp(new URL(name,workspace),join(root,name),{recursive:true});
+    await assert.rejects(call('start','-Background','-Port','0','-RequireData'),/\.navigator-data[/\\]state\.json/);
     const {stdout}=await call('start','-Background','-Port','0');
     const origin=stdout.match(/OPEN (http:\/\/127\.0\.0\.1:\d+\/)\s/)[1];
     const response=await fetch(origin+'__navigator/status',{signal:AbortSignal.timeout(3000)});
@@ -36,6 +38,7 @@ test('launcher returns while a detached server remains available and stops it by
     assert.equal((await response.json()).engine,'node');
     assert.equal((await fetch(origin+'server-control.cjs')).status,404);
     assert.equal((await call('start','-Background','-Port','0','-Reuse')).stdout,stdout);
+    await assert.rejects(call('start','-Background','-Port','0','-Reuse','-RequireData'),/no saved data/i);
     await assert.rejects(call('start','-Background','-Port','0'),/Server did not start/);
     assert.equal((await fetch(origin+'__navigator/status')).status,200);
     assert.match((await call('stop')).stdout,/STOPPED/);
