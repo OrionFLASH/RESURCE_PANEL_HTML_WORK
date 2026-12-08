@@ -137,16 +137,17 @@
   const localDay = date => M.day(date.getTime() - date.getTimezoneOffset() * 60000);
   function syncStages(snapshot,now=Date.now()) {
     const today=W.dateKey(new Date(now));
-    for(const t of snapshot.tasks)M.move(t,W.lanes(t,today)[0],now);
+    for(const t of snapshot.tasks)M.move(t,W.lanes(t,today,now)[0],now);
   }
-  let lastStageDay;
+  let lastStageCheck;
   function refreshStages() {
     if(!initialized)return;
     const now=Date.now(),today=W.dateKey(new Date(now));
-    const changedDay=today!==lastStageDay;
-    lastStageDay=today;
-    if(state.tasks.some(t=>W.lanes(t,today)[0]!==t.stage))commit(structuredClone(state));
-    else if(changedDay&&view==='board')render();
+    const previous=lastStageCheck;
+    lastStageCheck=now;
+    if(state.tasks.some(t=>W.lanes(t,today,now)[0]!==t.stage))commit(structuredClone(state));
+    else if(view==='board'&&(previous===undefined||W.dateKey(new Date(previous))!==today||
+      state.tasks.some(t=>W.lanes(t,today,previous).join()!==W.lanes(t,today,now).join())))render();
   }
   setInterval(refreshStages,15000);
   document.addEventListener('visibilitychange',refreshStages);
@@ -432,7 +433,7 @@
   function moveBoardTask(id,stage,{notify=true}={}) {
     const task=get(id);
     if(view!=='board'||!task||stage==='cancelled'||!Object.hasOwn(M.stages,stage)||task.stage===stage)return false;
-    if(W.managed(task)){alert('Стадия меняется по дате начала и действиям с этапами.');return false;}
+    if(W.managed(task)){alert('Стадия меняется по плану начала и действиям с этапами.');return false;}
     if(draft?.id===id&&dirtyEditor()){alert('У этой задачи есть черновик. Сначала сохраните или отмените его.');return;}
     const moved=change(id,(item,next)=>{
       M.move(item,stage);
@@ -900,9 +901,10 @@
     const group=(title,rows)=>`<section><h3>${title}</h3><ul>${rows.join('')}</ul></section>`;
     const stages={inbox:'Новую задачу ещё нужно разобрать.',ready:'Можно начинать работу.',active:'Работа начата.',waiting:'Ожидается ответ или результат.',done:'Работа завершена.'};
     const deadlines=[['!','overdue','Просрочено'],['◷','today','Срок сегодня'],['◷','soon','Срок близко'],['◷','normal','Срок не наступил'],['✓','normal','Задача завершена']];
-    openUtility('Легенда карточек',`<p>Цвета стадий, сроков и приоритетов на карточках задач.</p><div class="card-legend">
+    openUtility('Легенда карточек',`<p>Стадии, сроки, приоритеты и кнопки управления этапами.</p><div class="card-legend">
       ${group('Стадии',Object.keys(stages).map(key=>row(V.badge(key),M.stages[key],stages[key])))}
       ${group('Срок и срочность',deadlines.map(([icon,key,label])=>row(`<span class="task-deadline" data-deadline="${key}">${icon}</span>`,label,'')).concat(row('<span class="task-urgent">↑</span>','Высокий приоритет','Справочный признак. Приоритет меняется в редакторе.')))}
+      ${group('Управление этапами',WV.controlLegend.map(([op,label,description])=>row(WV.controlIcon(op),label,description)))}
       ${group('Источник и возраст',[row('· ✉ ≡ ◇','Источник','Ручной ввод, почта, чат или встреча соответственно. Отдельного действия нет.'),row('▂▃▅▇','Возраст','Время от создания до текущего дня или последнего завершения. Шкала справочная.')])}</div>`);
   }
   function previewTask(id) {
@@ -913,9 +915,9 @@
     const rows=M.assignments(t);
     const assignments=Object.entries(assignmentKinds).map(([kind,label])=>{
       const group=rows.filter(a=>a.kind===kind);
-      return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
+      return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">${WV.controlIcon('request')}Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.linkList(t.links,'Ссылки задачи')}${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">Письмо по задаче</button></div></section>`);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<dl>${details.filter(([,v])=>v).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${WV.linkList(t.links,'Ссылки задачи')}${WV.panel(t,'detail',false,'',state.contacts)}${assignments}<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
@@ -1034,14 +1036,20 @@
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
     if(!get(id)&&['begin','request'].includes(op)){alert('Сначала сохраните задачу.');return;}
     if(['add','begin','edit','correct','request'].includes(op)){
-      const quick=op==='begin'||(op==='add'&&Boolean(get(id))&&mode==='board'&&!['done','cancelled'].includes(t.stage));
-      pendingWork={id,key,index,op,quick,clicked:Date.now()};
+      pendingWork={id,key,index,op,clicked:Date.now()};
       $('#work-error').hidden=true;
-      $('#work-dialog-title').textContent=op==='begin'?'В работу':op==='add'?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':'Настроить этап';
-      $('#work-dialog-body').innerHTML=WV.form(op,s,s?.sessions[index],quick,state.contacts);
+      $('#work-dialog-title').textContent=['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':'Настроить этап';
+      $('#work-dialog-body').innerHTML=WV.form(op,s,s?.sessions[index],state.contacts);
       workDialog.showModal();$('#work-stage-form input').focus();return;
     }
     if(!get(id)){alert('Сначала сохраните задачу, затем запустите или завершите этап.');return;}
+    if(op==='reset-stage'||op==='reset-task'){
+      const stage=op==='reset-stage';
+      const prompt=stage?`Вернуть этап «${s.title}» в начало? Его фактическое время и ожидание будут сброшены.`:
+        `Вернуть задачу «${t.title}» в начало? Фактическое время и ожидания всех этапов будут сброшены.`;
+      if(window.confirm(prompt)&&applyWork(id,(_tasks,item)=>W.reset(item,stage?key:undefined)))refreshWorkDetail(id);
+      return;
+    }
     if(op==='cancel'&&!window.confirm(`Отменить этап «${s.title}»? Уже учтённое время сохранится.`))return;
     if(applyWork(id,(tasks,item)=>W.action(tasks,item,key,op)))refreshWorkDetail(id);
     else alert('Не удалось изменить этап. Проверьте время последних интервалов.');
@@ -1049,7 +1057,7 @@
   workDialog.addEventListener('submit',e=>{
     if(e.target.id!=='work-stage-form'||!pendingWork)return;
     e.preventDefault();
-    const {id,key,index,op,quick,clicked}=pendingWork, values=new FormData(e.target);
+    const {id,key,index,op,clicked}=pendingWork, values=new FormData(e.target);
     const at=k=>values.get(k)?new Date(values.get(k)).getTime():undefined;
     const ok=applyWork(id,(tasks,t)=>{
       if(op==='correct')return W.correct(tasks,t,key,index,at('start'),at('end')??null);
@@ -1068,8 +1076,7 @@
         const added=W.add(t,title,plan,due);
         if(!added)return false;
         if(links.length)added.links=links;
-        if(!quick)return true;
-        return W.action(tasks,t,added.id,'start',clicked);
+        return true;
       }
       const stages=W.items(t),s=stages.find(x=>x.id===key);if(!s)return false;
       const now=Date.now(), sessions=s.sessions.map((period,i)=>({start:at(`sessionStart${i}`),end:period.end===null?null:at(`sessionEnd${i}`)}));

@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
-test('Quick work stages start on click and show the same actual time across views',async()=>{
+test('Stage timing starts only after the explicit start and stays consistent across views',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{
     const page=await browser.newPage({viewport:{width:1440,height:950},timezoneId:'Europe/Moscow'});
@@ -17,12 +17,12 @@ test('Quick work stages start on click and show the same actual time across view
     const app=page.frameLocator('#tasks-pane');
     const card=app.locator('.lane[data-stage=inbox] .ticket').first();
     const id=await card.getAttribute('data-task-key');
-    await card.getByText('Этапы работ',{exact:true}).click();
-    await card.getByRole('button',{name:'Добавить этап',exact:true}).click();
-    await page.clock.fastForward(120000);
+    await card.locator('[data-work-op=begin]').click();
     await app.getByLabel('Название этапа').fill('Проверить расчёт');
-    await app.getByRole('button',{name:'Добавить и начать'}).click();
+    await app.locator('#work-dialog').getByRole('button',{name:'Добавить этап',exact:true}).click();
     const row=app.locator(`[data-task-key="${id}"] .work-stage`).filter({hasText:'Проверить расчёт'});
+    await row.getByRole('button',{name:'В работу',exact:true}).click();
+    await page.clock.fastForward(120000);
     assert.match(await row.locator('[data-work-clock]').textContent(),/^00:02:/);
     await row.getByRole('button',{name:'Пауза',exact:true}).click();
     await row.getByRole('button',{name:'Продолжить',exact:true}).waitFor();

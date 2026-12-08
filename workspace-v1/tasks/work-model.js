@@ -14,18 +14,21 @@
     if(!stages.some(s=>s.status==='ready')||stages.some(s=>s.sessions.length||!['ready','cancelled'].includes(s.status)))return 0;
     return (Date.parse(today)-Date.parse(t.startDate))/86400000;
   }
-  function stageLane(t,s,today,started=items(t).some(x=>x.sessions.length)){
+  function stageLane(t,s,today,started=items(t).some(x=>x.sessions.length),now=Date.now()){
     if(s.status==='running')return 'active';
     if(s.status==='paused')return 'waiting';
     if(s.status==='cancelled')return 'cancelled';
     if(s.status!=='ready')return 'done';
-    const day=s.plan===undefined?null:dateKey(new Date(s.plan));
-    return (started||(t.startDate&&t.startDate<=today)||(day&&day<=today))?'ready':'inbox';
+    if(s.plan!==undefined){
+      const day=dateKey(new Date(s.plan));
+      return day<today||(day===today&&s.plan<=now)?'ready':'inbox';
+    }
+    return started||(t.startDate&&t.startDate<=today)?'ready':'inbox';
   }
-  function lanes(t,today){
+  function lanes(t,today,now=Date.now()){
     if(!managed(t))return [t.stage];
     const stages=items(t), started=stages.some(s=>s.sessions.length);
-    const visible=new Set(stages.filter(s=>s.status!=='done'&&s.status!=='cancelled').map(s=>stageLane(t,s,today,started)));
+    const visible=new Set(stages.filter(s=>s.status!=='done'&&s.status!=='cancelled').map(s=>stageLane(t,s,today,started,now)));
     const result=['active','waiting','ready','inbox'].filter(lane=>visible.has(lane));
     if(result.length)return result;
     if(stages.every(s=>s.status==='done'||s.status==='cancelled')&&stages.some(s=>s.status==='done'))return ['done'];
@@ -76,6 +79,24 @@
     if(op!=='pause')delete s.request;
     t.workStages=stages;return true;
   }
+  const canResetStage=stage=>stage.status!=='ready';
+  const canResetTask=t=>!['inbox','ready'].includes(t.stage)||items(t).some(canResetStage);
+  function reset(t,id,now=Date.now()){
+    const stages=t.workStages||[];
+    const targets=id?stages.filter(s=>s.id===id):stages;
+    if(id?!targets.some(canResetStage):!canResetTask(t))return false;
+    for(const stage of targets){
+      stage.status='ready';
+      stage.sessions=[];
+      delete stage.request;
+    }
+    if(!id||!stages.some(canResetStage)){
+      t.events=t.events.filter(event=>event.kind!=='move');
+      t.stage='inbox';
+      t.stage=lanes(t,dateKey(new Date(now)),now)[0];
+    }
+    return true;
+  }
   function add(t,title,plan,due){
     const stages=items(t);title=title.trim();
     if(!title||title.length>150||stages.length>=100)return null;
@@ -120,7 +141,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay};
+  const api={items,statuses,current,valid,action,add,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

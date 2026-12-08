@@ -84,7 +84,8 @@ for (const engine of (process.env.WORKSPACE_WEBKIT ? ['webkit'] : ['chromium']))
     await app.getByRole('button',{name:'Добавить во входящие'}).click();
     await app.locator('.lane[data-stage=inbox] .ticket').filter({hasText:'Только демо'}).locator('[data-work-op=begin]').click();
     await app.locator('#work-stage-form [name=title]').fill('Проверить демо');
-    await app.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+    await app.locator('#work-dialog').getByRole('button',{name:'Добавить этап',exact:true}).click();
+    await app.locator('.lane[data-stage=inbox] .ticket').filter({hasText:'Только демо'}).locator('[data-work-op=start]').click();
     await app.locator('[data-stage="active"]').getByRole('button',{name:'Только демо',exact:true}).waitFor();
     await nav.getByRole('button',{name:'Статистика',exact:true}).click();
     await app.getByRole('heading',{name:'Статистика',level:1,exact:true}).waitFor();

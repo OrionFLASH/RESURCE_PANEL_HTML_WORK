@@ -12,10 +12,10 @@ test('Stage start delay begins after its own planned time and clears on start or
   assert.equal(W.stageStartDelay({...ready,plan:undefined},plan+60000),0);
   for(const status of ['running','paused','done','cancelled'])assert.equal(W.stageStartDelay({...ready,status},plan+60000),0);
 });
-test('An unstarted task with a missed start date belongs in Ready even with future stages',()=>{
+test('A future stage plan takes precedence over a missed task start date',()=>{
   const plan=new Date('2026-12-09T10:00:00').getTime();
   const t={stage:'inbox',startDate:'2026-12-04',due:'2026-12-11',workStages:[{...stage('main','ready'),plan}]};
-  assert.deepEqual(W.lanes(t,today),['ready']);
+  assert.deepEqual(W.lanes(t,today),['inbox']);
   assert.equal(W.startDelay(t,today),3);
   assert.equal(W.startDelay({...t,startDate:today},today),0);
   assert.equal(W.startDelay({...t,startDate:undefined},today),0);
@@ -44,26 +44,27 @@ test('Parallel projections, closure, reopening, and cancellation',()=>{
   assert.deepEqual(W.lanes({...t,workStages:[stage('main','cancelled',[{start:1,end:2}])]},today),['cancelled']);
 });
 
-test('A planned stage reaches readiness by its date without acquiring a session',()=>{
+test('A planned stage reaches readiness at its exact planned time without acquiring a session',()=>{
   const plan=new Date('2026-12-08T09:00:00').getTime();
   const t={stage:'inbox',stageWorkflow:true,workStages:[{...stage('main','ready'),plan}]};
   assert.deepEqual(W.lanes(t,today),['inbox']);
-  assert.deepEqual(W.lanes(t,'2026-12-08'),['ready']);
+  assert.deepEqual(W.lanes(t,'2026-12-08',plan-1),['inbox']);
+  assert.deepEqual(W.lanes(t,'2026-12-08',plan),['ready']);
   assert.equal(t.workStages[0].sessions.length,0);
   const fresh={};
   assert.equal(W.add(fresh,'Запланированный этап',plan).id,'main');
   assert.equal(fresh.workStages.length,1);
 });
 
-test('No unfinished stage is hidden, and starting work permanently leaves Inbox',()=>{
+test('A future planned stage stays in Inbox while other stages progress',()=>{
   const started=[{start:1,end:2}],future=new Date('2026-12-08T09:00:00').getTime();
   const t={stage:'done',stageWorkflow:true,workStages:[{...stage('main','ready'),title:'Работа по задаче'},stage('review','done',started),{...stage('later','ready'),plan:future}]};
   assert.deepEqual(W.lanes({...t,workStages:t.workStages.slice(0,2)},today),['ready']);
-  assert.deepEqual(W.lanes(t,today),['ready']);
-  assert.equal(W.stageLane(t,t.workStages[2],today),'ready');
+  assert.deepEqual(W.lanes(t,today),['ready','inbox']);
+  assert.equal(W.stageLane(t,t.workStages[2],today),'inbox');
   assert.ok(W.action([t],t,'main','start',3));
   assert.ok(W.action([t],t,'main','finish',4));
-  assert.deepEqual(W.lanes(t,today),['ready']);
+  assert.deepEqual(W.lanes(t,today),['inbox']);
   assert.ok(W.action([t],t,'later','start',5));
   assert.ok(W.action([t],t,'later','finish',6));
   assert.deepEqual(W.lanes(t,today),['done']);
@@ -72,7 +73,7 @@ test('No unfinished stage is hidden, and starting work permanently leaves Inbox'
   assert.deepEqual(t.workStages[1].sessions,[{start:1,end:2},{start:7,end:null}]);
   assert.ok(W.action([t],t,'review','finish',8));
   assert.ok(W.add(t,'Новый этап',future));
-  assert.deepEqual(W.lanes(t,today),['ready']);
+  assert.deepEqual(W.lanes(t,today),['inbox']);
   assert.deepEqual(t.workStages.at(-1).sessions,[]);
 });
 
@@ -89,4 +90,22 @@ test('Only all-cancelled tasks use the cancellation lane and can be restarted or
   assert.deepEqual(W.lanes(t,today),['cancelled']);
   assert.ok(W.add(t,'Новый этап'));
   assert.deepEqual(W.lanes(t,today),['ready']);
+});
+
+test('Reset clears only selected work or the whole task while preserving planning and attachments',()=>{
+  const now=new Date('2026-12-07T10:00:00').getTime(), plan=now+60000;
+  const first={...stage('main','paused',[{start:1,end:2}]),plan,due:plan+60000,links:[{url:'https://example.test'}],request:{person:'p1',text:'Данные'}};
+  const second=stage('b','running',[{start:3,end:null}]);
+  const t={stage:'active',workStages:[first,second],files:[{name:'file'}],events:[{kind:'create'},{kind:'edit'},{kind:'move'}]};
+  assert.ok(W.reset(t,'main',now));
+  assert.deepEqual(first,{...stage('main','ready'),plan,due:plan+60000,links:[{url:'https://example.test'}]});
+  assert.equal(W.current([t]).stage,second);
+  assert.ok(W.reset(t,undefined,now));
+  assert.equal(t.stage,'inbox');
+  assert.equal(W.current([t]),undefined);
+  assert.deepEqual(second,stage('b','ready'));
+  assert.deepEqual(t.events,[{kind:'create'},{kind:'edit'}]);
+  assert.deepEqual(t.files,[{name:'file'}]);
+  assert.ok(W.valid([t]));
+  assert.equal(W.reset(t,undefined,now),false);
 });

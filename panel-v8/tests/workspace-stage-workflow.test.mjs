@@ -48,17 +48,25 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await ready.locator('[data-work-op=begin]').click();
     const workDialog=app.locator('#work-dialog');
     await workDialog.locator('[name=title]').fill('Подготовить проверку');
-    await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+    await workDialog.locator('[name=plan]').fill('2026-12-07T12:00');
+    await workDialog.locator('[name=due]').fill('2026-12-07T13:00');
+    await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
 
     const active=app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`);
+    assert.equal(await active.count(),0);
+    await ready.locator('[data-work-op=start]').click();
     const mainStage=active.locator('[data-work-stage]').filter({hasText:'Подготовить проверку'});
     await mainStage.locator('[data-work-op=pause]').waitFor();
     assert.equal(await active.locator('.task-start-delay').count(),0);
 
     await active.getByRole('button',{name:'Добавить этап',exact:true}).click();
     await workDialog.locator('[name=title]').fill('Сверить результат');
-    await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+    await workDialog.locator('[name=plan]').fill('2026-12-07T12:00');
+    await workDialog.locator('[name=due]').fill('2026-12-07T13:30');
+    await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
 
+    assert.equal(await mainStage.getAttribute('data-work-status'),'running');
+    await ready.locator('[data-work-op=start]').click();
     const taskStages=app.locator(`[data-task-key="${id}"] [data-work-stage]`);
     assert.equal(await taskStages.filter({hasText:'Подготовить проверку'}).getAttribute('data-work-status'),'paused');
     assert.equal(await taskStages.filter({hasText:'Сверить результат'}).getAttribute('data-work-status'),'running');
@@ -104,10 +112,10 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
     await app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
     const upcoming='Собрать итоговый пакет', reopened='Подготовить проверку';
-    await ready.getByText(upcoming,{exact:true}).waitFor();
+    await card.waitFor();
+    assert.equal(await ready.getByText(upcoming,{exact:true}).count(),0);
     await active.getByText(reopened,{exact:true}).waitFor();
     const delayedStage=ready.locator('.work-stage').filter({hasText:upcoming});
-    assert.equal(await delayedStage.locator('.work-stage-delay').isVisible(),false);
     await page.clock.fastForward(6*60000);
     await delayedStage.getByText('Начало этапа просрочено · 1 мин.',{exact:true}).waitFor();
     assert.equal(await ready.locator('.task-start-delay').count(),0);
@@ -144,7 +152,8 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     const queued=app.locator('.lane[data-stage=inbox] .ticket').filter({hasText:cancelTitle});
     await queued.locator('[data-work-op=begin]').click();
     await workDialog.locator('[name=title]').fill('Отменяемый этап');
-    await workDialog.getByRole('button',{name:'Добавить и начать',exact:true}).click();
+    await workDialog.getByRole('button',{name:'Добавить этап',exact:true}).click();
+    await queued.locator('[data-work-op=start]').click();
     const cancelledLane=app.locator('.lane[data-stage=cancelled]');
     assert.equal(await cancelledLane.count(),0);
     page.once('dialog',dialog=>dialog.accept());
@@ -155,5 +164,18 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     await app.locator('.lane[data-stage=active]').getByRole('button',{name:cancelTitle,exact:true}).waitFor();
     await app.getByRole('button',{name:'Отменено · 0',exact:true}).click();
     assert.equal(await cancelledLane.count(),0);
+    const resettable=app.locator('.lane[data-stage=active] .ticket').filter({hasText:cancelTitle});
+    page.once('dialog',dialog=>dialog.accept());
+    await resettable.locator('[data-work-op=reset-stage]').click();
+    await queued.locator('[data-work-op=start]').click();
+    page.once('dialog',dialog=>dialog.accept());
+    await resettable.locator('[data-work-op=reset-task]').click();
+    await queued.waitFor();
+    assert.equal(await resettable.count(),0);
+    await page.locator('[data-task-command=legend]').click();
+    const legend=app.getByRole('dialog',{name:'Легенда карточек'});
+    await legend.getByText('Управление этапами',{exact:true}).waitFor();
+    assert.equal(await legend.locator('.work-icon[data-tone=reset-task]').count(),1);
+    await legend.getByText('Вернуть этап в начало',{exact:true}).waitFor();
   }finally{await browser.close();}
 });

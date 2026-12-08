@@ -41,6 +41,7 @@ async function run(fn,{demo=false,seed=true,data=snapshot}={}) {
     if(!demo&&seed) {
       await restoreCopy(page,'test.json',JSON.stringify(data));
       await nav(page,'board').click();
+      if(M.work.lanes(data.tasks[0],today,at(today,'12:00')).includes('done'))await app.locator('#board-done').click();
       await app.locator(`[data-task="${data.tasks[0].id}"]`).waitFor();
     }
     await fn(page,app);
