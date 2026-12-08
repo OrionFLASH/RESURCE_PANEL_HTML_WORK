@@ -20,6 +20,17 @@ main{position:relative;max-width:none;padding:7px 10px 18px;margin:0}
 [data-view=board] .workspace-controls{flex:1 1 32rem;min-width:0;max-width:100%}
 [data-view=board] .workspace-controls .filters{column-gap:6px}
 [data-view=board] .workspace-controls .filters label{max-width:100%}
+/* The iframe width (not the host window) is the Kanban's available space. */
+[data-view=board] .board{grid-template-columns:repeat(var(--lane-count),minmax(0,1fr));overflow:visible}
+[data-view=board] .lane{overflow-wrap:anywhere;min-width:0}
+[data-view=board] .lane-title h2{min-width:0;overflow-wrap:anywhere}
+[data-view=board] .lane :is(.lane-sort,.ticket,.work-stage){min-width:0;max-width:100%}
+@media(max-width:740px){
+  [data-view=board] .board{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:440px){
+  [data-view=board] .board{grid-template-columns:minmax(0,1fr)}
+}
 #task-help{display:grid;gap:8px}
 #task-help .example{margin:0}
 .card-legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;margin-block:12px}
