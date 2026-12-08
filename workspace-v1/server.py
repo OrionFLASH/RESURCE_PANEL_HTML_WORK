@@ -19,7 +19,7 @@ import socket
 import stat
 import sys
 from threading import Lock
-from typing import Any, cast
+from typing import cast
 from urllib.parse import unquote
 
 
@@ -30,11 +30,17 @@ LEGACY_DATA_DIR = ROOT / '.navigator-data'
 BACKUP_DIR = DATA_DIR / 'backups'
 ATTACHMENT_DIR = DATA_DIR / 'attachments'
 STATE_PATH = DATA_DIR / 'state.json'
+MANIFEST_PATH = DATA_DIR / 'manifest.json'
+RECORD_DIR = DATA_DIR / 'records'
 INSTALLATION_PATH = DATA_DIR / 'installation.json'
 RUNTIME_PATH = DATA_DIR / 'runtime.json'
 STATIC = frozenset(json.loads((ROOT / 'server-support' / 'static.json').read_text('utf-8')))
 MIME = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
 DATASETS = frozenset(('tasks', 'notes', 'links', 'settings', 'reports', 'preferences'))
+BASIC_PARTS = DATASETS - {'tasks'}
+TASK_PARTS = frozenset(('tasks-active', 'tasks-closed', 'task-order'))
+PART_KEYS = BASIC_PARTS | TASK_PARTS | {'tasks-meta', 'contacts'}
+DIGEST = re.compile(r'[a-f0-9]{64}')
 BACKUP_ID = re.compile(r'[0-9]{4}(?:-[0-9]{2}){2}T[0-9]{9}Z-[a-f0-9]{16}')
 MAX_BODY = 128 * 1024 * 1024
 MAX_BLOB = MAX_BODY // 4 * 3
@@ -96,19 +102,110 @@ def iso_timestamp(value):
         return False
 
 
-def read_local_json(file):
+def read_local_bytes(file):
     if not stat.S_ISREG(file.lstat().st_mode) or file.resolve(strict=True) != file:
         raise ValueError('Navigator document must be a regular local file')
-    return parse(file.read_bytes())
+    return file.read_bytes()
 
 
-def read_state(file=STATE_PATH) -> dict[str, Any]:
-    state = read_local_json(file)
-    if (not isinstance(state, dict) or type(state.get('version')) not in (int, float) or state['version'] != 1
-            or not revision(state.get('revision')) or not valid_data(state.get('data'))
-            or 'updatedAt' not in state or (state['updatedAt'] is not None and not iso_timestamp(state['updatedAt']))):
+def read_local_json(file):
+    return parse(read_local_bytes(file))
+
+
+def valid_document(document, version):
+    return (isinstance(document, dict) and type(document.get('version')) in (int, float)
+            and document['version'] == version and revision(document.get('revision'))
+            and 'updatedAt' in document and (document['updatedAt'] is None or iso_timestamp(document['updatedAt'])))
+
+
+def legacy_state(state):
+    if not valid_document(state, 1) or not valid_data(state.get('data')):
         raise ValueError('Invalid Navigator state document')
     return dict(version=1, revision=int(state['revision']), updatedAt=state['updatedAt'], data=state['data'])
+
+
+def validate_manifest(manifest):
+    if (not valid_document(manifest, 2) or manifest.keys() != {'version', 'revision', 'updatedAt', 'parts'}
+            or not isinstance(manifest['parts'], dict)):
+        raise ValueError('Invalid Navigator manifest')
+    parts = manifest['parts']
+    split = TASK_PARTS & parts.keys()
+    if (not all(key in PART_KEYS and isinstance(ref, str) and DIGEST.fullmatch(ref) for key, ref in parts.items())
+            or (split and split != TASK_PARTS)
+            or ((split or 'contacts' in parts) and 'tasks-meta' not in parts)):
+        raise ValueError('Invalid Navigator manifest references')
+    return manifest
+
+
+def same_json(left, right):
+    # Python's structural equality treats True == 1 even inside dicts/lists.
+    if left is right:
+        return True
+    if type(left) is not type(right):
+        return type(left) in (int, float) and type(right) in (int, float) and left == right
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(same_json(value, right[key]) for key, value in left.items())
+    if isinstance(left, list):
+        return len(left) == len(right) and all(same_json(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def js_truthy(value):
+    # Unlike Python, JavaScript treats even empty arrays and objects as truthy.
+    return value is not None and (isinstance(value, (dict, list)) or bool(value))
+
+
+def closed_task(task):
+    if not isinstance(task, dict):
+        return False
+    terminal = ('done', 'cancelled')
+    stages = task.get('workStages')
+    if not (task.get('stageWorkflow') is True or js_truthy(task.get('startDate')) or js_truthy(stages)):
+        return task.get('stage') in terminal
+    # An explicit empty stage list is terminal; a virtual ready stage is not.
+    return isinstance(stages, list) and all(isinstance(stage, dict) and stage.get('status') in terminal for stage in stages)
+
+
+def split_data(data):
+    parts = {key: value for key, value in data.items() if key != 'tasks'}
+    if 'tasks' in data:
+        meta = dict(data['tasks'])
+        parts['tasks-meta'] = meta
+        if isinstance(meta.get('contacts'), list):
+            parts['contacts'] = meta.pop('contacts')
+        if isinstance(meta.get('tasks'), list):
+            active, closed, order = [], [], []
+            for task in meta.pop('tasks'):
+                terminal = closed_task(task)
+                (closed if terminal else active).append(task)
+                order.append(int(terminal))
+            parts.update({'tasks-active': active, 'tasks-closed': closed, 'task-order': order})
+    return parts
+
+
+def assemble_state(manifest, records):
+    data = {key: value for key, value in records.items() if key in BASIC_PARTS}
+    if 'tasks-meta' in records:
+        meta = records['tasks-meta']
+        if (not isinstance(meta, dict) or any(isinstance(meta.get(key), list) for key in ('tasks', 'contacts'))
+                or ('contacts' in records and 'contacts' in meta) or ('task-order' in records and 'tasks' in meta)):
+            raise ValueError('Invalid Navigator tasks metadata')
+        data['tasks'] = meta = dict(meta)
+        if 'contacts' in records:
+            if not isinstance(records['contacts'], list):
+                raise ValueError('Invalid Navigator contacts record')
+            meta['contacts'] = records['contacts']
+        if 'task-order' in records:
+            active, closed, order = (records[key] for key in ('tasks-active', 'tasks-closed', 'task-order'))
+            if (not all(isinstance(value, list) for value in (active, closed, order))
+                    or any(type(marker) not in (int, float) or marker not in (0, 1) for marker in order)
+                    or order.count(0) != len(active) or order.count(1) != len(closed)):
+                raise ValueError('Invalid Navigator task order')
+            groups = (iter(active), iter(closed))
+            meta['tasks'] = [next(groups[int(marker)]) for marker in order]
+    if not valid_data(data):
+        raise ValueError('Invalid Navigator datasets in records')
+    return dict(version=1, revision=int(manifest['revision']), updatedAt=manifest['updatedAt'], data=data)
 
 
 def sync_directory(directory):
@@ -153,12 +250,75 @@ def durable_replace(file, data):
             pass
 
 
+def json_bytes(value):
+    return (dump(value) + '\n').encode('ascii')
+
+
 def write_json(file, value):
-    durable_replace(file, (dump(value) + '\n').encode('ascii'))
+    durable_replace(file, json_bytes(value))
 
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def record_path(key, digest):
+    return RECORD_DIR / f'{key}-{digest}.json'
+
+
+def read_record(key, digest):
+    try:
+        raw = read_local_bytes(record_path(key, digest))
+    except FileNotFoundError:
+        raise ValueError('Missing Navigator record') from None
+    if sha256(raw) != digest:
+        raise ValueError('Invalid Navigator record checksum')
+    return parse(raw)
+
+
+def read_records(manifest):
+    parts = manifest['parts']
+    if parts:
+        require_private_directory(RECORD_DIR)
+    return {key: read_record(key, digest) for key, digest in parts.items()}
+
+
+def read_live():
+    manifest = validate_manifest(read_local_json(MANIFEST_PATH))
+    records = read_records(manifest)
+    return manifest, records, assemble_state(manifest, records)
+
+
+def read_state():
+    return read_live()[2]
+
+
+def prepare_manifest(state, previous_parts, previous_records):
+    parts, stored = {}, {}
+    records = split_data(state['data'])
+    if records:
+        make_private_directory(RECORD_DIR)
+    for key, value in records.items():
+        if key in previous_parts and same_json(value, previous_records[key]):
+            # The prior chunk was already checked as part of the current transaction.
+            parts[key], stored[key] = previous_parts[key], previous_records[key]
+            continue
+        raw = json_bytes(value)
+        digest = parts[key] = sha256(raw)
+        file = record_path(key, digest)
+        try:
+            file.lstat()
+        except FileNotFoundError:
+            durable_replace(file, raw)
+        # Never overwrite an existing immutable chunk, even if it is corrupt.
+        stored[key] = read_record(key, digest)
+    if records:
+        sync_directory(RECORD_DIR)
+    manifest = validate_manifest(dict(version=2, revision=state['revision'], updatedAt=state['updatedAt'], parts=parts))
+    reconstructed = assemble_state(manifest, stored)
+    if not same_json(reconstructed, state):
+        raise ValueError('Navigator records do not reproduce the outgoing state')
+    return manifest, reconstructed
 
 
 def safe_id(value):
@@ -272,12 +432,28 @@ def initialize():
     make_private_directory(DATA_DIR)
     make_private_directory(BACKUP_DIR)
     try:
-        state = read_state()
+        MANIFEST_PATH.lstat()
     except FileNotFoundError:
-        write_json(STATE_PATH, dict(version=1, revision=0, updatedAt=None, data={}))
+        pass
+    else:
+        # Missing records or blobs must fail startup, not reselect preserved legacy state.
+        transform_attachments(read_state()['data'], 'verify')
         return
-    # Missing blobs must fail startup, never be mistaken for an absent state.json.
+
+    if RECORD_DIR.exists() or RECORD_DIR.is_symlink():
+        require_private_directory(RECORD_DIR)
+        if any(RECORD_DIR.iterdir()):
+            raise ValueError('Navigator manifest is missing while records exist; manual recovery is required')
+    try:
+        state = legacy_state(read_local_json(STATE_PATH))
+    except FileNotFoundError:
+        if (any(file.exists() or file.is_symlink() for file in (INSTALLATION_PATH, ATTACHMENT_DIR))
+                or any(BACKUP_DIR.iterdir())):
+            raise ValueError('Navigator state and manifest are missing; manual recovery is required') from None
+        state = dict(version=1, revision=0, updatedAt=None, data={})
     transform_attachments(state['data'], 'verify')
+    manifest, _ = prepare_manifest(state, {}, {})
+    write_json(MANIFEST_PATH, manifest)
 
 
 def load_installation_id():
@@ -292,47 +468,57 @@ def load_installation_id():
     return installation_id
 
 
-def archive(state):
+def archive(live, normalized_data):
+    manifest, records, state = live
+    if not same_json(normalized_data, state['data']):
+        # If the previous state still had old inline attachments, archive their blob references.
+        manifest, _ = prepare_manifest({**state, 'data': normalized_data}, manifest['parts'], records)
     require_private_directory(BACKUP_DIR)
     stamp = now().replace(':', '').replace('.', '')
-    write_json(BACKUP_DIR / f'{stamp}-{secrets.token_hex(8)}.json', state)
+    write_json(BACKUP_DIR / f'{stamp}-{secrets.token_hex(8)}.json', manifest)
 
 
-def archived(archive_id):
+def archived(archive_id, *, metadata_only=False):
     if not isinstance(archive_id, str) or not BACKUP_ID.fullmatch(archive_id):
         raise HttpError(404, 'Backup not found')
     file = BACKUP_DIR / f'{archive_id}.json'
     try:
         if file.is_symlink() or not file.is_file():
             raise HttpError(404, 'Backup not found')
-        return read_state(file)
+        document = read_local_json(file)
     except FileNotFoundError:
         raise HttpError(404, 'Backup not found') from None
+    if isinstance(document, dict) and document.get('version') == 2:
+        manifest = validate_manifest(document)
+        if metadata_only:
+            return dict(revision=int(manifest['revision']), updatedAt=manifest['updatedAt'])
+        return assemble_state(manifest, read_records(manifest))
+    state = legacy_state(document)
+    return dict(revision=state['revision'], updatedAt=state['updatedAt']) if metadata_only else state
 
 
 def backups():
     ids = sorted((file.stem for file in BACKUP_DIR.iterdir() if file.suffix == '.json'
                   and not file.is_symlink() and file.is_file() and BACKUP_ID.fullmatch(file.stem)), reverse=True)
-    result = []
-    for archive_id in ids:
-        state = archived(archive_id)
-        result.append(dict(id=archive_id, updatedAt=state['updatedAt'], revision=state['revision']))
-    return result
+    return [dict(id=archive_id, **archived(archive_id, metadata_only=True)) for archive_id in ids]
 
 
-def commit(previous, data, *, merge=False, stored=False):
+def commit(live, data, *, merge=False, stored=False):
+    manifest, records, previous = live
     if not valid_data(data):
         raise HttpError(400, 'Invalid Navigator datasets')
     if previous['revision'] == MAX_REVISION:
         raise HttpError(409, 'Navigator revision limit reached')
     new_data = transform_attachments(data, 'disk' if stored else 'input')
-    prior = {**previous, 'data': transform_attachments(previous['data'], 'disk')}
+    prior_data = transform_attachments(previous['data'], 'disk')
     state = dict(version=1, revision=previous['revision'] + 1, updatedAt=now(),
-                 data={**prior['data'], **new_data} if merge else new_data)
-    wire = to_wire(state)
-    archive(prior)
-    write_json(STATE_PATH, state)
-    return wire
+                 data={**prior_data, **new_data} if merge else new_data)
+    next_manifest, reconstructed = prepare_manifest(state, manifest['parts'], records)
+    # Verify attachments and serialize the exact response before switching the live pointer.
+    outgoing = dump(to_wire(reconstructed)).encode('ascii')
+    archive(live, prior_data)
+    write_json(MANIFEST_PATH, next_manifest)
+    return outgoing
 
 
 def bootstrap(state, status, token):
@@ -360,7 +546,9 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(code, dict(error=message or self.responses.get(code, ('Request failed',))[0]))
 
     def reply(self, code, payload, content_type='application/json'):
-        data = dump(payload).encode('ascii') if content_type == 'application/json' else payload
+        data = payload
+        if content_type == 'application/json' and not isinstance(payload, bytes):
+            data = dump(payload).encode('ascii')
         self.close_connection = True
         self.send_response(code)
         self.send_header('Content-Type', f'{content_type}; charset=utf-8')
@@ -486,24 +674,25 @@ class Handler(BaseHTTPRequestHandler):
         with server.transaction:
             if server.stopping:
                 raise HttpError(503, 'Navigator server is stopping')
-            current = read_state()
+            live = read_live()
+            current = live[2]
             if change or restore:
                 if not revision(payload.get('revision')):
                     raise HttpError(400, 'Invalid revision')
                 if payload['revision'] != current['revision']:
                     raise HttpError(409, 'Stale revision')
                 if change:
-                    wire = commit(current, payload.get('changes'), merge=True)
+                    wire = commit(live, payload.get('changes'), merge=True)
                 else:
                     if ('id' in payload) == ('data' in payload):
                         raise HttpError(400, 'Supply exactly one of id and data')
                     stored = 'id' in payload
                     data = archived(payload['id'])['data'] if stored else payload['data']
-                    wire = commit(current, data, stored=stored)
+                    wire = commit(live, data, stored=stored)
             else:
                 wire = to_wire(current)
                 if snapshot:
-                    archive({**current, 'data': transform_attachments(current['data'], 'disk')})
+                    archive(live, transform_attachments(current['data'], 'disk'))
                 if stop:
                     server.stopping = True
         return self.reply(200, wire)
