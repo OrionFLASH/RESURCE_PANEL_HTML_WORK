@@ -2,6 +2,77 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium,webkit} from 'playwright';
 
+test('Catalog refits after returning from tasks, notes, and backups at a changed viewport',async()=>{
+ const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+ try{
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(5000);
+  await page.route(/^https?:\/\//,route=>route.abort());
+  await page.goto(new URL('../../workspace-v1/index.html',import.meta.url).href);
+  const grid=page.locator('#board-grid'), links=page.locator('#links-nav > summary');
+  const measure=()=>grid.evaluate(el=>{
+   const board=el.parentElement.getBoundingClientRect();
+   const panels=[...el.querySelectorAll('.link-panel')];
+   const tiles=[...el.querySelectorAll('[data-catalog-link]')];
+   return {style:el.dataset.style,row:parseFloat(el.style.getPropertyValue('--row-height')),count:tiles.length,
+    escaped:tiles.filter(tile=>{
+     const rect=tile.getBoundingClientRect(), boundary=tile.closest('.link-panel,.catalog-group')?.getBoundingClientRect()||board;
+     const label=tile.querySelector('.item-name').getBoundingClientRect();
+     return rect.height<20||rect.width<35||rect.top<boundary.top-1||rect.right>boundary.right+1||
+      (boundary!==board&&rect.bottom>boundary.bottom+1)||label.top<rect.top-1||label.bottom>rect.bottom+1||label.width<8;
+    }).length,
+    panels:panels.filter(panel=>panel.getBoundingClientRect().bottom>board.bottom+1).length};
+  });
+  const stable=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const expectLayout=async(label)=>{
+   await grid.waitFor();await stable();
+   const layout=await measure();
+   assert.ok(layout.count>0&&layout.row>=22&&!layout.escaped&&!layout.panels,`${label}: ${JSON.stringify(layout)}`);
+   return layout;
+  };
+  const task=page.locator('#tasks-nav > summary');
+  const menu=page.locator('#task-sections');
+  await grid.locator('.link-panel').first().waitFor();
+  await expectLayout('overview');
+  await task.click();
+  for(const [name,width,height] of [['Канбан',1024,600],['Лента дня',1440,740],['Календарь',740,570],['Создание и редактирование задач',390,844],['Канбан',740,430],['Лента дня',800,330]]){
+   await menu.getByRole('button',{name,exact:true}).click();
+   await page.frameLocator('#tasks-pane').locator('body').waitFor();
+   await page.setViewportSize({width,height});
+   await links.click();
+   await expectLayout(name);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#link-sections [data-id=""]').click();
+  await expectLayout('narrow groups');
+  await menu.getByRole('button',{name:'Канбан',exact:true}).click();
+  await links.click();
+  await expectLayout('narrow groups after Kanban');
+  await page.getByRole('button',{name:'Все ссылки',exact:true}).click();
+  await expectLayout('narrow all links');
+  await page.setViewportSize({width:1280,height:720});
+  await page.locator('#link-sections [data-id=comms]').click();
+  const section=await expectLayout('section');
+  for(const id of ['knowledge-nav','backup-nav']){
+   await page.locator('#'+id).click();
+   await links.click();
+   assert.deepEqual(await expectLayout(id),section);
+  }
+  await page.locator('#link-sections [data-id=""]').click();
+  const groups=await expectLayout('groups');
+  await menu.getByRole('button',{name:'Канбан',exact:true}).click();
+  await links.click();
+  assert.deepEqual(await expectLayout('groups after Kanban'),groups);
+  await page.getByRole('button',{name:'Обзор',exact:true}).click();
+  await menu.getByRole('button',{name:'Канбан',exact:true}).click();
+  await page.setViewportSize({width:1100,height:110});
+  await links.click();
+  await stable();
+  const short=await grid.evaluate(el=>({row:parseFloat(el.style.getPropertyValue('--row-height')),height:el.parentElement.clientHeight,overflow:getComputedStyle(el.parentElement).overflowY}));
+  assert.ok(short.row>=34&&short.overflow==='auto',`Short window must scroll rather than crush the rows: ${JSON.stringify(short)}`);
+ }finally{await browser.close();}
+});
+
 test('All sections shows every visible group and fits their links on one desktop screen',async()=>{
  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
  try {

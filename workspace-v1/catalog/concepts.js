@@ -285,7 +285,8 @@
       options.reduce((a, b) => a.capacity >= b.capacity ? a : b);
     const length = Math.min(total, best.capacity);
     const rows = Math.max(1, Math.ceil(length / best.columns));
-    const rowHeight = Math.max(1, Math.min(maxHeight, Math.floor((height + gap) / rows) - gap));
+    // A shallow pane must scroll, not compress its controls into the chrome.
+    const rowHeight = Math.max(best.height, Math.min(maxHeight, Math.floor((height + gap) / rows) - gap));
     return { ...best, rowHeight };
   }
 
@@ -521,8 +522,8 @@
     paintQuickAccess();
     paintSections();
     paintScope(model);
-    // The rail is shared with Tasks, but a hidden board has no sizes to fit.
-    if ($("#board").hidden) return;
+    // The rail is shared, but never persist a fit from a hidden or zero-width pane.
+    if ($("#board").hidden || !board.clientWidth) return;
     paintMast(model, links);
 
     const grid = $("#board-grid");
@@ -1069,12 +1070,19 @@
     for (const target of [$("#idx"), $("#dock"), $("#sum")]) {
       observer.observe(target, { subtree: true, childList: true, attributes: true });
     }
-    new ResizeObserver(scheduleRender).observe($("#catalog"));
+    // The shelf, masthead and toolbar can resize this pane without a window resize.
+    const layoutObserver = new ResizeObserver(scheduleRender);
+    layoutObserver.observe($("#board-body"));
     document.addEventListener("relief-links-shown", (event) => {
+      resetTilt();
       const { section } = event.detail;
       const overview = state.view === "layout" && !state.section && !state.choice;
       if (section === undefined || (section === "" && overview)) repaint();
       else selectSection(section);
+    });
+    window.addEventListener("pageshow", setViewport);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) setViewport();
     });
     window.addEventListener("resize", setViewport);
     window.visualViewport?.addEventListener("resize", setViewport);
