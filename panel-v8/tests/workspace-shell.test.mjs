@@ -88,12 +88,13 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
       const style=getComputedStyle(el);
       return ['canvas','paper','type','accent'].map(k=>style.getPropertyValue('--'+k).trim());
     });
+    await frame.locator('html[data-theme="light"][data-glass]').waitFor();
     const previous=await palette();
     await appearance.click();
     await page.getByRole('button',{name:'Камень',exact:true}).click();
     const selected=await palette();
     assert.notDeepEqual(selected,previous);
-    await frame.locator('html[data-theme="light"]').waitFor();
+    await frame.locator('html[data-theme="light"]:not([data-glass])').waitFor();
     assert.deepEqual(await frame.locator('html').evaluate(el=>['canvas','paper','type','accent'].map(k=>getComputedStyle(el).getPropertyValue('--relief-'+k).trim())),selected);
     await page.getByRole('button',{name:'Тёмная тема',exact:true}).click();
     await frame.locator('html[data-theme="dark"]').waitFor();
@@ -112,5 +113,68 @@ test('native Relief catalog and Tasks use the same left rail and viewport',async
     await page.getByRole('link',{name:'Вернуться к рабочим данным'}).click();
     await frame.getByRole('button',{name:'Проверка из общего меню',exact:true}).waitFor();
     assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+});
+
+test('Appearance stays in place and reflects changes in the open picker',async()=>{
+  const browser=testWebKit?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+  try {
+    const page=await browser.newPage({viewport:{width:1280,height:720}});
+    await page.route(/^https?:\/\//,route=>route.abort());
+    page.setDefaultTimeout(6000);
+    await page.goto(entry);
+    const trigger=page.getByRole('button',{name:'Оформление',exact:true});
+    const picker=page.getByRole('dialog',{name:'Оформление',exact:true});
+    const theme=id=>picker.locator(`[data-action=theme][data-id=${id}]`);
+    const palette=id=>picker.locator(`[data-action=style][data-id=relief-${id}]`);
+    const anchored=async()=>{
+      const [button,dialog]=await Promise.all([trigger.boundingBox(),picker.boundingBox()]);
+      assert.ok(dialog.y-button.y-button.height>=4 && dialog.y-button.y-button.height<=6);
+      assert.ok(Math.abs(dialog.x+dialog.width-button.x-button.width)<=2);
+      const viewport=page.viewportSize();
+      assert.ok(dialog.x>=0 && dialog.y+dialog.height<=viewport.height);
+    };
+    const pressed=async(selected,previous)=>{
+      assert.equal(await selected.getAttribute('aria-pressed'),'true');
+      assert.equal(await previous.getAttribute('aria-pressed'),'false');
+    };
+    await trigger.click();
+    await anchored();
+    await pressed(theme('light'),theme('dark'));
+    await pressed(palette('opal'),palette('dusk'));
+    assert.equal(await page.locator('body').getAttribute('data-relief'),'opal');
+    const background=button=>button.evaluate(node=>getComputedStyle(node).backgroundColor);
+    assert.notEqual(await background(theme('light')),await background(theme('dark')));
+    assert.notEqual(await background(palette('sage')),await background(palette('plum')));
+    assert.ok((await palette('opal').boundingBox()).height<36);
+    await theme('dark').click();
+    await pressed(theme('dark'),theme('light'));
+    await page.locator('html[data-theme=dark]').waitFor();
+    await palette('stone').click();
+    await pressed(palette('stone'),palette('opal'));
+    await pressed(theme('light'),theme('dark'));
+    await page.keyboard.press('Escape');
+    assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+    assert.equal(await trigger.evaluate(node=>node===document.activeElement),true);
+
+    for(const viewport of [{width:1280,height:720},{width:1100,height:690},{width:1024,height:640},{width:390,height:690}]){
+      await page.setViewportSize(viewport);
+      if(await page.locator('#tasks-pane').isVisible()) await page.locator('#links-nav > summary').click();
+      await page.locator('#board').waitFor();
+      const links=await trigger.boundingBox();
+      await page.locator('#tasks-nav > summary').click();
+      await page.frameLocator('#tasks-pane').getByRole('heading',{name:'Канбан',exact:true}).waitFor();
+      const tasks=await trigger.boundingBox();
+      assert.ok(Math.abs(links.x-tasks.x)<=2 && Math.abs(links.y-tasks.y)<=2,
+        JSON.stringify({viewport,links,tasks}));
+      await trigger.click();
+      await anchored();
+      await pressed(palette('stone'),palette('opal'));
+      await page.keyboard.press('Escape');
+    }
+    await page.reload();
+    await trigger.click();
+    await pressed(palette('stone'),palette('opal'));
+    await pressed(theme('light'),theme('dark'));
   } finally { await browser.close(); }
 });

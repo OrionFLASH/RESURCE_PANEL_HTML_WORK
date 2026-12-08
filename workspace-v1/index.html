@@ -16,8 +16,8 @@
 <link rel="stylesheet" href="catalog/concepts.css?v=5">
 <link rel="stylesheet" href="catalog/directions.css">
 <link rel="stylesheet" href="catalog/variations.css?v=2">
-<link rel="stylesheet" href="catalog/relief.css?v=2">
-<link rel="stylesheet" href="shell/relief-workspace.css?v=5">
+<link rel="stylesheet" href="catalog/relief.css?v=3">
+<link rel="stylesheet" href="shell/relief-workspace.css?v=6">
 <link rel="stylesheet" href="knowledge/knowledge.css?v=3">
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
@@ -29,9 +29,6 @@
   <header class="gallery">
     <h1 class="relief-brand">Маршруты · Рельеф</h1>
     <span id="subt" hidden></span>
-    <button id="relief-switch" class="control" type="button" data-menu="relief" aria-haspopup="dialog" aria-label="Оформление">
-      <span data-icon="layers"></span><span id="relief-name" class="wide-label">Стиль</span><span class="relief-chevron" aria-hidden="true">⌄</span>
-    </button>
     <div class="omni" id="omni">
       <span id="sIc"></span>
       <label for="q" class="sr">Поиск по ссылкам</label>
@@ -65,6 +62,9 @@
     <div class="task-header-context" hidden><h2 id="task-header-title"></h2><span id="task-header-mode"></span></div>
     <p id="task-header-hint" hidden></p>
     <div class="task-header-tools" hidden><button class="control" type="button" data-task-command="quick">Быстрая задача</button><button class="control" type="button" data-task-command="help">Подсказки</button><button class="control" type="button" data-task-command="legend" aria-haspopup="dialog">Легенда</button><button class="control" type="button" data-task-command="contacts">Контакты</button><a class="control" id="task-demo-toggle" href="index.html?mode=demo#demo">Включить деморежим</a><output id="task-mode-status" class="sr" aria-live="polite">Рабочие данные</output></div>
+    <button id="relief-switch" class="control" type="button" data-menu="relief" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" aria-label="Оформление">
+      <span data-icon="layers"></span><span id="relief-name" class="wide-label">Стиль</span><span class="relief-chevron" aria-hidden="true">⌄</span>
+    </button>
   </header>
   <div class="catalog-bar">
     <nav id="views" aria-label="Подборки"></nav>
@@ -303,7 +303,7 @@
 <script src="data/display-settings.js"></script>
 <script src="catalog/display-settings.js?v=2"></script>
 <script src="catalog/panel.js?v=6"></script>
-<script src="catalog/concepts.js?v=9"></script>
+<script src="catalog/concepts.js?v=10"></script>
 <script src="catalog/editor-pages.js"></script>
 <script src="data/notes-data.js"></script>
 <script src="contacts/contacts.js?v=5"></script>

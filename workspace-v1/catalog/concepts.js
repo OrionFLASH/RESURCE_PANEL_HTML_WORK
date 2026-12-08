@@ -36,7 +36,7 @@
   ];
 
   function resolveStyle() {
-    const preferredStyle = production ? appearance.get("style", "") : location.hash.slice(1);
+    const preferredStyle = production ? appearance.get("style", "relief-opal") : location.hash.slice(1);
     return reliefStyles.find(({ id }) => id === preferredStyle) || reliefStyles[0];
   }
 
@@ -334,9 +334,12 @@
     const animate = item.kind === "panel" || sample ? " data-effect-target" : "";
     const examples = sample && item.links?.slice(0, 2).map((link) => link.title).join(" · ");
     const label = '<span class="choice-name">' + esc(item.label) + "</span>";
+    const preview = item.preview ? ' data-preview-palette="' + esc(item.preview.key) +
+      '" data-preview-tone="' + item.tone + '"' + (item.preview.glass ? " data-preview-glass" : "") : "";
+    const check = item.preview ? '<span class="palette-check" aria-hidden="true">✓</span>' : "";
     return '<button class="' + (asMenu ? "menu-option" : "choice") + '" type="button"' + attr + stateAttr +
-      disabled + animate + ">" + icon + (examples ? '<span class="route-copy">' + label +
-        '<span class="route-sample">' + esc(examples) + "</span></span>" : label) + size + "</button>";
+      disabled + animate + preview + ">" + icon + (examples ? '<span class="route-copy">' + label +
+        '<span class="route-sample">' + esc(examples) + "</span></span>" : label) + size + check + "</button>";
   }
 
   function gridItem(item, previewLimit) {
@@ -660,6 +663,7 @@
     paintTheme();
     window.RP.theme.paint();
     repaint();
+    if (state.menu === "relief") paintMenu();
   }
 
   function codeSetting() {
@@ -687,8 +691,9 @@
   }
 
   function paletteOptions() {
-    return reliefStyles.map(({ id, label, icon }) => choiceItem({
-      id, label, icon, action: "style", pressed: state.style.id === id
+    return reliefStyles.map((style) => choiceItem({
+      ...style, action: "style", pressed: state.style.id === style.id,
+      preview: style, tone: style.dark === false ? "light" : "dark"
     }, true));
   }
 
@@ -710,7 +715,7 @@
     switch (state.menu) {
       case "relief": return $("#tasks-pane") ? [
         ...[["light","Светлая тема","sun"],["dark","Тёмная тема","moon"]].map(([id,label,icon])=>
-          choiceItem({id,label,icon,action:"theme",pressed:RP.theme.get()===id},true)),
+          choiceItem({id,label,icon,action:"theme",pressed:RP.theme.get()===id,preview:state.style,tone:id},true)),
         ...paletteOptions()
       ] : paletteOptions();
       case "sections":
@@ -751,6 +756,14 @@
     if (state.menu === "legend") paintMarkings();
     if (grid.hidden) return;
     const entries = menuContents();
+    if (state.menu === "relief" && $("#tasks-pane")) {
+      setContent(grid, entries.join(""));
+      const anchor = $("#relief-switch").getBoundingClientRect();
+      const left = Math.max(6, anchor.right - menu.offsetWidth);
+      menu.style.setProperty("--appearance-left", left + "px");
+      menu.style.setProperty("--appearance-top", (anchor.bottom + 5) + "px");
+      return;
+    }
     const main = $("#menu-main");
     const width = main.clientWidth;
     const height = main.clientHeight;
@@ -777,8 +790,11 @@
     state.menu = name;
     state.menuPage = 0;
     const menu = $("#menu");
+    const trigger = $("#relief-switch");
+    if (name === "relief") trigger.setAttribute("aria-expanded", "true");
     ui.openLayer(menu, { focus: $("#menu-close"), onClose: () => {
       state.menu = "";
+      trigger.setAttribute("aria-expanded", "false");
       state.settingsChild = false;
       $("#effect-demo").classList.remove("effect-playing");
       resetTilt();
