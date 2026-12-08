@@ -305,8 +305,10 @@ test('Demo buttons reflect stage status and completed context is read-only on th
     const active=ticket('active','archive-0-2');
     await active.locator('[data-work-op=pause][data-work-primary]').waitFor();
     assert.equal(await active.locator('[data-work-op=start]').count(),0);
-    await ticket('active','archive-0-4').getByRole('button',{name:'Начать учёт времени',exact:true}).waitFor();
-    await ticket('ready','demo-2').locator('[data-work-op=start][data-work-primary]').waitFor();
+    for(const card of [ticket('active','archive-0-4'),ticket('ready','demo-2')]){
+      await card.getByRole('button',{name:'Добавить этап',exact:true}).waitFor();
+      assert.equal(await card.locator('[data-work-stage]').count(),0);
+    }
     const paused=ticket('waiting','stage-demo-3-0');
     await paused.getByRole('button',{name:'Продолжить',exact:true}).waitFor();
     await paused.getByRole('button',{name:'Вернуть этап в начало',exact:true}).waitFor();

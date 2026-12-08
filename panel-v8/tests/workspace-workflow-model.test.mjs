@@ -1,6 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import W from '../../workspace-v1/tasks/work-model.js';
+import M from '../../workspace-v1/tasks/model.js';
+const W=M.work;
+
+test('Stage-free tasks become ready by task start date, but only an explicit stage can start work',()=>{
+  const W=M.work, now=new Date(2026,11,7,12).getTime(), today=W.dateKey(new Date(now));
+  const quick=M.task({title:'Quick',stageWorkflow:true},now);
+  assert.deepEqual(W.items(quick),[]);
+  assert.deepEqual(W.lanes(quick,today,now),['inbox']);
+  assert.equal(W.action([quick],quick,'main','start',now),false);
+  assert.deepEqual(W.lanes({...quick,startDate:today},today,now),['ready']);
+  assert.deepEqual(W.lanes({...quick,startDate:'2026-12-08'},today,now),['inbox']);
+  const stage=W.add(quick,'Manual');
+  assert.deepEqual(W.lanes(quick,today,now),['inbox']);
+  assert.equal(W.action([quick],quick,stage.id,'start',now),true);
+  assert.deepEqual(W.lanes(quick,today,now),['active']);
+});
 
 const today='2026-12-07';
 const stage=(id,status,sessions=[])=>({id,title:id,status,sessions});

@@ -153,9 +153,9 @@ function validateManifest(manifest) {
 const terminal = status => status === 'done' || status === 'cancelled';
 function closedTask(task) {
   if (!object(task)) return false;
-  // Same managed flag as work-model.js; an absent workflow is virtually ready.
+  // Match work-model.js: an empty managed workflow is not closed.
   if (task.stageWorkflow !== true && !task.startDate && !task.workStages) return terminal(task.stage);
-  return Array.isArray(task.workStages) && task.workStages.every(stage => object(stage) && terminal(stage.status));
+  return Array.isArray(task.workStages) && task.workStages.length > 0 && task.workStages.every(stage => object(stage) && terminal(stage.status));
 }
 
 function splitParts(data) {

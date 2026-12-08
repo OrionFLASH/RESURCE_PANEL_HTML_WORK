@@ -158,12 +158,13 @@ for (const engine of Object.keys(engines)) {
     const done = {id:'done',stage:'done',workStages:[{id:'work',status:'done',sessions:[{start:1,end:2}]}]};
     const waiting = {id:'waiting',stage:'done',workStages:[{id:'wait',status:'paused',sessions:[]}]};
     const cancelled = {id:'cancelled',stage:'cancelled'};
-    const ordered = [done, waiting, cancelled];
+    const empty = {id:'empty',stage:'inbox',stageWorkflow:true,workStages:[]};
+    const ordered = [done, waiting, cancelled, empty];
     const changes = {tasks:{version:1,projects:['Project'],contacts:[{id:'person'}],tasks:ordered},links:{links:[]},settings:{theme:'light'}};
     const first = await json(await api(server,'state',{method:'PUT',body:{revision:0,changes}}));
     const one = await readJson(manifestPath(disk));
     assert.equal(one.version,2);
-    assert.deepEqual(await readPart(disk,one,'tasks-active'),[waiting]);
+    assert.deepEqual(await readPart(disk,one,'tasks-active'),[waiting,empty]);
     assert.deepEqual(await readPart(disk,one,'tasks-closed'),[done,cancelled]);
     assert.deepEqual(await readPart(disk,one,'contacts'),changes.tasks.contacts);
     assert.deepEqual(first.data.tasks.tasks,ordered);

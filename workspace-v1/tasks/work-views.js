@@ -31,13 +31,12 @@
   const controlLegend=[
     ['add','Добавить этап','Создаёт этап с описанием и планом начала. Старт запускается вручную.','M12 5v14M5 12h14'],
     ['start','В работу','Запускает учёт времени. Подсвечивается в «К работе» и при продолжении после паузы.','m8 5 12 7-12 7z'],
-    ['track','Начать учёт времени','Запускает таймер в старой карточке, уже переведённой в работу вручную.','M9 2h6m-3 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm-2 4 5 4-5 4z'],
     ['pause','Пауза','Подсвечивается, пока таймер работает. Приостанавливает учёт времени.','M9 5v14m6-14v14'],
     ['request','Запросить данные','Приостанавливает этап и записывает, от кого ждём ответ.','M3 5h18v14H3zM3 6l9 7 9-7'],
     ['finish','Завершить','Предлагает записать краткий итог, затем закрывает этап и сохраняет фактическое время.','m5 12 4 4L19 6'],
     ['cancel','Отменить','Отменяет этап с сохранением учтённого времени.','M6 6l12 12M18 6 6 18'],
     ['delete-stage','Удалить этап','Удаляет этап вместе с его фактическим временем. В редакторе применяется при сохранении задачи.','M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7'],
-    ['edit','Настроить','Открывает план, срок, ссылки и фактическое время.','m5 15 10-10 4 4L9 19H5zm8-8 4 4'],
+    ['edit','Настроить','Открывает план начала, описание, ссылки и фактическое время.','m5 15 10-10 4 4L9 19H5zm8-8 4 4'],
     ['correct','Изменить время','Открывает фактический интервал для исправления.','M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'],
     ['reset-stage','Вернуть этап в начало','Сбрасывает фактическое время и ожидание этапа.','M3 11a9 9 0 1 1 3 7M3 4v7h7'],
     ['reset-task','Вернуть задачу в начало','Сбрасывает работу по всем этапам и пересчитывает стадию по плану.','M3 11a9 9 0 1 1 3 7M3 4v7h7m5 3h5']
@@ -62,14 +61,15 @@
   }
   function panel(t,mode='detail',expanded=false,lane='',people=[],saved=true){
     const id=esc(t.id), compact=mode==='board', editable=mode==='editor', now=Date.now();
-    const all=saved||t.workStages?W.items(t):[], today=W.dateKey(new Date(now));
+    const all=W.items(t), today=W.dateKey(new Date(now));
     const started=all.some(s=>s.sessions.length);
     const projected=compact&&W.managed(t);
     const isContext=s=>projected&&W.stageLane(t,s,today,started,now)!==lane;
     const running=all.some(s=>!isContext(s)&&s.status==='running');
     const folders=compact?W.lanes(t,today,now):[];
     const begin=saved&&!t.workStages&&(t.stage==='ready'||t.stage==='inbox')
-      ?`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}">${control('add',compact,undefined,'','begin')}</div>`:'';
+      ?`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}">${control('add',false,undefined,'','begin')}</div>`:'';
+    if(compact&&!all.length)return begin||`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}">${control('add',false)}</div>`;
     const actionSet={
       ready:['start','finish','cancel'],
       running:['pause','request','finish','cancel'],
@@ -80,12 +80,10 @@
     function stageRow(s){
       const key=esc(s.id);
       const context=isContext(s);
-      const manualActive=s.status==='ready'&&!W.managed(t)&&t.stage==='active';
-      const preferred={running:'pause',paused:'start',ready:!manualActive&&(!compact||lane==='ready')?'start':''}[s.status];
+      const preferred={running:'pause',paused:'start',ready:(!compact||lane==='ready')?'start':''}[s.status];
       const buttons=saved?[...actionSet[s.status]]:[];
       if(saved&&W.canResetStage(s))buttons.push('reset-stage');
       const stageControls=buttons.map(op=>{
-        if(op==='start'&&manualActive)return control('track',compact,undefined,'','start');
         const label=op==='start'?{done:'Вернуть в работу',cancelled:'Вернуть в работу',paused:'Продолжить'}[s.status]:undefined;
         return control(op,compact,label,op===preferred?'data-work-primary':'');
       }).join('');
@@ -96,7 +94,7 @@
       const outcome=!compact&&s.outcome?`<p class="work-hint"><strong>Итог этапа:</strong> <span>${esc(s.outcome)}</span></p>`:'';
       const remove=(compact||editable)&&t.workStages?control('delete-stage',compact):'';
       const actions=context?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}${remove}</div>`;
-      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status,manualActive?'Таймер не запущен':W.statuses[s.status])}${clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
+      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status)}${clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
     }
     const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}
       ${!compact&&W.allFinished(t)?'<p class="work-hint"><strong>Все этапы завершены</strong></p>':''}

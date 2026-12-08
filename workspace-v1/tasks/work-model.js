@@ -1,7 +1,7 @@
 (function(root){
   'use strict';
   const statuses={ready:'Не начат',running:'В работе',paused:'На паузе',done:'Завершён',cancelled:'Отменён'};
-  const items=t=>t.workStages||[{id:'main',title:'Работа по задаче',status:'ready',sessions:[]}];
+  const items=t=>t.workStages||[];
   const allFinished=t=>Boolean(t.workStages?.length&&t.workStages.every(stage=>stage.status==='done'));
   const maxOutcome=1000, maxDescription=1000;
   const validDescription=value=>typeof value==='string'&&value.length<=maxDescription;
@@ -15,7 +15,7 @@
   function startDelay(t,today){
     if(!t.startDate||t.startDate>=today)return 0;
     const stages=items(t);
-    if(!stages.some(s=>s.status==='ready')||stages.some(s=>s.sessions.length||!['ready','cancelled'].includes(s.status)))return 0;
+    if((stages.length&&!stages.some(s=>s.status==='ready'))||stages.some(s=>s.sessions.length||!['ready','cancelled'].includes(s.status)))return 0;
     return (Date.parse(today)-Date.parse(t.startDate))/86400000;
   }
   function stageLane(t,s,today,started=items(t).some(x=>x.sessions.length),now=Date.now()){

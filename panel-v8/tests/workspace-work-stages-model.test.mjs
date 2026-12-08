@@ -39,16 +39,16 @@ test('Stage sessions pause, resume and switch without double-counting or moving 
   const a=M.task({title:'First',due:'2026-12-09',startDate:'2026-12-07'},at(8));
   const b=M.task({title:'Second'},at(8));
   const W=M.work;
-  assert.equal(W.items(a)[0].title,'Работа по задаче');
-  W.action([a,b],a,'main','start',at(9));
-  W.action([a,b],a,'main','pause',at(9,20));
-  W.action([a,b],a,'main','start',at(9,40));
-  W.action([a,b],b,'main','start',at(10));
+  const first=W.add(a,'First stage'), second=W.add(b,'Second stage');
+  W.action([a,b],a,first.id,'start',at(9));
+  W.action([a,b],a,first.id,'pause',at(9,20));
+  W.action([a,b],a,first.id,'start',at(9,40));
+  W.action([a,b],b,second.id,'start',at(10));
   assert.equal(W.items(a)[0].status,'paused');
   assert.equal(W.elapsed(W.items(a)[0],at(11)),40*60000);
   assert.equal(a.due,'2026-12-09');
   assert.equal(a.stage,'inbox');
-  W.action([a,b],b,'main','cancel',at(10,10));
+  W.action([a,b],b,second.id,'cancel',at(10,10));
   assert.equal(W.elapsed(W.items(b)[0],at(11)),10*60000);
   const data=M.decode(M.encode(snapshot([a,b])));
   assert.deepEqual(data.tasks,[a,b]);
@@ -57,12 +57,13 @@ test('Stage sessions pause, resume and switch without double-counting or moving 
 
 test('Sessions split at local midnight and overlapping timers are rejected',()=>{
   const W=M.work, a=M.task({title:'A'},at(8)), b=M.task({title:'B'},at(8));
-  W.action([a],a,'main','start',at(23,50));
+  const first=W.add(a,'First stage'), second=W.add(b,'Second stage');
+  W.action([a],a,first.id,'start',at(23,50));
   const end=new Date(2026,11,8,0,10).getTime();
-  W.action([a],a,'main','finish',end);
+  W.action([a],a,first.id,'finish',end);
   assert.deepEqual([...W.byDay([a],end)].map(([date,rows])=>[date,rows[0].end-rows[0].start]),[['2026-12-07',600000],['2026-12-08',600000]]);
-  W.action([b],b,'main','start',at(23,59));
+  W.action([b],b,second.id,'start',at(23,59));
   assert.throws(()=>M.decode(M.encode(snapshot([a,b]))));
-  assert.equal(W.correct([a],a,'main',0,at(23,45),end,end),true);
+  assert.equal(W.correct([a],a,first.id,0,at(23,45),end,end),true);
   assert.equal(W.elapsed(W.items(a)[0],end),25*60000);
 });

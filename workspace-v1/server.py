@@ -162,8 +162,8 @@ def closed_task(task):
     stages = task.get('workStages')
     if not (task.get('stageWorkflow') is True or js_truthy(task.get('startDate')) or js_truthy(stages)):
         return task.get('stage') in terminal
-    # An explicit empty stage list is terminal; a virtual ready stage is not.
-    return isinstance(stages, list) and all(isinstance(stage, dict) and stage.get('status') in terminal for stage in stages)
+    # Match work-model.js: an empty managed workflow is not closed.
+    return isinstance(stages, list) and len(stages) > 0 and all(isinstance(stage, dict) and stage.get('status') in terminal for stage in stages)
 
 
 def split_data(data):
