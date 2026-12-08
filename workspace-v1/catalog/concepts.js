@@ -302,7 +302,7 @@
       const height = profile.size === "tall" ? 174 : profile.size === "compact" ? 160 : 168;
       return {
         presets: [{ width: profile.columns === 4 ? 215 : 255, height }, { width: 149, height }],
-        max: 560,
+        max: Infinity,
         columns: profile.columns, flow: "row"
       };
     }
@@ -323,7 +323,7 @@
       const rows = sizes.reduce((sum, size) => sum + Math.ceil(size / columns), 0);
       const reserved = sizes.length * (frame + heading + headingGap) +
         Math.max(0, rows - sizes.length) * tileGap + Math.max(0, sizes.length - 1) * groupGap;
-      const rowHeight = Math.max(minRow, Math.min(68, Math.floor((height - reserved) / (rows || 1))));
+      const rowHeight = Math.max(minRow, Math.floor((height - reserved) / (rows || 1)));
       return {columns, capacity: Math.max(1, total), rowHeight};
     }
     const minRow=22, maxRow=39, minWidth=width<520?112:108;
@@ -1110,9 +1110,10 @@
     document.addEventListener("relief-links-shown", (event) => {
       resetTilt();
       const { section } = event.detail;
-      const overview = state.view === "layout" && !state.section && !state.choice;
-      if (section === undefined || (section === "" && overview)) repaint();
-      else selectSection(section);
+      // Returning via the catalog root is navigation, not a change of layout.
+      // Once the catalog is open, the same rail button explicitly selects grouped sections.
+      if (section) selectSection(section);
+      else repaint();
       checkOnOpen();
     });
     window.addEventListener("pageshow", setViewport);

@@ -1,10 +1,77 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cp,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createInterface} from 'node:readline';
 import {tmpdir} from 'node:os';
 import {join,relative} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
+
+test('Catalog preserves the selected layout across panes and fits tall route and section views',async t=>{
+ const source=fileURLToPath(new URL('../../workspace-v1/',import.meta.url));
+ const site=await mkdtemp(join(tmpdir(),'catalog-switch-'));
+ const excluded=new Set(['navigator-data','.navigator-data','__pycache__']);
+ await cp(source,site,{recursive:true,filter:path=>{
+  const [dir,file]=relative(source,path).split(/[/\\]/);
+  return !excluded.has(dir)&&!dir.startsWith('_node-probe-')&&(dir!=='data'||!file||file==='demo-data.js');
+ }});
+ const child=spawn(process.execPath,[join(site,'server.cjs'),'0'],{stdio:['ignore','pipe','pipe']});
+ const closed=once(child,'close');
+ t.after(async()=>{child.kill();await closed;await rm(site,{recursive:true,force:true});});
+ const [line]=await Promise.race([once(createInterface({input:child.stdout}),'line'),closed.then(()=>{throw Error('Server exited before launch');})]);
+ const url=new URL(line.replace(/^OPEN /,''));
+ const {token}=JSON.parse(await readFile(join(site,'navigator-data/runtime.json'),'utf8'));
+ const sections=Array.from({length:6},(_,i)=>({id:`fixture-${i}`,name:`Раздел ${i+1}`,icon:'layers'}));
+ const routeIds=['chat','h-prom-a','kap-prom','dpm','acc-a'];
+ const links=sections.flatMap((section,i)=>Array.from({length:8},(_,j)=>({id:j===0&&routeIds[i]?routeIds[i]:`fixture-${i}-${j}`,section:section.id,title:`Проверочная ссылка ${i+1}.${j+1}`,url:`https://example.invalid/${i}/${j}`,env:'PROM',seg:'ALPHA'})));
+ const seed=await fetch(new URL('/__navigator/state',url),{method:'PUT',headers:{Origin:url.origin,'X-Navigator-Token':token,'Content-Type':'application/json'},body:JSON.stringify({revision:0,changes:{links:{sections,links},settings:{format:'relief-display-settings-v1',values:{style:'relief-opal',rp_groups:[]}}}})});
+ assert.equal(seed.status,200);
+ const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+ try{
+  const context=await browser.newContext({viewport:{width:2300,height:1460}});
+  const page=await context.newPage();
+  page.setDefaultTimeout(6000);
+  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
+  await page.route(/^https?:\/\//,route=>new URL(route.request().url()).origin===url.origin?route.continue():route.abort());
+  await page.goto(url.href);
+  const grid=page.locator('#board-grid'), allSections=page.locator('#link-sections [data-id=""]');
+  await grid.locator('.link-panel').first().waitFor();
+  const expectFill=async style=>{
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const metric=await grid.evaluate(el=>({style:el.dataset.style,height:el.offsetHeight,pane:el.parentElement.clientHeight,scroll:el.parentElement.scrollHeight}));
+   assert.equal(metric.style,style);
+   assert.ok(metric.pane-metric.height<=8&&metric.scroll<=metric.pane+1,JSON.stringify(metric));
+  };
+  await page.getByRole('button',{name:'Все ссылки',exact:true}).click();
+  await page.locator('#knowledge-nav').click();
+  await allSections.click();
+  assert.equal(await page.getByRole('button',{name:'Все ссылки',exact:true}).getAttribute('aria-pressed'),'true','Return via catalog root must not replace All links with grouped sections');
+  await page.getByRole('button',{name:'Обзор',exact:true}).click();
+  await expectFill('routes');
+  const other=await context.newPage();
+  try{
+   await other.goto('about:blank');await other.bringToFront();
+   await page.bringToFront();await expectFill('routes');
+  }finally{await other.close();}
+  await page.locator('#tasks-nav > summary').click();
+  await allSections.click();
+  await expectFill('routes');
+  await allSections.click();
+  await expectFill('sections');
+  for(const selector of ['#tasks-nav > summary','#backup-nav','#knowledge-nav']){
+   await page.locator(selector).click();
+   await allSections.click();
+   await expectFill('sections');
+  }
+  await page.setViewportSize({width:390,height:520});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const narrow=await grid.evaluate(el=>({style:el.dataset.style,scroll:el.parentElement.scrollHeight,pane:el.parentElement.clientHeight,horizontal:el.parentElement.scrollWidth-el.parentElement.clientWidth,row:el.querySelector('[data-catalog-link]').offsetHeight}));
+  assert.equal(narrow.style,'sections');
+  assert.ok(narrow.scroll>narrow.pane&&narrow.horizontal<=1&&narrow.row>=34,JSON.stringify(narrow));
+ }finally{await browser.close();}
+});
 
 test('Catalog refits after returning from tasks, notes, and backups at a changed viewport',async()=>{
  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
