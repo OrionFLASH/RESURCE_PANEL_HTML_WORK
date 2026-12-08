@@ -53,10 +53,11 @@ body[data-view=timeline] #search { min-width:0; max-width:100%; }
 .timeline-actual-heading,.timeline-actual-metrics,.timeline-actual-task-status { display:flex; align-items:center; gap:3px 5px; min-width:0; }
 .timeline-actual-heading,.timeline-actual-metrics { column-gap:min(5px,5%); }
 .timeline-actual-heading strong { flex:1; }
-.timeline-actual-content :is(strong,.task-title,.badge,.timeline-actual-status) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.timeline-actual-content :is(strong,.task-title,.badge,.timeline-actual-status,.work-status-badge) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .timeline-actual-content time { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .timeline-actual-duration { min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:700; }
 .timeline-actual-metrics .timeline-actual-duration { order:-1; }
+.timeline-actual-metrics .work-status-badge { flex:0 1 auto; }
 .timeline-actual-metrics time[title="Фактический интервал"] { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .timeline-actual-task-status { flex-wrap:wrap; }
 .timeline-actual-task-status .badge { max-width:100%; margin:0; padding:0 3px; font-size:.66rem; line-height:1.15; }

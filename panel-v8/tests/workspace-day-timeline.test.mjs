@@ -77,6 +77,19 @@ test('Long task titles and stage labels stay inside their own halves of short ti
   workStages:[{id:'main',title:`Длинное название этапа ${i} с пояснениями`,status:'done',sessions:[{start:at(today,'09:00')+i*60000,end:at(today,'09:00')+(i+1)*60000}]}]
 }))}}));
 
+test('Work-stage status badges keep semantic icons, labels, and muted context styling',()=>run(async(page,app)=>{
+  await timeline(page,app);
+  const card=daySection(app,today).locator('.timeline-actual-slot').first();
+  const badge=card.locator('[data-work-status-badge="done"]');
+  assert.equal(await badge.getAttribute('role'),'img');
+  assert.equal(await badge.getAttribute('aria-label'),'Завершён');
+  assert.equal(await badge.locator('svg[aria-hidden="true"] path').count(),1);
+  await nav(page,'board').click();
+  const ticket=app.locator('.lane[data-stage="done"] .ticket').filter({hasText:'Рабочая задача'}).first();
+  await ticket.locator('[data-work-status-badge="done"]').waitFor();
+  assert.equal(await ticket.locator('[data-work-status-badge="done"]').getAttribute('role'),'img');
+},{data:snapshot}));
+
 test('Both days share folded hours, including tomorrow’s late stage and the empty-day fallback',()=>run(async(page,app)=>{
   await timeline(page,app);
   const pair=app.locator('[data-pair-active]');
