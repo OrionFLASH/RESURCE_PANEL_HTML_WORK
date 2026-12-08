@@ -711,7 +711,7 @@
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 12 6-6a4 4 0 0 1 6 6l-9 9a5 5 0 0 1-7-7l9-9m-5 7a2 2 0 0 0 3 3l6-6"/></svg>
             <span>Прикрепить файлы</span><small>или перетащите сюда</small><input class="sr" id="add-files" type="file" aria-label="Прикрепить файлы" multiple>
           </label>
-          <small>Скриншоты: Ctrl/⌘+V. Outlook .msg: письмо и доступные вложения. До 5 МБ на файл.</small><div id="files"></div>
+          <small>Скриншоты: Ctrl/⌘+V. Outlook .msg и .eml: текст и оригинал письма. До 5 МБ на файл.</small><div id="files"></div>
         </section>
       </div>
       <div class="editor-column">
@@ -881,14 +881,14 @@
         if(f.size>5*1024*1024 || draft.files.length>=120) { alert('Превышен лимит файла или количества вложений.'); continue; }
         try {
           const bytes=new Uint8Array(await f.arrayBuffer()); if(token!==generation) return;
-          const isMsg=/\.msg$/i.test(f.name), item=rawFile(f.name,f.type,bytes,isMsg?'mail':undefined);
-          const imported=isMsg ? await parseMail(bytes) : null;
+          const isMail=/\.(?:msg|eml)$/i.test(f.name), item=rawFile(f.name,f.type,bytes,isMail?'mail':undefined);
+          const imported=isMail ? await parseMail(bytes) : null;
           if(token!==generation) return;
           if(imported) {
             item.mail=imported.mail;
             const source=$('#task-form [name="source"]'); source.value='mail';
             const title=$('#task-form [name="title"]');
-            if(!title.value) title.value=item.mail.subject || (quickImport?f.name.replace(/\.msg$/i,'').slice(0,180):'');
+            if(!title.value) title.value=item.mail.subject || (quickImport?f.name.replace(/\.(?:msg|eml)$/i,'').slice(0,180):'');
             importTeam(imported.people);
             const available=Math.max(0,119-draft.files.length);
             draft.files.push(item,...imported.extracted.slice(0,available));
@@ -1318,7 +1318,7 @@
     }
     if(x.id==='outlook-file' && x.files[0]) {
       const file=x.files[0]; x.value='';
-      if(!/\.msg$/i.test(file.name)) { alert('Выберите сообщение Outlook с расширением .msg.'); return; }
+      if(!/\.(?:msg|eml)$/i.test(file.name)) { alert('Выберите сообщение Outlook с расширением .msg или .eml.'); return; }
       if(view!=='editor'&&dirtyEditor()) {openTask();alert('Открыт черновик. Импортируйте письмо повторно, чтобы добавить его в эту задачу.');return;}
       if(view!=='editor') openTask();
       await addFiles([file],{quickImport:true});

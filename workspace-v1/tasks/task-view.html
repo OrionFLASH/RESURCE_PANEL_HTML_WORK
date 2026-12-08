@@ -31,9 +31,9 @@
 <script defer src="statistics.js?v=12"></script>
 <script defer src="mixed.js"></script>
 <script defer src="msg-reader.js"></script>
-<script defer src="msg-encoding.js?v=1"></script>
+<script defer src="msg-encoding.js?v=2"></script>
 <script defer src="board-filters.js?v=9"></script>
-<script defer src="workbench.js?v=50"></script>
+<script defer src="workbench.js?v=51"></script>
 <script defer src="../pencil/context.js?v=7"></script>
 </head>
 <body data-task-document>
@@ -42,8 +42,8 @@
 <h1 id="view-title" class="sr"></h1>
 <div id="work-active"></div>
 <div class="workspace-command-row">
-<div id="quick" class="toolbar"><button class="primary" type="button" data-action="new">+ Новая задача</button><button type="button" data-action="outlook" data-hover-hint="Открыть редактор задачи и приложить письмо Outlook .msg">Из Outlook .msg</button></div>
-<input id="outlook-file" aria-label="Файл Outlook" type="file" accept=".msg,application/vnd.ms-outlook" hidden>
+<div id="quick" class="toolbar"><button class="primary" type="button" data-action="new">+ Новая задача</button><button type="button" data-action="outlook" data-hover-hint="Открыть редактор задачи и приложить письмо Outlook (.msg или .eml)">Из Outlook</button></div>
+<input id="outlook-file" aria-label="Файл Outlook" type="file" accept=".msg,.eml,application/vnd.ms-outlook,message/rfc822" hidden>
 <div class="workspace-controls"><div class="filters"><label>Поиск <input id="search" data-hover-hint="Поиск по задачам, участникам и тексту поручений" type="search" placeholder="Задача или человек"></label><label id="stage-control">Стадия <select id="stage-filter" data-hover-hint="Показать задачи только на выбранной стадии" aria-label="Стадия"></select></label><button id="board-filter-button" type="button" hidden aria-label="Фильтры задач" aria-haspopup="dialog" aria-controls="task-filters" aria-expanded="false"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9.5 8v4l-3 1V8z"/></svg> Фильтры <b></b></button><button id="board-done" type="button" data-board-lane="done" aria-pressed="false" hidden>Готово</button><button id="board-cancelled" type="button" data-board-lane="cancelled" aria-pressed="false" hidden>Отменено</button><button data-action="clear">Сбросить</button><output id="count"></output></div><div id="board-filter-chips" aria-label="Выбранные фильтры задач" hidden></div><div id="calendar-nav" hidden></div></div>
 </div>
 

@@ -1,16 +1,22 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('../../node_modules/playwright');
 const rowLabel={sent:'Кому отправлено',wait:'От кого ждём'};
 
-async function withWorkspace(run,{demo=false,hashDemo=false}={}) {
+async function withWorkspace(run,{demo=false,hashDemo=false,origin}={}) {
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try {
     const page=await browser.newPage({viewport:{width:1440,height:950}});
     page.setDefaultTimeout(5000);
     const errors=[]; page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(new URL(`../../workspace-v1/index.html${hashDemo?'#demo':demo?'?mode=demo#demo':'#tasks'}`,import.meta.url).href);
+    const entry=origin?new URL('/',origin):new URL('../../workspace-v1/index.html',import.meta.url);
+    if(demo)entry.search='?mode=demo';
+    entry.hash=demo||hashDemo?'#demo':'#tasks';
+    if(origin)await page.route(/^https?:\/\//,route=>new URL(route.request().url()).origin===entry.origin?route.continue():route.abort());
+    await page.goto(entry.href);
     const app=page.frameLocator('#tasks-pane'), nav=page.locator('#task-sections');
     const menu=name=>nav.getByRole('button',{name,exact:true}).click();
     await app.locator('#count').waitFor();
@@ -162,6 +168,45 @@ test('Outlook imports add unique matching senders without replacing a manual sel
   await app.getByRole('button',{name:'Проверка импорта Outlook',exact:true}).click();
   assert.match(await preview(app).innerText(),/Мария Лебедева, Анна Морозова, Илья Волков/);
 },{demo:true}));
+
+test('Outlook imports folded MIME headers and decodes the text part even under a .msg extension',()=>withWorkspace(async({app})=>{
+  const title='Проверка отчёта';
+  const b64=value=>Buffer.from(value).toString('base64');
+  const buffer=Buffer.from([
+    `Subject: =?UTF-8?B?${b64('Проверка ')}?=`, ` =?UTF-8?B?${b64('отчёта')}?=`,
+    'From: =?windows-1251?Q?=C0=ED=ED=E0?= <anna@example.test>',
+    'To: Test <test@example.test>', 'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="mail;part"', '',
+    '--mail;part', 'Content-Type: text/plain; charset=windows-1251', 'Content-Transfer-Encoding: quoted-printable', '',
+    '=CF=F0=E8=E2=E5=F2,=', ' =EC=E8=F0!', '--mail;part', 'Content-Type: text/html; charset=utf-8', '',
+    '<p>HTML alternative</p>', '--mail;part--', ''
+  ].join('\r\n'));
+  await app.locator('#outlook-file').setInputFiles({name:'mime.msg',mimeType:'application/vnd.ms-outlook',buffer});
+  await app.locator('#mail-import-summary').waitFor();
+  assert.equal(await app.locator('#task-form [name=title]').inputValue(),title);
+  assert.equal(await app.locator('#task-form [name=context]').inputValue(),'Привет, мир!');
+  await app.locator('#files details summary').click();
+  assert.match(await app.locator('#files details > p').first().textContent(),/Анна · anna@example\.test/);
+},{demo:true}));
+
+test('Locally supplied Outlook EML keeps its title and Cyrillic body', {skip:!process.env.WORKSPACE_PRIVATE_EML},()=>withWorkspace(async({app,page})=>{
+  const buffer=await readFile(process.env.WORKSPACE_PRIVATE_EML);
+  await app.locator('#outlook-file').setInputFiles({name:'sample.eml',mimeType:'message/rfc822',buffer});
+  await app.locator('#mail-import-summary').waitFor();
+  assert.equal(await app.locator('#task-form [name=title]').inputValue(),process.env.WORKSPACE_PRIVATE_EML_SUBJECT);
+  const body=await app.locator('#task-form [name=context]').inputValue();
+  assert.match(body,/[А-ЯЁа-яё]{4,}/u);
+  assert.doesNotMatch(body,/\uFFFD/);
+  assert.equal(createHash('sha256').update(body).digest('hex'),process.env.WORKSPACE_PRIVATE_EML_BODY_SHA256);
+  await app.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+  await app.getByRole('button',{name:process.env.WORKSPACE_PRIVATE_EML_SUBJECT,exact:true}).waitFor();
+  if(process.env.WORKSPACE_PRIVATE_EML_ORIGIN){
+    const title=process.env.WORKSPACE_PRIVATE_EML_SUBJECT;
+    await page.waitForFunction(title=>NavigatorStore.acknowledged('tasks')&&NavigatorStore.state.data.tasks.tasks.some(t=>t.title===title),title,{timeout:7000});
+    const saved=await page.evaluate(title=>NavigatorStore.state.data.tasks.tasks.find(t=>t.title===title),title);
+    assert.equal(saved.context,body);
+    assert.deepEqual(Buffer.from(saved.files[0].data,'base64'),buffer);
+  }
+},{demo:!process.env.WORKSPACE_PRIVATE_EML_ORIGIN,origin:process.env.WORKSPACE_PRIVATE_EML_ORIGIN}));
 
 test('Outlook MSG reads Cyrillic ANSI names and text, with or without a declared code page',()=>withWorkspace(async({app,menu})=>{
   await menu(editTitle);
