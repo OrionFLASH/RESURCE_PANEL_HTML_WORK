@@ -4,6 +4,50 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
+test('A single paused stage occupies only Waiting; a separate unstarted stage also appears in Ready',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950},timezoneId:'Europe/Moscow'});
+    page.setDefaultTimeout(5000);
+    await page.clock.install({time:new Date('2026-12-07T12:00:00+03:00')});
+    const entry=process.env.WORKSPACE_ROOT?pathToFileURL(join(process.env.WORKSPACE_ROOT,'index.html')):new URL('../../workspace-v1/index.html',import.meta.url);
+    entry.search='mode=demo';entry.hash='demo';
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(entry.href);
+    const app=page.frameLocator('#tasks-pane'), title='Проверка паузы одного этапа';
+    const form=app.locator('#task-form'), stageForm=app.locator('#work-stage-form');
+    const addStage=async(root,name)=>{
+      await root.locator('[data-work-op=add]').click();
+      await stageForm.getByLabel('Название этапа').fill(name);
+      await stageForm.getByLabel('План начала этапа').fill('2026-12-07T11:00');
+      await stageForm.getByRole('button',{name:'Добавить этап',exact:true}).click();
+    };
+    await app.locator('.lane[data-stage=inbox] [data-add-stage]').click();
+    await form.getByLabel('Название',{exact:true}).fill(title);
+    await form.getByLabel('Дата начала',{exact:true}).fill('2026-12-07');
+    await addStage(form,'Единственный этап');
+    await form.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+    const card=lane=>app.locator(`.lane[data-stage=${lane}] .ticket`).filter({has:app.getByRole('button',{name:title,exact:true})});
+    const renderedLanes=()=>app.locator('.lane .ticket').filter({has:app.getByRole('button',{name:title,exact:true})}).evaluateAll(cards=>cards.map(el=>el.closest('.lane').dataset.stage));
+    await card('ready').locator('[data-work-op=start]').waitFor();
+    assert.deepEqual(await renderedLanes(),['ready']);
+    await card('ready').locator('[data-work-op=start]').click();
+    await card('active').locator('[data-work-op=pause]').waitFor();
+    assert.deepEqual(await renderedLanes(),['active']);
+    await card('active').locator('[data-work-op=pause]').click();
+    const waiting=card('waiting');
+    await waiting.locator('[data-work-stage][data-work-status=paused]').waitFor();
+    assert.deepEqual(await renderedLanes(),['waiting']);
+    assert.equal(await waiting.locator('[data-work-stage]').count(),1);
+
+    await addStage(waiting,'Второй этап');
+    await card('ready').getByText('Второй этап',{exact:true}).waitFor();
+    assert.deepEqual((await renderedLanes()).sort(),['ready','waiting']);
+    assert.deepEqual(await card('ready').locator('[data-work-stage] header strong').allTextContents(),['Второй этап']);
+    assert.deepEqual(await waiting.locator('[data-work-stage] header strong').allTextContents(),['Единственный этап']);
+  }finally{await browser.close();}
+});
+
 test('Stage-driven task workflow requires every non-cancelled stage to finish and supports reopening',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{
