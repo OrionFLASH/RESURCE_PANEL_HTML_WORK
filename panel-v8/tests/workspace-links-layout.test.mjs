@@ -40,9 +40,14 @@ test('Catalog preserves the selected layout across panes and fits tall route and
   await grid.locator('.link-panel').first().waitFor();
   const expectFill=async style=>{
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-   const metric=await grid.evaluate(el=>({style:el.dataset.style,height:el.offsetHeight,pane:el.parentElement.clientHeight,scroll:el.parentElement.scrollHeight}));
+   const metric=await grid.evaluate(el=>({style:el.dataset.style,height:el.offsetHeight,pane:el.parentElement.clientHeight,scroll:el.parentElement.scrollHeight,
+    lastGroup:el.lastElementChild?.getBoundingClientRect().bottom-el.getBoundingClientRect().top,
+    tile:Math.max(0,...[...el.querySelectorAll('.catalog-group [data-catalog-link]')].map(link=>link.offsetHeight))}));
    assert.equal(metric.style,style);
-   assert.ok(metric.pane-metric.height<=8&&metric.scroll<=metric.pane+1,JSON.stringify(metric));
+   assert.ok(metric.scroll<=metric.pane+1,JSON.stringify(metric));
+   if(style==='sections')assert.ok(metric.tile<=68&&metric.pane-metric.lastGroup<=8,JSON.stringify(metric));
+   else assert.ok(metric.height>100&&metric.height<=1130,JSON.stringify(metric));
+   return metric;
   };
   await page.getByRole('button',{name:'Все ссылки',exact:true}).click();
   await page.locator('#knowledge-nav').click();
@@ -60,10 +65,18 @@ test('Catalog preserves the selected layout across panes and fits tall route and
   await expectFill('routes');
   await allSections.click();
   await expectFill('sections');
-  for(const selector of ['#tasks-nav > summary','#backup-nav','#knowledge-nav']){
-   await page.locator(selector).click();
-   await allSections.click();
-   await expectFill('sections');
+  const layouts=new Map();
+  for(let lap=0;lap<8;lap++){
+   await page.setViewportSize({width:lap%2?2300:1900,height:lap%2?1460:1080});
+   for(const selector of ['[data-task-view=board]','[data-task-view=calendar]','[data-task-view=timeline]','#backup-nav','#knowledge-nav']){
+    await page.locator(selector).click();
+    if(selector==='[data-task-view=board]')await page.frameLocator('#tasks-pane').locator('.board').waitFor();
+    await (lap%2?allSections:page.locator('#links-nav > summary')).click();
+    const metric=await expectFill('sections');
+    const size=lap%2;
+    if(layouts.has(size))assert.deepEqual(metric,layouts.get(size),`Changed layout after ${selector}, lap ${lap+1}`);
+    else layouts.set(size,metric);
+   }
   }
   await page.setViewportSize({width:390,height:520});
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));

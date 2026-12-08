@@ -302,7 +302,7 @@
       const height = profile.size === "tall" ? 174 : profile.size === "compact" ? 160 : 168;
       return {
         presets: [{ width: profile.columns === 4 ? 215 : 255, height }, { width: 149, height }],
-        max: Infinity,
+        max: 560,
         columns: profile.columns, flow: "row"
       };
     }
@@ -323,7 +323,8 @@
       const rows = sizes.reduce((sum, size) => sum + Math.ceil(size / columns), 0);
       const reserved = sizes.length * (frame + heading + headingGap) +
         Math.max(0, rows - sizes.length) * tileGap + Math.max(0, sizes.length - 1) * groupGap;
-      const rowHeight = Math.max(minRow, Math.floor((height - reserved) / (rows || 1)));
+      // Fill spare height with the section containers, not oversized link targets.
+      const rowHeight = Math.max(minRow, Math.min(68, Math.floor((height - reserved) / (rows || 1))));
       return {columns, capacity: Math.max(1, total), rowHeight};
     }
     const minRow=22, maxRow=39, minWidth=width<520?112:108;

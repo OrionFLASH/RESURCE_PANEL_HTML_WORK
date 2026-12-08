@@ -215,6 +215,8 @@ html[data-theme="dark"] { color-scheme: dark; }
   flex-direction: column;
   gap: var(--section-group-gap);
 }
+.prototype #board-grid[data-style="sections"]:has(> .catalog-group) { min-block-size: 100%; }
+.prototype #board-grid[data-style="sections"] > .catalog-group { flex: 1 0 auto; }
 .prototype .catalog-group{min-width:0;padding:var(--section-padding);border:1px solid var(--stroke);border-color:color-mix(in srgb,var(--type) 32%,var(--stroke));border-radius:7px;background:var(--surface)}
 .prototype #board-grid[data-style="sections"] .catalog-group>.group-label{height:var(--section-heading);margin-bottom:var(--section-heading-gap);padding-inline:5px;background:transparent;border:0;font-size:13px;font-weight:650}
 .prototype .catalog-group-links {
