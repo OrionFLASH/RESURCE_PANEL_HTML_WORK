@@ -630,14 +630,16 @@
   const createdLabel=at=>new Date(at).toLocaleString('ru-RU');
   const createdTime=at=>`<time data-task-created datetime="${new Date(at).toISOString()}">${esc(createdLabel(at))}</time>`;
   function openTask(id, navigate=true) {
-    if(draft&&dirtyEditor()) {
+    const savedTask=id?get(id):null;
+    if(id&&!savedTask)return;
+    if(draft&&dirtyEditor()&&id&&id!==draft.id) {
+      if(!confirm('Отменить несохранённый черновик и открыть выбранную задачу?'))return;
+    }else if(draft&&dirtyEditor()) {
       view='editor';render();window.scrollTo(0,editorScroll);
-      if(id&&id!==draft.id)alert('Открыт прежний черновик. Чтобы открыть другую задачу, сохраните или отмените его.');
       if(navigate){awaitingView='editor';send({navigate:'editor'});}
       return;
     }
-    const item=id?get(id):M.task();
-    if (!item) return;
+    const item=savedTask||M.task();
     if(view!=='editor') origin={view,scroll:window.scrollY};
     send({editorDraft:false});
     draft=structuredClone(item);

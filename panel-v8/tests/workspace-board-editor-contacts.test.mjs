@@ -56,6 +56,57 @@ test('Kanban opens task details on a single click and edits directly on a double
   }
 }));
 
+test('Discarding an Outlook draft lets the Kanban double click edit the selected task',()=>scenario(async(page,app)=>{
+  const card=app.locator('.board .ticket[data-task-key="demo-1"]').first();
+  const title=card.locator('.task-title'), expected=await title.textContent();
+  const field=app.getByLabel('Название',{exact:true});
+  const subject='Черновик из Outlook';
+  const buffer=await app.locator('body').evaluate((_,subject)=>{
+    const {burn,TypeEnum}=TaskMsg;
+    const bytes=Array.from(subject+'\0').flatMap(ch=>[ch.charCodeAt(0)&255,ch.charCodeAt(0)>>8]);
+    return Array.from(burn([{name:'Root Entry',type:TypeEnum.ROOT,length:0,children:[1]},
+      {name:'__substg1.0_0037001F',type:TypeEnum.DOCUMENT,length:bytes.length,binaryProvider:()=>bytes}]));
+  },subject);
+  const importMail=async()=>{
+    await app.locator('#outlook-file').setInputFiles({name:'discard.msg',mimeType:'application/vnd.ms-outlook',buffer:Buffer.from(buffer)});
+    await app.locator('#files').getByText('discard.msg',{exact:true}).waitFor();
+    assert.equal(await field.inputValue(),subject);
+  };
+  const edit=async()=>{
+    await app.getByRole('heading',{name:'Редактирование задачи',exact:true}).waitFor();
+    assert.equal(await field.inputValue(),expected);
+    assert.equal(await app.locator('#files').getByText('discard.msg',{exact:true}).count(),0);
+  };
+  const back=app.getByRole('button',{name:'Назад без сохранения',exact:true});
+  const doubleClick=()=>title.dblclick({delay:110});
+
+  await importMail();
+  page.once('dialog',prompt=>prompt.accept());
+  await back.click();
+  await doubleClick();
+  await edit();
+  await back.click();
+
+  // The sidebar intentionally preserves drafts. Opening another task must offer a choice.
+  await importMail();
+  await page.getByRole('button',{name:'Канбан',exact:true}).click();
+  await title.waitFor();
+  const [declined]=await Promise.all([
+    page.waitForEvent('dialog',{timeout:2500}).then(async prompt=>{await prompt.dismiss();return prompt.type();}),doubleClick()
+  ]);
+  assert.equal(declined,'confirm');
+  await title.waitFor();
+  await page.getByRole('button',{name:'Создание и редактирование задач'}).click();
+  await app.locator('#files').getByText('discard.msg',{exact:true}).waitFor();
+  assert.equal(await field.inputValue(),subject);
+  await page.getByRole('button',{name:'Канбан',exact:true}).click();
+  const [accepted]=await Promise.all([
+    page.waitForEvent('dialog',{timeout:2500}).then(async prompt=>{await prompt.accept();return prompt.type();}),doubleClick()
+  ]);
+  assert.equal(accepted,'confirm');
+  await edit();
+}));
+
 test('Switching to Links or Kanban keeps the same unfinished task and its uploaded material',()=>scenario(async(page,app)=>{
   const editor=page.getByRole('button',{name:'Создание и редактирование задач'});
   await editor.click();
