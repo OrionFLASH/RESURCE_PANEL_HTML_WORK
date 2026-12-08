@@ -72,7 +72,7 @@
 
   // Appearance follows the tab session in the release. The prototype keeps its own saved comparisons.
   const params = new URLSearchParams(location.search);
-  const demoCatalog = params.get("demo") === "1" || params.get("mode") === "demo";
+  const demoCatalog = params.get("demo") === "1" || params.get("mode") === "demo" || /^#demo(?:-|$)/.test(location.hash);
   const appearanceCache = new Map();
   const appearance = window.ReliefDisplaySettings || (production ? {
     get(key, fallback) {
@@ -111,6 +111,12 @@
   let frame = 0;
   let resetPage = true;
   let filterSignature = "";
+  let startupChecked = false;
+  function checkOnOpen() {
+    if (startupChecked || !production || !live || document.hidden || navigator.onLine === false || $("#board").hidden) return;
+    startupChecked = true;
+    ui.check();
+  }
   const byTitle = (a, b) => a.title.localeCompare(b.title, "ru");
   if (!live) {
     probe.run = (links, events) => new Promise((resolve) => {
@@ -1079,15 +1085,18 @@
       const overview = state.view === "layout" && !state.section && !state.choice;
       if (section === undefined || (section === "" && overview)) repaint();
       else selectSection(section);
+      checkOnOpen();
     });
     window.addEventListener("pageshow", setViewport);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) setViewport();
+      if (!document.hidden) { setViewport(); checkOnOpen(); }
     });
+    window.addEventListener("online", checkOnOpen);
     window.addEventListener("resize", setViewport);
     window.visualViewport?.addEventListener("resize", setViewport);
     setViewport();
     updateStyle();
+    checkOnOpen();
     if (!production && new URLSearchParams(location.search).has("effects")) {
       $("#effects-button").focus({ preventScroll: true });
       openMenu("effects");

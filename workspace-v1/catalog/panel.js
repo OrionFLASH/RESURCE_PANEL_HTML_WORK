@@ -856,7 +856,7 @@
 
   // ---------- Хранилище: localStorage может быть недоступен — каждое обращение в try/catch ----------
   var catalogParameters = new URLSearchParams(location.search);
-  var demoCatalog = catalogParameters.get("demo") === "1" || catalogParameters.get("mode") === "demo";
+  var demoCatalog = catalogParameters.get("demo") === "1" || catalogParameters.get("mode") === "demo" || /^#demo(?:-|$)/.test(location.hash);
   var demoPreferences = Object.create(null);
   RP.store = {
     get: function (key, def) {
@@ -2495,7 +2495,7 @@
     var rT = 0; window.addEventListener("resize", function () { clearTimeout(rT); rT = setTimeout(layout, 120); });
     if (window.innerWidth >= 767) $("#q").focus(); else $("#q").placeholder = "Поиск ссылок";
     document.body.dataset.ready = "1";
-    // Keep the directory usable offline; network probing is explicit via Refresh.
+    // The catalog starts its optional network check when it becomes visible.
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();

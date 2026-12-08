@@ -22,6 +22,7 @@ async function run(fn,{demo=false,seed=true,data=snapshot}={}) {
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900},timezoneId:'Europe/Moscow'});
+    await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
     page.setDefaultTimeout(2500);
     await page.clock.setFixedTime(new Date(`${today}T09:00:00Z`));
     const errors=[], outside=[], failed=[];

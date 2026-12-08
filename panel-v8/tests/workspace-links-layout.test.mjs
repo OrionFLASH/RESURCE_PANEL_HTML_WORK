@@ -7,6 +7,7 @@ test('Catalog refits after returning from tasks, notes, and backups at a changed
  try{
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   page.setDefaultTimeout(5000);
+  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
   await page.route(/^https?:\/\//,route=>route.abort());
   await page.goto(new URL('../../workspace-v1/index.html',import.meta.url).href);
   const grid=page.locator('#board-grid'), links=page.locator('#links-nav > summary');
@@ -77,6 +78,7 @@ test('All sections shows every visible group and fits their links on one desktop
  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
  try {
   const page=await browser.newPage({viewport:{width:1280,height:720}});page.setDefaultTimeout(4000);
+  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
   await page.goto(new URL('../../workspace-v1/index.html',import.meta.url).href);
   await page.locator('#link-sections [data-id=""]').click();
   const board=page.locator('#board-grid');
@@ -130,6 +132,7 @@ test('Returning from Kanban keeps route cards and All sections at their visible 
  try {
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   page.setDefaultTimeout(6000);
+  await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
   await page.route(/^https?:\/\//,route=>route.abort());
   await page.goto(new URL('../../workspace-v1/index.html',import.meta.url).href);
   const links=page.locator('#links-nav > summary');

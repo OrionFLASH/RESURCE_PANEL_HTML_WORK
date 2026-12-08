@@ -18,6 +18,7 @@ for (const engine of (process.env.WORKSPACE_WEBKIT ? ['webkit'] : ['chromium']))
     await cp(source,portable,{recursive:true});
     // Playwright WebKit's offline flag can reject a file:// navigation itself.
     const page=await browser.newPage({offline:engine==='chromium',viewport:{width:1440,height:900}});
+    if(engine==='webkit')await page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
     await page.route(/^https?:\/\//,route=>route.abort());
     page.setDefaultTimeout(5000);
     const errors=[];
