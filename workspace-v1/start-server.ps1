@@ -20,13 +20,15 @@ if (!$Background) {
     & $exe $script $Port
     exit $LASTEXITCODE
 }
-$logs = Join-Path $PSScriptRoot '.navigator-data'
-New-Item -ItemType Directory -Path $logs -Force | Out-Null
+$data = Join-Path $PSScriptRoot 'navigator-data'
+$logs = $data
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '.navigator-data')) { $logs = $PSScriptRoot }
+else { New-Item -ItemType Directory -Path $logs -Force | Out-Null }
 $stamp = [Guid]::NewGuid().ToString('N')
-$out = Join-Path $logs "server-$stamp.stdout.log"
-$err = Join-Path $logs "server-$stamp.stderr.log"
+$out = Join-Path $logs ".navigator-launch-$stamp.stdout.log"
+$err = Join-Path $logs ".navigator-launch-$stamp.stderr.log"
 $process = Start-Process -FilePath $exe -ArgumentList ('"{0}" {1}' -f $script,$Port) -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
-$runtime = Join-Path $logs 'runtime.json'
+$runtime = Join-Path $data 'runtime.json'
 for ($i = 0; $i -lt 40; $i++) {
     if ($process.HasExited) { throw "Server exited. See $out and $err" }
     try {

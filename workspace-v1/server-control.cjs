@@ -5,11 +5,12 @@ const {randomUUID}=require('node:crypto');
 const fs=require('node:fs');
 const {join}=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
-const dir=join(__dirname,'.navigator-data');
-const runtime=join(dir,'runtime.json');
+const dir=join(__dirname,'navigator-data');
+const legacyDir=join(__dirname,'.navigator-data');
+const currentDir=()=>fs.existsSync(dir)?dir:fs.existsSync(legacyDir)?legacyDir:dir;
 function readRuntime(){
   try{
-    const row=JSON.parse(fs.readFileSync(runtime,'utf8'));
+    const row=JSON.parse(fs.readFileSync(join(currentDir(),'runtime.json'),'utf8'));
     if(!Number.isInteger(row.port)||row.port<1||row.port>65535||!Number.isSafeInteger(row.pid)||row.pid<1||!/^[a-f0-9]{64}$/.test(row.token))throw Error('Invalid runtime record. No process was stopped.');
     return row;
   }catch(error){if(error.code==='ENOENT')return null;throw error;}
@@ -63,11 +64,11 @@ function startOptions(args){
 async function start(args){
   const {background,engine,port,python,reuse,requireData}=startOptions(args);
   if(requireData){
-    const file=join(dir,'state.json');
+    const file=join(currentDir(),'state.json');
     let state;
     try{state=JSON.parse(fs.readFileSync(file,'utf8'));}
-    catch{throw Error(`Cannot read ${file}. Copy the whole workspace-v1 folder, including .navigator-data. An empty database was not created.`);}
-    if(!state?.data||!Object.keys(state.data).length)throw Error(`No saved data in ${file}. Copy .navigator-data from the working folder before opening Navigator.`);
+    catch{throw Error(`Cannot read ${file}. Copy the whole workspace-v1 folder, including navigator-data. An empty database was not created.`);}
+    if(!state?.data||!Object.keys(state.data).length)throw Error(`No saved data in ${file}. Copy navigator-data from the working folder before opening Navigator.`);
   }
   if(reuse){
     const existing=await runningAddress(readRuntime());
@@ -83,8 +84,9 @@ async function start(args){
     finally{process.removeListener('SIGINT',interrupt);}
     return;
   }
-  fs.mkdirSync(dir,{recursive:true,mode:0o700});
-  const log=join(dir,`server-${randomUUID()}.log`);
+  const migrating=fs.existsSync(legacyDir);
+  if(!migrating)fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const log=migrating?join(__dirname,`.navigator-launch-${randomUUID()}.log`):join(dir,`server-${randomUUID()}.log`);
   const fd=fs.openSync(log,'wx',0o600);
   let child;
   try{child=spawn(executable,[script,port],{cwd:__dirname,detached:true,windowsHide:true,stdio:['ignore',fd,fd]});}

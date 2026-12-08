@@ -183,7 +183,7 @@ test('Report 001: grouped working links use the available height after returning
  t.after(()=>rm(root,{recursive:true,force:true}));
  await cp(source,root,{recursive:true,filter:path=>{
   const [dir,file]=relative(source,path).split(/[/\\]/);
-  return !/^\.navigator-data$|^_node-probe-|^node-probe\.cjs$|^__pycache__$/.test(dir)&&
+  return !/^\.?navigator-data$|^_node-probe-|^node-probe\.cjs$|^__pycache__$/.test(dir)&&
     (dir!=='data'||!file||file==='demo-data.js');
  }});
  const sizes=[14,14,14,14,16,16];

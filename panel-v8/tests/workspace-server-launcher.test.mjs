@@ -30,7 +30,7 @@ test('launcher returns while a detached server remains available and stops it by
   const call=(...args)=>exec(process.execPath,[join(root,'server-control.cjs'),...args],{timeout:15000});
   try{
     for(const name of ['server.cjs','server-control.cjs','server-support'])await cp(new URL(name,workspace),join(root,name),{recursive:true});
-    await assert.rejects(call('start','-Background','-Port','0','-RequireData'),/\.navigator-data[/\\]state\.json/);
+    await assert.rejects(call('start','-Background','-Port','0','-RequireData'),/navigator-data[/\\]state\.json/);
     const {stdout}=await call('start','-Background','-Port','0');
     const origin=stdout.match(/OPEN (http:\/\/127\.0\.0\.1:\d+\/)\s/)[1];
     const response=await fetch(origin+'__navigator/status',{signal:AbortSignal.timeout(3000)});

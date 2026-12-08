@@ -14,7 +14,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   const root=await mkdtemp(join(tmpdir(),'navigator-ui-'));
   const processes=[];
   t.after(async()=>{for(const {child,closed} of processes){if(child.exitCode===null&&child.signalCode===null)child.kill();await closed;}await rm(root,{recursive:true,force:true});});
-  await cp(source,root,{recursive:true,filter:input=>!/(?:^|[/\\])(?:\.navigator-data|_node-probe-[^/\\]*|node-probe\.cjs)(?:$|[/\\])/.test(input)&&!/[\\/]data[\\/](?:tasks-data|contacts-data|notes-data|display-settings|links)\.js$/.test(input)});
+  await cp(source,root,{recursive:true,filter:input=>!/(?:^|[/\\])(?:\.?navigator-data|_node-probe-[^/\\]*|node-probe\.cjs)(?:$|[/\\])/.test(input)&&!/[\\/]data[\\/](?:tasks-data|contacts-data|notes-data|display-settings|links)\.js$/.test(input)});
   for(const [name,global] of [['tasks-data','RELIEF_TASKS_FILE'],['contacts-data','RELIEF_CONTACTS_FILE'],['notes-data','RELIEF_NOTES_FILE'],['display-settings','RELIEF_DISPLAY_SETTINGS']]){
     await writeFile(join(root,'data',name+'.js'),`window.${global} = null;\n`);
   }
@@ -80,11 +80,11 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await task.getByText('sample.txt',{exact:true}).waitFor();
   await task.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
   await page.waitForFunction(()=>NavigatorStore.state?.data.tasks?.tasks.find(t=>t.title==='Server smoke task')?.files.length===1);
-  const state=JSON.parse(await readFile(join(root,'.navigator-data/state.json'),'utf8'));
+  const state=JSON.parse(await readFile(join(root,'navigator-data/state.json'),'utf8'));
   const storedTask=state.data.tasks.tasks.find(t=>t.title==='Server smoke task');
   assert.equal(storedTask.files.length,1);
   assert.equal(Object.hasOwn(storedTask.files[0],'data'),false);
-  const attachmentRoot=join(root,'.navigator-data','attachments','tasks');
+  const attachmentRoot=join(root,'navigator-data','attachments','tasks');
   const paths=await readdir(attachmentRoot,{recursive:true,withFileTypes:true});
   const blob=paths.find(p=>p.isFile());
   assert.ok(blob);

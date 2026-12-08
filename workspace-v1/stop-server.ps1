@@ -1,5 +1,8 @@
 $ErrorActionPreference = 'Stop'
-$runtime = Join-Path $PSScriptRoot '.navigator-data\runtime.json'
+$runtime = Join-Path $PSScriptRoot 'navigator-data\runtime.json'
+if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'navigator-data') -PathType Container)) {
+    $runtime = Join-Path $PSScriptRoot '.navigator-data\runtime.json'
+}
 if (!(Test-Path -LiteralPath $runtime -PathType Leaf)) { Write-Host 'No server runtime file.'; exit 0 }
 $instance = Get-Content -LiteralPath $runtime -Raw | ConvertFrom-Json
 $port = 0

@@ -1,4 +1,6 @@
 /.navigator-data/
+/navigator-data/
+/.navigator-launch-*.log
 /_node-probe-*/
 /node-probe.cjs
 /__pycache__/

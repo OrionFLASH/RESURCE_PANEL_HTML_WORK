@@ -8,7 +8,8 @@ const path = require('node:path');
 
 const host = '127.0.0.1';
 const root = fs.realpathSync.native(__dirname);
-const dataDir = path.join(root, '.navigator-data');
+const dataDir = path.join(root, 'navigator-data');
+const legacyDataDir = path.join(root, '.navigator-data');
 const backupDir = path.join(dataDir, 'backups');
 const attachmentDir = path.join(dataDir, 'attachments');
 const statePath = path.join(dataDir, 'state.json');
@@ -193,6 +194,13 @@ function transformAttachments(data, mode) {
 function toWire(state) { return {...state, data: transformAttachments(state.data, 'wire')}; }
 
 function initialize() {
+  // Run under the workspace lock, before creating any new storage.
+  if (fs.lstatSync(legacyDataDir, {throwIfNoEntry:false})) {
+    requirePrivateDirectory(legacyDataDir);
+    if (fs.lstatSync(dataDir, {throwIfNoEntry:false})) throw new Error('Both navigator-data and .navigator-data exist; no database was selected or overwritten.');
+    fs.renameSync(legacyDataDir, dataDir);
+    syncDirectory(root);
+  }
   makePrivateDirectory(dataDir);
   makePrivateDirectory(backupDir);
   let state;

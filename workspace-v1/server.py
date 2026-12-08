@@ -25,7 +25,8 @@ from urllib.parse import unquote
 
 HOST = '127.0.0.1'
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / '.navigator-data'
+DATA_DIR = ROOT / 'navigator-data'
+LEGACY_DATA_DIR = ROOT / '.navigator-data'
 BACKUP_DIR = DATA_DIR / 'backups'
 ATTACHMENT_DIR = DATA_DIR / 'attachments'
 STATE_PATH = DATA_DIR / 'state.json'
@@ -261,6 +262,13 @@ def to_wire(state):
 
 
 def initialize():
+    # Run under the workspace lock, before creating any new storage.
+    if LEGACY_DATA_DIR.exists() or LEGACY_DATA_DIR.is_symlink():
+        require_private_directory(LEGACY_DATA_DIR)
+        if DATA_DIR.exists() or DATA_DIR.is_symlink():
+            raise ValueError('Both navigator-data and .navigator-data exist; no database was selected or overwritten.')
+        LEGACY_DATA_DIR.rename(DATA_DIR)
+        sync_directory(ROOT)
     make_private_directory(DATA_DIR)
     make_private_directory(BACKUP_DIR)
     try:
