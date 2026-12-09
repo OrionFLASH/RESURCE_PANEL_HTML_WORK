@@ -295,6 +295,13 @@ test('Deleting a stage from Kanban is confirmed; editor deletion is saved with t
     const inbox=app.locator('.lane[data-stage=inbox] .ticket').filter({has:app.getByRole('button',{name:title,exact:true})});
     await inbox.locator('.task-title').click();
     const detail=app.locator('#utility'), deleteTask=detail.getByRole('button',{name:'Удалить задачу',exact:true});
+    const footer=detail.locator('.task-preview-footer');
+    await footer.locator('[data-delete-task]').waitFor();
+    await page.setViewportSize({width:980,height:600});
+    assert.ok(await deleteTask.evaluate(btn=>{
+      const r=btn.getBoundingClientRect(),d=btn.closest('dialog').getBoundingClientRect();
+      return r.top>=d.top&&r.bottom<=d.bottom&&r.right<=d.right&&r.bottom<=innerHeight;
+    }));
     page.once('dialog',dialog=>dialog.dismiss());
     await deleteTask.click();
     await inbox.waitFor();

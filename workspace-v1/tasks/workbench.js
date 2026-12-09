@@ -1014,9 +1014,11 @@
   function download(name, blob) {
     const uri=URL.createObjectURL(blob), a=document.createElement('a'); a.href=uri; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(uri),60000);
   }
-  function openUtility(title,content) {
+  function openUtility(title,content,footer='') {
     hideHover();
     $('#utility-title').textContent=title; $('#utility-body').innerHTML=content;
+    $('#utility-footer').innerHTML=footer;
+    $('#utility-footer').hidden=!footer;
     if(!$('#utility').open) $('#utility').showModal();
   }
   function saveSetting(command,id,text){
@@ -1086,8 +1088,8 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">${WV.controlIcon('request')}Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    const footer=t.deleted?'':`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button><button type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button></div>`;
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div>${footer}</section>`);
+    const footer=t.deleted?'':`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div><button class="task-delete-button" type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button>`;
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div></section>`,footer);
   }
   function deleteTask(id){
     const t=get(id);

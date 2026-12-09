@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="workbench.css?v=9">
 <link rel="stylesheet" href="mixed.css">
-<link rel="stylesheet" href="workspace.css?v=20">
+<link rel="stylesheet" href="workspace.css?v=21">
 <link rel="stylesheet" href="calendar.css?v=13">
 <link rel="stylesheet" href="timeline.css?v=11">
 <link rel="stylesheet" href="hover.css?v=2">
@@ -34,7 +34,7 @@
 <script defer src="msg-encoding.js?v=2"></script>
 <script defer src="board-filters.js?v=12"></script>
 <script defer src="task-settings.js?v=2"></script>
-<script defer src="workbench.js?v=60"></script>
+<script defer src="workbench.js?v=62"></script>
 <script defer src="../pencil/context.js?v=7"></script>
 </head>
 <body data-task-document>
@@ -59,7 +59,7 @@
   <footer><output aria-live="polite">Совпадений: <b class="facet-total"></b></output><button type="button" data-facet-action="reset">Очистить</button><button type="button" data-facet-action="apply" class="primary">Готово</button></footer>
 </dialog>
 <dialog id="quick-dialog" aria-labelledby="quick-title"><form id="quick-form"><div class="modal-head"><h2 id="quick-title">Быстрая задача</h2><button type="button" data-action="close-quick" aria-label="Закрыть быстрый ввод">×</button></div><div class="quick-dialog-body"><label>Что нужно сделать?<textarea name="title" rows="3" maxlength="180" required></textarea></label><p>Задача попадёт во «Входящие» без срока. Детали можно добавить позже.</p></div><div class="modal-foot"><button class="primary">Добавить во входящие</button></div></form></dialog>
-<dialog id="utility" aria-labelledby="utility-title"><div class="modal-head"><h2 id="utility-title"></h2><button type="button" data-action="close-utility" aria-label="Закрыть данные">×</button></div><div id="utility-body"></div></dialog>
+<dialog id="utility" aria-labelledby="utility-title"><div class="modal-head"><h2 id="utility-title"></h2><button type="button" data-action="close-utility" aria-label="Закрыть данные">×</button></div><div id="utility-body"></div><footer id="utility-footer" class="modal-foot task-preview-footer" hidden></footer></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
 <dialog id="work-dialog" aria-labelledby="work-dialog-title"><div class="modal-head"><h2 id="work-dialog-title">Этап работы</h2><button type="button" data-work-close aria-label="Закрыть этап">×</button></div><div id="work-dialog-body"></div><p id="work-error" role="alert" hidden></p></dialog>
 <noscript>Для работы задачника включите JavaScript.</noscript>
