@@ -5,6 +5,18 @@ import {pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 import M from '../../workspace-v1/tasks/model.js';
 
+test('Stage comments preserve authoring time, text and order across task snapshots',()=>{
+  const W=M.work, t=M.task({title:'Сверка'},1), s=W.add(t,'Проверка');
+  assert.equal(W.comment(t,s.id,'   ',2),false);
+  assert.equal(W.comment(t,s.id,'Первый комментарий',2),true);
+  assert.equal(W.comment(t,s.id,'Второй\nПродолжение',3),true);
+  assert.deepEqual(M.decode(M.encode({version:1,sample:false,contacts:[],tasks:[t]})).tasks[0].workStages[0].comments,
+    [{at:2,text:'Первый комментарий'},{at:3,text:'Второй\nПродолжение'}]);
+  assert.equal(s.status,'ready');
+  assert.equal(W.remove(t,s.id),true);
+  assert.equal(W.comment(t,s.id,'Запись после удаления',4),false);
+});
+
 test('Stage outcomes are optional, survive snapshots, and are not a substitute for completion',()=>{
   const W=M.work, t=M.task({title:'Сверка'},1);
   const first=W.add(t,'Первая проверка');
@@ -48,6 +60,10 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     await app.locator('#work-dialog').getByRole('button',{name:'Добавить этап',exact:true}).click();
     const row=app.locator(`[data-task-key="${id}"] .work-stage`).filter({hasText:'Проверить расчёт'});
     await row.getByRole('button',{name:'В работу',exact:true}).click();
+    await row.getByRole('button',{name:'Добавить комментарий',exact:true}).click();
+    const comments=app.getByRole('dialog',{name:'Комментарии этапа'});
+    await comments.getByLabel('Текст комментария').fill('Сверил исходные данные');
+    await comments.getByRole('button',{name:'Добавить комментарий'}).click();
     await page.clock.fastForward(120000);
     assert.match(await row.locator('[data-work-clock]').textContent(),/^00:02:/);
     await row.getByRole('button',{name:'Пауза',exact:true}).click();
@@ -58,6 +74,15 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     await app.locator(`[data-task-key="${id}"] .task-title`).click();
     const detail=app.getByRole('dialog',{name:'Просмотр задачи'});
     await detail.getByText('Проверить расчёт',{exact:true}).waitFor();
+    await detail.getByRole('button',{name:'Добавить комментарий',exact:true}).click();
+    await comments.getByText('Сверил исходные данные',{exact:true}).waitFor();
+    await comments.getByLabel('Текст комментария').fill('Добавил результат\nНужна повторная сверка');
+    await comments.getByRole('button',{name:'Добавить комментарий'}).click();
+    const notes=detail.locator('.work-comments li');
+    assert.equal(await notes.count(),2);
+    assert.equal(await notes.nth(1).locator('p').textContent(),'Добавил результат\nНужна повторная сверка');
+    const stamps=await notes.locator('time').evaluateAll(nodes=>nodes.map(n=>Date.parse(n.dateTime)));
+    assert.ok(stamps[1]>stamps[0]);
     await detail.locator('.work-stage').filter({hasText:'Проверить расчёт'}).getByRole('button',{name:'Завершить'}).click();
     const completion=app.getByRole('dialog',{name:'Завершить этап'});
     await completion.getByRole('button',{name:'Отмена'}).click();

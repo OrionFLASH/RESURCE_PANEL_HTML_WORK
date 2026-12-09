@@ -1222,11 +1222,12 @@
       else refreshWorkDetail(id);
       return;
     }
-    if(!get(id)&&['begin','request','finish'].includes(op)){alert('Сначала сохраните задачу.');return;}
-    if(['add','begin','edit','correct','request','finish'].includes(op)){
+    if(op==='comment'&&(!s||s.status==='deleted'||mode==='editor'&&removedDraftStages.has(key)))return;
+    if(!get(id)&&['begin','request','finish','comment'].includes(op)){alert('Сначала сохраните задачу.');return;}
+    if(['add','begin','edit','correct','request','finish','comment'].includes(op)){
       pendingWork={id,key,index,op,clicked:Date.now()};
       $('#work-error').hidden=true;
-      $('#work-dialog-title').textContent=['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':op==='finish'?'Завершить этап':'Настроить этап';
+      $('#work-dialog-title').textContent=['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':op==='finish'?'Завершить этап':op==='comment'?'Комментарии этапа':'Настроить этап';
       $('#work-dialog-body').innerHTML=WV.form(op,s,s?.sessions[index],state.contacts);
       workDialog.showModal();$('#work-stage-form :is(input,textarea,select)').focus();return;
     }
@@ -1249,6 +1250,14 @@
     if(e.target.id!=='work-stage-form'||!pendingWork)return;
     e.preventDefault();
     const {id,key,index,op,clicked}=pendingWork, values=new FormData(e.target);
+    if(op==='comment'){
+      const text=values.get('comment').trim();
+      if(!text||!applyWork(id,(_tasks,t)=>W.comment(t,key,text))){
+        $('#work-error').textContent=text?'Не удалось сохранить комментарий. Проверьте, что этап не удалён, а лимит записей не исчерпан.':'Введите текст комментария.';
+        $('#work-error').hidden=false;return;
+      }
+      workDialog.close();pendingWork=null;refreshWorkDetail(id);return;
+    }
     const at=k=>values.get(k)?new Date(values.get(k)).getTime():undefined;
     const ok=applyWork(id,(tasks,t)=>{
       if(op==='finish')return W.action(tasks,t,key,'finish',Date.now(),values.get('outcome'));

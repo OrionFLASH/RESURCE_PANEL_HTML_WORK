@@ -48,6 +48,7 @@
     }
   }
   const controlLegend=[
+    ['comment','Добавить комментарий','Сохраняет текст и время записи в истории этапа, не прерывая таймер.','M4 4h16v12H9l-5 4zM8 8h8M8 12h6'],
     ['add','Добавить этап','Создаёт этап с описанием и планом начала. Старт запускается вручную.','M12 5v14M5 12h14'],
     ['start','В работу',`Запускает учёт времени. Подсвечивается в «${M.stages.ready}» и при продолжении после паузы.`,'m8 5 12 7-12 7z'],
     ['pause','Пауза','Подсвечивается, пока таймер работает. Приостанавливает учёт времени.','M9 5v14m6-14v14'],
@@ -77,6 +78,12 @@
     const unnamed=links.filter(link=>!link.label.trim()).length;
     let index=0;
     return links.length?`<section class="work-links"><h4>${title}</h4><ul>${links.map(({label,url})=>`<li><a href="${esc(M.linkUrl(url))}" target="_blank" rel="noopener noreferrer" title="Откроется в новой вкладке">${esc(label.trim()||(unnamed>1?`ссылка_${++index}`:'ссылка'))}</a></li>`).join('')}</ul></section>`:'';
+  }
+  function comments(s){
+    return s.comments?.length?`<ol class="work-comments" aria-label="Комментарии этапа">${s.comments.map(({at,text})=>{
+      const stamp=new Date(at);
+      return `<li><time datetime="${stamp.toISOString()}">${stamp.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'medium'})}</time><p>${esc(text)}</p></li>`;
+    }).join('')}</ol>`:'';
   }
   function panel(t,mode='detail',expanded=false,lane='',people=[],saved=true){
     const id=esc(t.id), compact=mode==='board', editable=mode==='editor', now=Date.now();
@@ -114,9 +121,11 @@
         ?`<span class="work-stage-delay" data-stage-start-plan="${s.plan}"${delay?'':' hidden'}>${delay?stageDelayText(delay):''}</span>`:'';
       const outcome=!compact&&s.outcome?`<p class="work-hint"><strong>Итог этапа:</strong> <span>${esc(s.outcome)}</span></p>`:'';
       const remove=t.workStages?control('delete-stage',compact):'';
-      const actions=context||s.status==='deleted'||t.deleted?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}${remove}</div>`;
+      const note=saved?control('comment',compact):'';
+      const actions=context||s.status==='deleted'||t.deleted?'':`<div class="work-actions">${stageControls}${note}${control('edit',compact,`Настроить этап: ${s.title}`)}${remove}</div>`;
       const sessions=!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${intervalMark(p.start,p.end,now)}${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:'';
-      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status)}${s.status==='deleted'?'':clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${sessions}</article>`;
+      const history=!compact&&s.comments?.length?`<section aria-label="Комментарии этапа"><h4>Комментарии · ${s.comments.length}</h4>${comments(s)}</section>`:'';
+      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status)}${s.status==='deleted'?'':clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${history}${sessions}</article>`;
     }
     const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}
       ${!compact&&W.allFinished(t)?'<p class="work-hint"><strong>Все этапы завершены</strong></p>':''}
@@ -135,6 +144,7 @@
     return `<fieldset class="work-edit-sessions"><legend>Фактическое время</legend>${s.sessions.map((period,i)=>`<fieldset class="work-edit-period"><legend>Интервал ${i+1}</legend><label>Фактическое начало<input name="sessionStart${i}" type="datetime-local" step="0.001" value="${inputDate(period.start)}" required></label>${period.end===null?'<p class="work-hint">Работа продолжается. Окончание запишется при паузе или завершении.</p>':`<label>Фактическое окончание<input name="sessionEnd${i}" type="datetime-local" step="0.001" value="${inputDate(period.end)}" required></label>`}${intervalField(period,`sessionStart${i}`,`sessionEnd${i}`)}</fieldset>`).join('')}</fieldset>`;
   }
   function form(op,s,p,people=[]){
+    if(op==='comment')return `<form id="work-stage-form"><p class="work-hint">${esc(s.title)}</p>${comments(s)}<label>Текст комментария<textarea name="comment" rows="3" maxlength="${W.maxComment}" required></textarea></label><div class="pills"><button class="primary">Добавить комментарий</button><button type="button" data-work-close>Отмена</button></div></form>`;
     if(op==='finish')return `<form id="work-stage-form"><p class="work-hint">${esc(s.title)}</p><label>Краткий итог этапа <small>(необязательно)</small><textarea name="outcome" rows="3" maxlength="${W.maxOutcome}">${esc(s.outcome||'')}</textarea></label><div class="pills"><button class="primary">Завершить этап</button><button type="button" data-work-close>Отмена</button></div></form>`;
     if(op==='request')return `<form id="work-stage-form"><label>От кого ждём<select name="person" required>${TaskViews.opt('','Выберите сотрудника',s.request?.person)}${people.map(person=>TaskViews.opt(person.id,person.name,s.request?.person)).join('')}</select></label><label>Какие данные нужны<input name="text" maxlength="1000" value="${esc(s.request?.text||'')}" required></label><button class="primary">Перевести этап в ожидание</button></form>`;
     if(op==='correct')return `<form id="work-stage-form"><label>Фактическое начало<input name="start" type="datetime-local" step="0.001" value="${inputDate(p.start)}" required></label>${p.end===null?'':`<label>Фактическое окончание<input name="end" type="datetime-local" step="0.001" value="${inputDate(p.end)}" required></label>`}${intervalField(p,'start','end')}<button class="primary">Сохранить время</button></form>`;

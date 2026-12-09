@@ -7,7 +7,8 @@
     const stages=liveItems(t);
     return !t.deleted&&stages.length>0&&stages.every(stage=>stage.status==='done');
   };
-  const maxOutcome=1000, maxDescription=1000;
+  const maxOutcome=1000, maxDescription=1000, maxComment=4000, maxComments=500;
+  const validComment=text=>typeof text==='string'&&Boolean(text.trim())&&text.length<=maxComment;
   const validDescription=value=>typeof value==='string'&&value.length<=maxDescription;
   const validOutcome=value=>typeof value==='string'&&value.length<=maxOutcome;
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
@@ -63,6 +64,7 @@
         if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||(s.plan!==undefined&&!stamp(s.plan))||(s.description!==undefined&&!validDescription(s.description)))return false;
         if(s.request!==undefined&&(!s.request||typeof s.request.person!=='string'||!s.request.person||typeof s.request.text!=='string'||!s.request.text.trim()||s.request.text.length>1000||s.status!=='paused'))return false;
         if(s.outcome!==undefined&&!validOutcome(s.outcome))return false;
+        if(s.comments!==undefined&&(!Array.isArray(s.comments)||s.comments.length>maxComments||s.comments.some(c=>!c||!stamp(c.at)||!validComment(c.text))))return false;
         if((t.deleted&&s.status!=='deleted')||(s.status==='deleted'&&(s.sessions.length||s.plan!==undefined)))return false;
         seen.add(s.id);
         const open=s.status==='running';
@@ -124,6 +126,12 @@
     const stage={id:root.crypto.randomUUID(),title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(description?{description}:{})};
     t.workStages=t.workStages?[...stages,stage]:[stage];return stage;
   }
+  function comment(t,id,text,at=Date.now()){
+    const stage=items(t).find(s=>s.id===id);
+    if(t.deleted||!stage||stage.status==='deleted'||!validComment(text)||!stamp(at)||(stage.comments?.length||0)>=maxComments)return false;
+    (stage.comments??=[]).push({at,text:text.trim()});
+    return true;
+  }
   function remove(t,id){
     const stage=items(t).find(s=>s.id===id);
     if(t.deleted||!stage||stage.status==='deleted')return false;
@@ -175,7 +183,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,remove,deleteTask,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome,maxDescription};
+  const api={items,statuses,current,valid,action,add,comment,remove,deleteTask,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome,maxDescription,maxComment};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

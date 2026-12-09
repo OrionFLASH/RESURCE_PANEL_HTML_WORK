@@ -39,6 +39,9 @@
 #work-stage-form{display:grid;gap:.6rem;padding:.75rem}
 #work-stage-form button{justify-self:start}
 .work-stage-description{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin-block:4px}
+.work-comments{display:grid;gap:6px;max-block-size:14rem;overflow:auto;min-width:0;margin:4px 0;padding-inline-start:1.4rem}
+.work-comments time{font-size:.78rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.work-comments p{white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0}
 #work-dialog:has(.work-edit-sessions){width:min(650px,calc(100vw - 24px))}
 .work-edit-sessions,.work-edit-period{display:grid;gap:.4rem;min-width:0;margin:0;padding:.5rem;border:1px solid var(--line);border-radius:6px}
 .work-edit-period{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
