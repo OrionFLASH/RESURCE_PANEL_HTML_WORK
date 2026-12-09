@@ -10,6 +10,8 @@ test('Full HD shell and Kanban share the local font stack and keep six lanes in 
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1080}});
+    page.setDefaultTimeout(5000);
+    await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+03:00'));
     await page.route(/^https?:\/\//,r=>r.abort());
     await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href);
     const app=page.frameLocator('#tasks-pane'), board=app.locator('.board');
@@ -19,6 +21,22 @@ test('Full HD shell and Kanban share the local font stack and keep six lanes in 
     assert.match(sidebar,/^"?Segoe UI Variable Text"?,\s*"?Segoe UI"?,\s*"?Avenir Next"?/);
     assert.equal(await app.locator('.task-title').first().evaluate(font),sidebar);
     assert.equal(await app.locator('.task-title').first().evaluate(el=>getComputedStyle(el).fontWeight),'500');
+    const shadow=el=>getComputedStyle(el).boxShadow;
+    const card=app.locator('.lane .ticket').first();
+    const lightShadow=await card.evaluate(shadow);
+    assert.notEqual(lightShadow,'none');
+    assert.notEqual(lightShadow,await app.locator('.lane').first().evaluate(shadow));
+    assert.equal(await card.locator('.task-title').evaluate(shadow),'none');
+    const quick=page.locator('#workspace-quick');
+    const raised=await quick.evaluate(shadow);
+    await quick.hover();await page.mouse.down();
+    try{await page.waitForFunction(value=>getComputedStyle(document.querySelector('#workspace-quick')).boxShadow!==value,raised);}finally{await page.mouse.up();}
+    await app.locator('#quick-dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await app.locator('#quick-dialog').waitFor({state:'hidden'});
+    await app.locator('html').evaluate(el=>el.dataset.theme='dark');
+    assert.notEqual(await card.evaluate(shadow),lightShadow);
+    await app.locator('html').evaluate(el=>el.dataset.theme='light');
     await app.locator('#board-done').click();await app.locator('#board-cancelled').click();
     for(const viewport of [{width:1920,height:1080},{width:1536,height:800}]){
       await page.setViewportSize(viewport);
@@ -29,6 +47,15 @@ test('Full HD shell and Kanban share the local font stack and keep six lanes in 
       assert.deepEqual(fit,{count:6,rows:1,fit:true},JSON.stringify(viewport));
       assert.ok(await page.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     }
+    for(const [view,surface] of [['timeline','.timeline-actual-stage'],['calendar','.calendar-month-cell:not(.calendar-today)'],['map','.stage-map'],['people','#surface .panel'],['statistics','.dashboard-report'],['editor','.form-block']]){
+      await page.locator(`[data-task-view=${view}]`).click();
+      if(view==='calendar')await app.locator('[data-calendar-scale=month]').click();
+      const panel=app.locator(surface).first();
+      await panel.waitFor();
+      assert.notEqual(await panel.evaluate(shadow),'none',view);
+    }
+    await page.locator('[data-open-task-settings]').click();
+    assert.notEqual(await app.locator('.task-settings-panel').evaluate(shadow),'none');
     await page.locator('#links-nav > summary').click();
     const allLinks=page.getByRole('button',{name:'Все ссылки',exact:true});
     await allLinks.waitFor();

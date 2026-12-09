@@ -9,7 +9,45 @@
   --ui-control-padding: 3px 8px;
   --ui-block-padding: 8px;
   --ui-gap: 6px;
+  --depth-ink: 29 49 54;
+  --depth-light: 255 255 255;
+  --depth-quiet: 0 1px 2px rgb(var(--depth-ink) / .16), 0 3px 6px -3px rgb(var(--depth-ink) / .22);
+  --depth-card: inset 0 1px 0 rgb(var(--depth-light) / .38), 0 2px 3px rgb(var(--depth-ink) / .16), 0 7px 11px -5px rgb(var(--depth-ink) / .30);
+  --depth-dialog: 0 5px 10px rgb(var(--depth-ink) / .19), 0 18px 31px -8px rgb(var(--depth-ink) / .35);
+  --depth-button: inset 0 1px 0 rgb(var(--depth-light) / .45), 0 2px 0 rgb(var(--depth-ink) / .24), 0 4px 5px -3px rgb(var(--depth-ink) / .30);
+  --depth-pressed: inset 0 1px 3px rgb(var(--depth-ink) / .25), 0 1px 1px rgb(var(--depth-ink) / .12);
 }
+
+:root[data-theme=dark] {
+  --depth-ink: 0 0 0;
+  --depth-light: 120 147 151;
+  --depth-card: inset 0 1px 0 rgb(var(--depth-light) / .25), 0 2px 3px #0005, 0 8px 12px -5px #0009;
+  --depth-button: inset 0 1px 0 rgb(var(--depth-light) / .25), 0 2px 0 #0008, 0 4px 5px -3px #0008;
+}
+
+/* Large cards get two shadow layers. Dense grids and nested elements stay quiet. */
+[data-task-document] :is(.board .ticket, .task-settings-panel, #surface .stage-map, .dashboard-report),
+.prototype :is(#knowledge-reader, .backup-card) { box-shadow: var(--depth-card); }
+[data-task-document] :is(.board .lane, .calendar-quarter-panel, .calendar-day:not(.current), .calendar-mini, .calendar-month-cell:not(.calendar-today),
+  .timeline-actual-stage, .stat-kpi, .dependency-pairs li, .form-block),
+[data-task-document] #surface .panel:not(.stage-map,.task-settings-panel,.dashboard-report),
+.prototype :is(#knowledge-list, #knowledge-list button, .catalog-group, .link-panel) { box-shadow: var(--depth-quiet); }
+[data-task-document] dialog,
+.prototype :is(#workspace-quick-dialog, #navigator-server-dialog, .backup-dialog, #knowledge-editor) { box-shadow: var(--depth-dialog); }
+
+/* Press the button via its shadow, not its position: no hit-target or layout shift. */
+[data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
+  .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary),
+.prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
+  #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control,
+  #navigator-server-dialog .control) { box-shadow: var(--depth-button); }
+[data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
+  .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary):active:not(:disabled),
+.prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
+  #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control,
+  #navigator-server-dialog .control):active:not(:disabled) { box-shadow: var(--depth-pressed); }
+[data-task-document] :is(.task-title, .work-stage[data-work-context]),
+[data-task-document] button:disabled,.prototype button.control:disabled { box-shadow:none; }
 
 body.prototype[data-edition="production"] {
   font-family: var(--navigator-font);
