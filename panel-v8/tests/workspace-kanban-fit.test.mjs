@@ -6,6 +6,36 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
+test('Full HD shell and Kanban share the local font stack and keep six lanes in view',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1920,height:1080}});
+    await page.route(/^https?:\/\//,r=>r.abort());
+    await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href);
+    const app=page.frameLocator('#tasks-pane'), board=app.locator('.board');
+    await board.waitFor();
+    const font=el=>getComputedStyle(el).fontFamily;
+    const sidebar=await page.locator('#task-sections .choice-name').first().evaluate(font);
+    assert.match(sidebar,/^"?Segoe UI Variable Text"?,\s*"?Segoe UI"?,\s*"?Avenir Next"?/);
+    assert.equal(await app.locator('.task-title').first().evaluate(font),sidebar);
+    assert.equal(await app.locator('.task-title').first().evaluate(el=>getComputedStyle(el).fontWeight),'500');
+    await app.locator('#board-done').click();await app.locator('#board-cancelled').click();
+    for(const viewport of [{width:1920,height:1080},{width:1536,height:800}]){
+      await page.setViewportSize(viewport);
+      const fit=await board.evaluate(el=>{
+        const lanes=[...el.children].map(node=>node.getBoundingClientRect());
+        return {count:lanes.length,rows:new Set(lanes.map(r=>r.top)).size,fit:lanes.every(r=>r.right<=document.documentElement.clientWidth+1)&&el.scrollWidth<=el.clientWidth+1};
+      });
+      assert.deepEqual(fit,{count:6,rows:1,fit:true},JSON.stringify(viewport));
+      assert.ok(await page.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
+    await page.locator('#links-nav > summary').click();
+    const allLinks=page.getByRole('button',{name:'Все ссылки',exact:true});
+    await allLinks.waitFor();
+    assert.equal(await allLinks.evaluate(font),sidebar);
+  }finally{await browser.close();}
+});
+
 test('Returning to Kanban keeps the host and child within their own viewports',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{

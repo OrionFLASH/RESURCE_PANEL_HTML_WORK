@@ -1,5 +1,7 @@
 /* Shared desktop density for the shell and the embedded task document. */
 :root {
+  --navigator-font: "Segoe UI Variable Text", "Segoe UI", "Avenir Next", system-ui, sans-serif;
+  font-family: var(--navigator-font);
   --ui-weight: 400;
   --ui-label: 500;
   --ui-heading: 600;
@@ -7,6 +9,13 @@
   --ui-control-padding: 3px 8px;
   --ui-block-padding: 8px;
   --ui-gap: 6px;
+}
+
+body.prototype[data-edition="production"] {
+  font-family: var(--navigator-font);
+  --display: var(--navigator-font);
+  --font: var(--navigator-font);
+  --font-d: var(--navigator-font);
 }
 
 .prototype {
