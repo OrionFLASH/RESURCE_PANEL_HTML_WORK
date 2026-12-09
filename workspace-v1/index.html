@@ -6,7 +6,7 @@
 <title data-workspace-title>Рабочий навигатор — задачи, памятки и ссылки</title>
 <link rel="icon" href="data:,">
 <script src="server-bootstrap.js"></script>
-<script src="server-client.js"></script>
+<script src="server-client.js?v=2"></script>
 <script>
   const entryMode = new URLSearchParams(location.search);
   if (!window.NavigatorStore?.active && entryMode.get('mode') !== 'demo' && entryMode.get('demo') !== '1' && !/^#demo(?:-|$)/.test(location.hash)) {
@@ -29,8 +29,8 @@
 <link rel="stylesheet" href="knowledge/knowledge.css?v=4">
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
-<link rel="stylesheet" href="shell/density.css?v=4">
-<link rel="stylesheet" href="server-dashboard.css">
+<link rel="stylesheet" href="shell/density.css?v=5">
+<link rel="stylesheet" href="server-dashboard.css?v=3">
 </head>
 <body data-edition="production" class="prototype" data-concept="relief" data-variation data-marks="glaze">
 <a class="skip-link" href="#catalog">К каталогу ссылок</a>
@@ -73,7 +73,7 @@
     <div class="task-header-tools" hidden><button class="control" type="button" data-task-command="help">Подсказки</button><button class="control" type="button" data-task-command="legend" aria-haspopup="dialog">Легенда</button><button class="control icon-button" type="button" data-open-task-settings aria-label="Настройки задач" title="Настройки задач" aria-pressed="false"><span data-icon="gear" aria-hidden="true"></span></button><a class="control" id="task-demo-toggle" href="index.html?mode=demo#demo">Включить деморежим</a><output id="task-mode-status" class="sr" aria-live="polite">Рабочие данные</output></div>
     <button id="workspace-quick" class="control" type="button" aria-haspopup="dialog" disabled><span aria-hidden="true">+</span> Быстрая задача</button>
     <output id="workspace-quick-status" class="sr" role="status"></output>
-    <button id="navigator-server-toggle" class="control" type="button" aria-haspopup="dialog" aria-controls="navigator-server-dialog"><span class="navigator-server-dot" aria-hidden="true"></span><span id="navigator-server-caption">Хранилище</span></button>
+    <button id="navigator-server-toggle" class="control" type="button" aria-haspopup="dialog" aria-controls="navigator-server-dialog"><span class="navigator-server-dot" aria-hidden="true"></span><span id="navigator-server-caption">Хранилище</span><span class="navigator-save-dot" aria-hidden="true"></span></button>
     <button id="relief-switch" class="control" type="button" data-menu="relief" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" aria-label="Оформление">
       <span data-icon="layers"></span><span id="relief-name" class="wide-label">Стиль</span><span class="relief-chevron" aria-hidden="true">⌄</span>
     </button>
@@ -332,26 +332,39 @@
 <script src="backup/backup-diff.js?v=4"></script>
 <script src="backup/backup.js?v=13"></script>
 <script src="shell/relief-workspace.js?v=78"></script>
-<script defer src="server-dashboard.js?v=4"></script>
+<script defer src="server-dashboard.js?v=5"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
 <script src="pencil/bug_report_zip.js"></script>
 <script src="pencil/bug_reports.js"></script>
 <dialog id="navigator-server-dialog" aria-labelledby="navigator-server-title">
-  <h2 id="navigator-server-title">Локальный сервер</h2>
+  <h2 id="navigator-server-title">Хранилище · локальный сервер</h2>
+  <div class="navigator-storage-layout">
+  <section class="navigator-storage-server" aria-label="Статус сервера">
   <pre id="navigator-server-detail" aria-live="polite"></pre>
   <p data-navigator-help>Открыт режим без серверной записи. Для серверного режима остановите редактирование, сохраните данные и запустите сервер из этой папки.</p>
+  </section>
+  <section aria-labelledby="navigator-storage-title">
+    <h3 id="navigator-storage-title">Запись в JSON</h3>
+    <p id="navigator-save-summary" role="status"></p>
+    <ul id="navigator-storage-files"></ul>
+  </section>
+  <section class="navigator-storage-backups" aria-labelledby="navigator-versions-title">
   <div class="backup-actions">
     <button id="navigator-server-refresh" class="control" type="button" data-navigator-live>Повторить запись и обновить</button>
 
     <button id="navigator-server-backup" class="control" type="button" data-navigator-live>Создать резервную копию</button>
     <button id="navigator-server-download" class="control" type="button">Скачать аварийный JSON</button>
   </div>
-  <h3>Резервные копии</h3>
-  <ul id="navigator-server-versions"></ul>
+  <h3 id="navigator-versions-title">Резервные копии</h3>
+  <ul id="navigator-server-versions" tabindex="0" aria-labelledby="navigator-versions-title"></ul>
   <label>Восстановить серверный JSON <input id="navigator-server-import" type="file" accept=".json,application/json" data-navigator-live></label>
+  </section>
+  </div>
+  <footer class="navigator-storage-footer">
   <p id="navigator-server-notice" role="status"></p>
   <button id="navigator-server-close" class="control" type="button">Закрыть</button>
+  </footer>
 </dialog>
 </body>
 </html>

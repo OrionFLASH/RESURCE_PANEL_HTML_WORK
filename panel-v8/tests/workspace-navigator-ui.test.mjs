@@ -38,6 +38,8 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await page.goto(first.origin+'?qa=server');
   const indicator=page.locator('#navigator-server-toggle');
   await indicator.filter({hasText:'Сервер работает'}).waitFor();
+  assert.equal(await indicator.getAttribute('data-server-state'),'online');
+  assert.equal(await indicator.getAttribute('data-save-state'),'saved');
   const dialog=page.locator('#navigator-server-dialog');
   const fixture={version:1,sample:false,contacts:[],tasks:[{id:'from-installed',title:'Installed JS task',stage:'inbox',source:'manual',project:'',priority:'normal',context:'',done:'',next:'',from:'',sent:'',waitFor:'',expect:'',due:'',follow:'',depends:'',notes:'',created:1,events:[{at:1,kind:'create',to:'inbox'}],files:[]}]};
   await writeFile(join(root,'data/tasks-data.js'),'window.RELIEF_TASKS_FILE = '+JSON.stringify(fixture)+';');
@@ -121,7 +123,36 @@ test('Navigator persists work, reports outage and exports pending edits without 
   page.once('dialog',d=>d.accept());
   await task.getByRole('button',{name:'Назад без сохранения',exact:true}).click();
   await page.locator('[data-task-view=board]').click();
-  await add('Server smoke task');
+  await page.waitForFunction(()=>NavigatorStore.acknowledged('tasks'));
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const intercept=async route=>{if(route.request().method()==='PUT')await gate;await route.continue();};
+  await page.route('**/__navigator/state',intercept);
+  try{
+    await page.evaluate(()=>{
+      window.quickSaveStates=[];
+      new MutationObserver(()=>window.quickSaveStates.push(document.getElementById('navigator-server-toggle').dataset.saveState))
+        .observe(document.getElementById('navigator-server-toggle'),{attributes:true,attributeFilter:['data-save-state']});
+    });
+    await add('Server smoke task');
+    await page.locator('#navigator-server-toggle[data-server-state=online][data-save-state=writing]').waitFor();
+    assert.ok(await page.evaluate(()=>quickSaveStates.includes('queued')));
+    await indicator.click();
+    await dialog.locator('[data-storage-dataset=tasks][data-write-state=writing]').waitFor();
+    await dialog.getByText(/records\/tasks-active-[a-f0-9]{64}\.json/).waitFor();
+    for(const viewport of [{width:1536,height:800},{width:1920,height:1080}]){
+      await page.setViewportSize(viewport);
+      assert.deepEqual(await dialog.evaluate(el=>({wide:el.getBoundingClientRect().width>1100,
+        fits:el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1,
+        columns:new Set(Array.from(el.querySelectorAll('.navigator-storage-layout > section'),s=>s.getBoundingClientRect().left)).size})),
+      {wide:true,fits:true,columns:3});
+    }
+  }finally{release();await page.unroute('**/__navigator/state',intercept);}
+  await dialog.locator('[data-storage-dataset=tasks][data-write-state=saved]').waitFor();
+  const saved=await page.evaluate(()=>NavigatorStore.state.revision);
+  await dialog.locator('#navigator-save-summary').getByText(new RegExp(`ревизии ${saved} из`)).waitFor();
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.locator('#navigator-server-toggle[data-save-state=saved]').waitFor();
   await page.waitForFunction(()=>NavigatorStore.state?.data.tasks?.tasks.some(t=>t.title==='Server smoke task'));
   const quickCard=task.locator('.lane[data-stage=inbox] .ticket').filter({hasText:'Server smoke task'});
   assert.equal(await quickCard.locator('[data-work-stage]').count(),0);

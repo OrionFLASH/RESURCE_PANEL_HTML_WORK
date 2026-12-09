@@ -7,15 +7,47 @@
   const versions=$('navigator-server-versions'), input=$('navigator-server-import');
   const store=window.NavigatorStore, active=Boolean(store?.active);
   const fields={tasks:'Задачи и контакты',notes:'Памятки',links:'Каталог ссылок',settings:'Оформление',reports:'Замечания',preferences:'Настройки'};
+  const storageFiles=$('navigator-storage-files'), saveSummary=$('navigator-save-summary');
+  const taskParts=['tasks-meta','contacts','tasks-active','tasks-closed','task-order'];
+  const writeLabels={saved:'Сохранено',queued:'Ожидает записи',writing:'Записывается',error:'Не сохранено',empty:'Нет данных'};
   let runtime=null, busy=false, healthFailed=false;
+  let rowSignature='', refreshPending;
+  function paintFiles(s,ack,saveState){
+    const queued=new Set(s.queuedKeys), writing=new Set(s.writingKeys);
+    const parts=runtime?.parts;
+    const rows=Object.entries(fields).map(([key,label])=>{
+      const dirty=queued.has(key)||writing.has(key);
+      const state=dirty&&saveState==='error'?'error':queued.has(key)?'queued':writing.has(key)?'writing':Object.hasOwn(ack?.data??{},key)?'saved':'empty';
+      const files=(key==='tasks'?taskParts:[key]).flatMap(part=>/^[a-f0-9]{64}$/.test(parts?.[part]??'')?[`records/${part}-${parts[part]}.json`]:[]);
+      return {key,label,state,files};
+    });
+    const signature=JSON.stringify([rows,runtime?.revision,ack?.revision,Boolean(parts)]);
+    if(signature===rowSignature)return;
+    rowSignature=signature;
+    storageFiles.replaceChildren(...rows.map(({key,label,state,files})=>{
+      const row=document.createElement('li');row.dataset.storageDataset=key;row.dataset.writeState=state;
+      const heading=document.createElement('strong');heading.textContent=`${label} — ${writeLabels[state]}`;row.append(heading);
+      for(const path of files){const file=document.createElement('small');file.textContent=path;row.append(file);}
+      if(!parts&&state!=='empty'){const extra=document.createElement('small');extra.textContent='Имена файлов пока не получены от сервера.';row.append(extra);}
+      return row;
+    }));
+  }
   function paint(){
-    const s=active?store.status():{}, pending=Boolean(s.pending), degraded=s.offline||healthFailed||s.conflict||s.error;
-    button.dataset.status=!active?'file':degraded?'error':pending||!runtime?'pending':'online';
-    const text=!active?'Без сервера':s.conflict?'Конфликт версий':s.offline||healthFailed?'Сервер недоступен':s.error?'Ошибка сохранения':pending?'Ожидает записи':runtime?'Сервер работает':'Проверка сервера';
+    const s=active?store.status():{}, pending=Boolean(s.pending), ack=active?store.state:null;
+    const serverState=healthFailed?'offline':runtime?'online':'checking';
+    const saveState=pending?(s.writingKeys?.length?'writing':s.error||s.conflict||s.offline?'error':'queued'):'saved';
+    button.dataset.status=active?serverState:'file';
+    button.dataset.serverState=serverState;
+    button.dataset.saveState=saveState;
+    const text=!active?'Без сервера':serverState==='offline'?'Сервер недоступен':runtime?'Сервер работает':'Проверка сервера';
     $('navigator-server-caption').textContent=text;
-    const tasks=store?.state?.data.tasks;
+    const saveText=s.conflict?'Конфликт версий':saveState==='saved'?'Нет изменений для записи':writeLabels[saveState];
+    button.title=button.ariaLabel=`${text}. Запись JSON: ${saveText}.`;
+    saveSummary.textContent=`Запись JSON: ${saveText}. ${runtime?.parts?`Показаны подтверждённые файлы ревизии ${runtime.revision} из navigator-data/manifest.json. При записи имена изменившихся частей обновятся после подтверждения.`:''}`;
+    if(active)paintFiles(s,ack,saveState);
+    const tasks=ack?.data.tasks;
     const taskSource=active&&(tasks===undefined?'В серверном JSON нет набора задач. Для переноса используйте «Резервные копии».':`Источник задач: серверный JSON · записей: ${tasks?.tasks?.length??'—'}`);
-    status.textContent=[text,active&&location.origin,runtime?.engine&&`Движок: ${runtime.engine}`,runtime?.pid&&`PID: ${runtime.pid}`,runtime?.startedAt&&`Запуск: ${new Date(runtime.startedAt).toLocaleString()}`,active&&`Подтверждённая версия: ${store.state?.revision??'—'}`,store?.state?.updatedAt&&`Последняя запись: ${new Date(store.state.updatedAt).toLocaleString()}`,s.localDrafts&&`Черновики: ${s.localDrafts}`,s.recovered&&`Найдено записей в журнале восстановления: ${s.recovered}`,s.atRisk&&'Браузер ещё не подтвердил сохранение журнала. Скачайте аварийный JSON.',s.error&&String(s.error),pending&&'Есть неподтверждённые изменения. Скачайте аварийную копию перед закрытием.'].filter(Boolean).join('\n');
+    status.textContent=[text,active&&location.origin,runtime?.engine&&`Движок: ${runtime.engine}`,runtime?.pid&&`PID: ${runtime.pid}`,runtime?.startedAt&&`Запуск: ${new Date(runtime.startedAt).toLocaleString()}`,active&&`Подтверждённая версия: ${ack?.revision??'—'}`,ack?.updatedAt&&`Последняя запись: ${new Date(ack.updatedAt).toLocaleString()}`,s.localDrafts&&`Черновики: ${s.localDrafts}`,s.recovered&&`Найдено записей в журнале восстановления: ${s.recovered}`,s.atRisk&&'Браузер ещё не подтвердил сохранение журнала. Скачайте аварийный JSON.',s.error&&String(s.error),pending&&'Есть неподтверждённые изменения. Скачайте аварийную копию перед закрытием.'].filter(Boolean).join('\n');
     if(taskSource)status.textContent+='\n'+taskSource;
     for(const control of dialog.querySelectorAll('[data-navigator-live]'))control.disabled=!active||busy;
 
@@ -27,10 +59,12 @@
     const a=document.createElement('a'); a.href=url; a.download=`navigator-${label}-${new Date().toISOString().replace(/[:.]/g,'-')}.json`;
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
   }
-  async function refresh(){
+  function refresh(){
     if(!active)return;
-    try{runtime=await store.request('/__navigator/status');healthFailed=false;}catch{healthFailed=true;}
-    paint();
+    return refreshPending??=(async()=>{
+      try{runtime=await store.request('/__navigator/status');healthFailed=false;}catch{healthFailed=true;}
+      finally{refreshPending=null;paint();}
+    })();
   }
   function summary(data){
     return Object.entries(data).filter(([key])=>Object.hasOwn(fields,key)).map(([key,value])=>{
@@ -101,6 +135,9 @@
     await restore(JSON.parse(await file.text()),'файл «'+file.name+'»');
   });});
   if(active){setInterval(refresh,5000);void refresh();}
-  window.addEventListener('navigator-store-status',paint);
+  window.addEventListener('navigator-store-status',()=>{
+    paint();
+    if(dialog.open&&runtime?.revision!==store.status().revision)void refresh();
+  });
   paint();
 })();

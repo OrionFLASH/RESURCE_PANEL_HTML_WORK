@@ -166,6 +166,9 @@ for (const engine of Object.keys(engines)) {
     const first = await json(await api(server,'state',{method:'PUT',body:{revision:0,changes}}));
     const one = await readJson(manifestPath(disk));
     assert.equal(one.version,2);
+    const status = await json(await api(server,'status'));
+    assert.equal(status.revision,one.revision);
+    assert.deepEqual(status.parts,one.parts);
     assert.deepEqual(await readPart(disk,one,'tasks-active'),[waiting,empty,partial]);
     assert.deepEqual(await readPart(disk,one,'tasks-closed'),[done,cancelled,deleted]);
     assert.deepEqual(await readPart(disk,one,'contacts'),changes.tasks.contacts);

@@ -19,12 +19,13 @@
   const active=!demo&&/^https?:$/.test(loc.protocol)&&!!stateOf(boot)&&typeof boot.token==='string'&&!!boot.token;
   let ack=active?clone(stateOf(boot)):null, seedData={}, queue={}, drafts={};
   let running=null,timer=null,attempt=0,offline=active&&root.navigator?.onLine===false,conflict=false,error=null,migrating=false,migrationCommit=false;
+  let inFlight=null;
   let serial=0,stored=0,usesIDB=false,journalMode=null,recovered=[],recoveryReadFailed=false;
   const pristine=s=>s?.revision===0&&!Object.keys(s.data).length;
   const pending=()=>Object.keys(queue).length;
   const localDrafts=()=>Object.keys(drafts).length+recovered.reduce((n,row)=>n+Object.keys(row.drafts).length,0);
   const safe=()=>stored===serial;
-  const status=()=>({pending:pending(),offline,conflict,error,localDrafts:localDrafts(),drafts:localDrafts(),
+  const status=()=>({pending:pending(),queuedKeys:Object.keys(queue).filter(key=>!inFlight||inFlight[key]!==queue[key]),writingKeys:Object.keys(inFlight??{}),offline,conflict,error,localDrafts:localDrafts(),drafts:localDrafts(),
     recovered:recovered.length,recoveryReadFailed,journal:journalMode,atRisk:!safe()&&!!(pending()||Object.keys(drafts).length),revision:ack?.revision??null});
   function emit(){
     const detail=status();
@@ -143,6 +144,7 @@
     if(timer!==null){clearTimeout(timer);timer=null;}
     if(!active||conflict||!pending())return Promise.resolve(status());
     const changes={...queue}, revision=ack.revision;
+    inFlight=changes;
     running=(async()=>{
       try {
         const options={method:'PUT',body:{revision,changes}};
@@ -173,10 +175,11 @@
         else if(!failure.status||failure.status>=500||[408,429].includes(failure.status)){
           offline=true;schedule(Math.min(30000,500*2**Math.min(attempt++,6)));
         }else offline=false;
-      } finally {running=null;emit();}
+      } finally {running=null;inFlight=null;emit();}
       if(pending()&&!error)return flush();
       return status();
     })();
+    emit();
     return running;
   }
   function seed(changes){

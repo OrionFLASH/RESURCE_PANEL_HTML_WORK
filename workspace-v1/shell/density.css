@@ -75,6 +75,19 @@
 [data-task-document] :is(.task-title, .work-stage[data-work-context]),
 [data-task-document] button:disabled,.prototype button.control:disabled { box-shadow:none; }
 
+/* Stages sit below their parent card in the elevation hierarchy. */
+[data-task-document] .work-stage:not([data-work-context]):has(.work-actions button:not(:disabled)) {
+  box-shadow: 0 1px 2px rgb(var(--depth-ink) / .12);
+  transition: var(--depth-feedback);
+}
+@media (hover:hover) {
+  [data-task-document] .work-stage:not([data-work-context]):has(.work-actions button:not(:disabled)):hover {
+    box-shadow: 0 2px 4px rgb(var(--depth-ink) / .19);
+    translate: var(--depth-stage-up, 0 -1px);
+  }
+}
+@media (prefers-reduced-motion:reduce) { :root { --depth-stage-up:none; } }
+
 body.prototype[data-edition="production"] {
   font-family: var(--navigator-font);
   --display: var(--navigator-font);

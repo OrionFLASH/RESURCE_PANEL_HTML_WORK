@@ -659,7 +659,8 @@ class Handler(BaseHTTPRequestHandler):
             if route == 'state':
                 return self.reply(200, to_wire(read_state()))
             if route == 'status':
-                return self.reply(200, server.status(read_state()))
+                manifest, _, state = read_live()
+                return self.reply(200, dict(server.status(state), parts=manifest['parts']))
             if route == 'backups':
                 return self.reply(200, dict(backups=backups()))
             if route.startswith('backups/'):

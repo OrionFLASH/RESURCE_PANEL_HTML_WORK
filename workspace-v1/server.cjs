@@ -557,7 +557,10 @@ async function main() {
       const route = url.slice(api.length);
       if (read) {
         if (route === 'state') return send(res, 200, toWire(currentSnapshot().state), undefined, head);
-        if (route === 'status') return send(res, 200, status(currentSnapshot().state), undefined, head);
+        if (route === 'status') {
+          const {state, manifest} = currentSnapshot();
+          return send(res, 200, {...status(state), parts: manifest.parts}, undefined, head);
+        }
         if (route === 'backups') return send(res, 200, {backups: backups()}, undefined, head);
         if (route.startsWith('backups/')) return send(res, 200, toWire(archived(route.slice(8)).state), undefined, head);
         if (route === 'restore' || route === 'stop') fail(405, 'Method not allowed');
