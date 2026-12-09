@@ -83,4 +83,39 @@
 .task-preview button[data-delete-task]{margin-inline-start:auto;color:var(--danger)}
 
 .work-actions [data-work-primary]{border-color:var(--accent);background:var(--mint)}
+
+/* Stage actions: matte pastel fills keep the operation readable without changing control geometry. */
+.work-panel,.work-running{
+  --stage-action-ink:#58655f;--stage-action-fill:#e9ede9;
+  --stage-action-start-ink:#2f6f4e;--stage-action-start-fill:#dcebdd;
+  --stage-action-pause-ink:#8a641c;--stage-action-pause-fill:#f4e7bf;
+  --stage-action-request-ink:#486b8d;--stage-action-request-fill:#dfeaf3;
+  --stage-action-finish-ink:#3e6d68;--stage-action-finish-fill:#dcebe7;
+  --stage-action-danger-ink:#98564c;--stage-action-danger-fill:#f2dfdc;
+  --stage-action-design-ink:#66558a;--stage-action-design-fill:#e8e2f3;
+}
+html[data-theme=dark] .work-panel,html[data-theme=dark] .work-running{
+  --stage-action-ink:#c0ccc5;--stage-action-fill:#3a4541;
+  --stage-action-start-ink:#9bd5b0;--stage-action-start-fill:#294a3a;
+  --stage-action-pause-ink:#f0c878;--stage-action-pause-fill:#514326;
+  --stage-action-request-ink:#a9c8e4;--stage-action-request-fill:#31485d;
+  --stage-action-finish-ink:#9ed5ca;--stage-action-finish-fill:#294a47;
+  --stage-action-danger-ink:#efaaa0;--stage-action-danger-fill:#563431;
+  --stage-action-design-ink:#c9b7ef;--stage-action-design-fill:#403754;
+}
+.work-actions [data-work-op],.work-running [data-work-op]{
+  border-color:color-mix(in srgb,currentColor 38%,var(--line));
+  background:var(--stage-action-fill);color:var(--stage-action-ink);
+}
+.work-actions [data-work-op] > .work-icon,.work-running [data-work-op] > .work-icon{color:inherit}
+.work-actions [data-work-op]:hover,.work-running [data-work-op]:hover{
+  border-color:currentColor;
+  background:color-mix(in srgb,currentColor 18%,var(--stage-action-fill));
+}
+.work-actions [data-work-op=start],.work-running [data-work-op=start]{--stage-action-ink:var(--stage-action-start-ink);--stage-action-fill:var(--stage-action-start-fill)}
+.work-actions [data-work-op=pause],.work-running [data-work-op=pause]{--stage-action-ink:var(--stage-action-pause-ink);--stage-action-fill:var(--stage-action-pause-fill)}
+.work-actions [data-work-op=request]{--stage-action-ink:var(--stage-action-request-ink);--stage-action-fill:var(--stage-action-request-fill)}
+.work-actions [data-work-op=finish]{--stage-action-ink:var(--stage-action-finish-ink);--stage-action-fill:var(--stage-action-finish-fill)}
+.work-actions [data-work-op=cancel],.work-actions [data-work-op=delete-stage]{--stage-action-ink:var(--stage-action-danger-ink);--stage-action-fill:var(--stage-action-danger-fill)}
+.work-actions [data-work-op=edit],.work-actions [data-work-op=comment],.work-actions [data-work-op=add],.work-actions [data-work-op=correct],.work-actions [data-work-op=reset-stage],.work-actions [data-work-op=reset-task]{--stage-action-ink:var(--stage-action-design-ink);--stage-action-fill:var(--stage-action-design-fill)}
 .work-stage[data-work-context]{border-inline-start-color:var(--line);background:color-mix(in srgb,var(--muted) 7%,var(--sheet));color:var(--muted)}

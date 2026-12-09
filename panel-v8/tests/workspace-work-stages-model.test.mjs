@@ -5,6 +5,53 @@ import M from '../../workspace-v1/tasks/model.js';
 const at=(hour,minute=0)=>new Date(2026,11,7,hour,minute).getTime();
 const snapshot=tasks=>({...M.demo(at(9)),tasks});
 
+test('Adding the first planned stage saves the local calendar date as the task start',()=>{
+  const task=M.task({title:'Task'},at(8));
+  for(const [hour,minute] of [[0,10],[23,50]]){
+    const taskWithoutStart={...task};
+    const plan=at(hour,minute);
+    const stage=M.work.add(taskWithoutStart,'First',plan);
+    assert.equal(stage.plan,plan);
+    assert.equal(taskWithoutStart.startDate,'2026-12-07');
+    const [restored]=M.decode(M.encode(snapshot([taskWithoutStart]))).tasks;
+    assert.equal(restored.startDate,'2026-12-07');
+    assert.equal(restored.workStages[0].plan,plan);
+  }
+});
+
+test('A set task date never changes and never becomes a stage plan',()=>{
+  const task=M.task({title:'Task',startDate:'2026-12-09'},at(8));
+  const planned=M.work.add(task,'Planned',at(8));
+  const unplanned=M.work.add(task,'Unplanned');
+  assert.equal(task.startDate,'2026-12-09');
+  assert.equal(planned.plan,at(8));
+  assert.equal(Object.hasOwn(unplanned,'plan'),false);
+});
+
+test('A later planned stage does not set the task start, even after the first was deleted',()=>{
+  const task=M.task({title:'Task'},at(8));
+  const first=M.work.add(task,'Unplanned');
+  assert.equal(Object.hasOwn(task,'startDate'),false);
+  assert.equal(M.work.remove(task,first.id),true);
+  M.work.add(task,'Later',at(9));
+  assert.equal(Object.hasOwn(task,'startDate'),false);
+});
+
+test('Reading or saving an existing planned stage does not backfill a missing task start',()=>{
+  const first={id:'existing',title:'Existing',status:'ready',plan:at(8),sessions:[]};
+  const task=M.task({title:'Task',workStages:[first]},at(8));
+  const [restored]=M.decode(M.encode(snapshot([task]))).tasks;
+  assert.equal(Object.hasOwn(restored,'startDate'),false);
+  assert.deepEqual(restored.workStages,[first]);
+});
+
+test('An unsaved date entered in the editor can suppress the first-stage default',()=>{
+  const task=M.task({title:'Task'},at(8));
+  const stage=M.work.add(task,'First',at(8),'',{inheritStartDate:false});
+  assert.equal(Object.hasOwn(task,'startDate'),false);
+  assert.equal(stage.plan,at(8));
+});
+
 test('Legacy stage deadlines are discarded without touching plans, descriptions or task deadlines',()=>{
   const stage={id:'check',title:'Review',description:'Compare\nfiles',status:'done',plan:at(8),due:at(7),sessions:[{start:at(8),end:at(9)}]};
   const task=M.task({title:'Task',due:'2026-12-09',workStages:[stage]},at(7));

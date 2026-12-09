@@ -1201,15 +1201,32 @@
   }
   const workDialog=$('#work-dialog');
   let pendingWork;
+  const editorStartField=id=>draft?.id===id?$('#task-form').elements.startDate:null;
+  function syncEditorStart(id,date,saved=false){
+    const field=editorStartField(id);
+    if(!field||field.value||!date)return;
+    draft.startDate=field.value=date;
+    if(saved){
+      // This field was committed with the stage; other editor edits remain unsaved.
+      const baseline=JSON.parse(savedForm);
+      baseline[0].startDate=date;
+      savedForm=JSON.stringify(baseline);
+      scheduleJournal();
+    }
+    updateReminderFields();
+  }
   function applyWork(id,mutate){
     const item=get(id);
     if(item){
       const next=structuredClone(state), t=get(id,next);
-      return mutate(next.tasks,t)&&W.valid(next.tasks)&&commit(next);
+      if(!mutate(next.tasks,t)||!W.valid(next.tasks)||!commit(next))return false;
+      if(t.startDate!==item.startDate)syncEditorStart(id,t.startDate,true);
+      return true;
     }
     if(draft?.id!==id)return false;
     const t=structuredClone(draft);
     if(!mutate([t],t)||!W.valid([t]))return false;
+    if(t.startDate!==draft.startDate)syncEditorStart(id,t.startDate);
     draft.workStages=t.workStages;render();scheduleJournal();send({editorDraft:Boolean(dirtyEditor())});return true;
   }
   function refreshWorkDetail(id){
@@ -1286,7 +1303,7 @@
       if(!M.validLinks(links))return false;
       if(!title||description.length>W.maxDescription||(plan!==undefined&&!Number.isFinite(plan)))return false;
       if(op==='add'||op==='begin'){
-        const added=W.add(t,title,plan,description);
+        const added=W.add(t,title,plan,description,{inheritStartDate:!editorStartField(id)?.value});
         if(!added)return false;
         if(links.length)added.links=links;
         return true;

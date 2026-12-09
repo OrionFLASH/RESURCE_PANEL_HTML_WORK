@@ -4,6 +4,83 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
+test('The first planned stage fills a missing task start in the editor and on a saved card',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950},timezoneId:'Europe/Moscow'});
+    page.setDefaultTimeout(5000);
+    await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+03:00'));
+    const entry=process.env.WORKSPACE_ROOT?pathToFileURL(join(process.env.WORKSPACE_ROOT,'index.html')):new URL('../../workspace-v1/index.html',import.meta.url);
+    entry.search='mode=demo';entry.hash='demo';
+    await page.route(/^https?:\/\//,route=>route.abort());
+    await page.goto(entry.href);
+    const app=page.frameLocator('#tasks-pane'), inbox=app.locator('.lane[data-stage=inbox]');
+    const form=app.locator('#task-form'), start=form.getByLabel('Дата начала',{exact:true});
+    const stageForm=app.locator('#work-stage-form'), stagePlan=stageForm.getByLabel('План начала этапа');
+    const save=()=>form.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
+    const discard=()=>form.getByRole('button',{name:'Назад без сохранения',exact:true}).click();
+    const titleButton=title=>inbox.getByRole('button',{name:title,exact:true});
+    const card=title=>inbox.locator('.ticket').filter({has:app.getByRole('button',{name:title,exact:true})});
+    const openNew=async title=>{
+      await inbox.locator('[data-add-stage=inbox]').click();
+      await form.getByLabel('Название',{exact:true}).fill(title);
+      assert.equal(await start.inputValue(),'');
+    };
+    const addStage=async(root,name,plan)=>{
+      await root.locator('[data-work-op=add], [data-work-op=begin]').click();
+      assert.equal(await stagePlan.inputValue(),'','The task date must not prefill the stage plan');
+      await stageForm.getByLabel('Название этапа').fill(name);
+      if(plan)await stagePlan.fill(plan);
+      await stageForm.getByRole('button',{name:'Добавить этап',exact:true}).click();
+    };
+    const date='2026-12-08', plan=`${date}T00:15`;
+    const draftTitle='Дата из этапа черновика';
+    await openNew(draftTitle);
+    await addStage(form,'Первый этап черновика',plan);
+    assert.equal(await start.inputValue(),date);
+    await save();
+    await titleButton(draftTitle).dblclick();
+    assert.equal(await start.inputValue(),date);
+    await discard();
+
+    const boardTitle='Дата из этапа на доске';
+    await openNew(boardTitle);
+    await save();
+    await addStage(card(boardTitle),'Первый этап на доске',plan);
+    await titleButton(boardTitle).dblclick();
+    assert.equal(await start.inputValue(),date);
+    await discard();
+
+    const savedTitle='Дата из этапа сохранённой задачи';
+    await openNew(savedTitle);
+    await save();
+    await titleButton(savedTitle).dblclick();
+    await addStage(form,'Первый этап сохранённой задачи',plan);
+    assert.equal(await start.inputValue(),date);
+    await discard();
+    await titleButton(savedTitle).dblclick();
+    assert.equal(await start.inputValue(),date,'A saved task stores the derived date with its stage');
+    await discard();
+
+    const manualTitle='Ручная дата задачи';
+    await openNew(manualTitle);
+    await save();
+    await titleButton(manualTitle).dblclick();
+    await start.fill('2026-12-09');
+    await addStage(form,'Этап с отдельным планом',plan);
+    assert.equal(await start.inputValue(),'2026-12-09');
+    page.once('dialog',dialog=>dialog.accept());
+    await discard();
+    await titleButton(manualTitle).dblclick();
+    assert.equal(await start.inputValue(),'','Adding a stage must not save an unrelated editor edit');
+    await form.getByRole('button',{name:'Настроить этап: Этап с отдельным планом',exact:true}).click();
+    assert.equal(await stagePlan.inputValue(),plan);
+    await stagePlan.fill('2026-12-10T00:15');
+    await stageForm.getByRole('button',{name:'Сохранить этап',exact:true}).click();
+    assert.equal(await start.inputValue(),'','Editing an existing stage must not backfill the task start');
+  }finally{await browser.close();}
+});
+
 test('A single paused stage occupies only Waiting; a separate unstarted stage also appears in Ready',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{
@@ -292,8 +369,7 @@ test('Deleting a stage from Kanban is confirmed; editor deletion is saved with t
     await remove(form,last).click();
     await save.click();
     await stage(archived,last).getByText('Удалён',{exact:true}).waitFor();
-    const inbox=app.locator('.lane[data-stage=inbox] .ticket').filter({has:app.getByRole('button',{name:title,exact:true})});
-    await inbox.locator('.task-title').click();
+    await live.locator('.task-title').click();
     const detail=app.locator('#utility'), deleteTask=detail.getByRole('button',{name:'Удалить задачу',exact:true});
     const footer=detail.locator('.task-preview-footer');
     await footer.locator('[data-delete-task]').waitFor();
@@ -302,12 +378,13 @@ test('Deleting a stage from Kanban is confirmed; editor deletion is saved with t
       const r=btn.getBoundingClientRect(),d=btn.closest('dialog').getBoundingClientRect();
       return r.top>=d.top&&r.bottom<=d.bottom&&r.right<=d.right&&r.bottom<=innerHeight;
     }));
+    await detail.getByText('Дата начала',{exact:true}).waitFor();
     page.once('dialog',dialog=>dialog.dismiss());
     await deleteTask.click();
-    await inbox.waitFor();
+    await live.waitFor();
     page.once('dialog',dialog=>dialog.accept());
     await deleteTask.click();
-    await inbox.waitFor({state:'detached'});
+    await live.waitFor({state:'detached'});
     await archived.waitFor();
     await archived.locator('.task-title').click();
     await detail.getByText('Задача удалена',{exact:true}).waitFor();
@@ -328,6 +405,20 @@ test('Demo buttons reflect stage status and completed context is read-only on th
     await ready.locator('[data-work-op=start][data-work-primary]').waitFor();
     const active=ticket('active','archive-0-2');
     await active.locator('[data-work-op=pause][data-work-primary]').waitFor();
+    const palette=()=>app.locator('.board').evaluate(board=>['start','pause','cancel','finish','request'].map(op=>{
+      const button=board.querySelector(`.work-panel .work-actions [data-work-op=${op}]`);
+      const {backgroundColor,color}=getComputedStyle(button);
+      return {backgroundColor,color,icon:getComputedStyle(button.querySelector('.work-icon')).color};
+    }));
+    const light=await palette();
+    await app.locator('html').evaluate(el=>el.dataset.theme='dark');
+    const dark=await palette();
+    await app.locator('html').evaluate(el=>el.dataset.theme='light');
+    for(const theme of [light,dark]){
+      assert.equal(new Set(theme.map(x=>x.backgroundColor)).size,5);
+      assert.ok(theme.every(x=>x.color===x.icon));
+    }
+    assert.ok(dark.every((x,i)=>x.backgroundColor!==light[i].backgroundColor));
     assert.equal(await active.locator('[data-work-op=start]').count(),0);
     for(const card of [ticket('active','archive-0-4'),ticket('ready','demo-2')]){
       await card.getByRole('button',{name:'Добавить этап',exact:true}).waitFor();
