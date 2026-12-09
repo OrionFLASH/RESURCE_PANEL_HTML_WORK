@@ -136,8 +136,8 @@
     return deletedTask+membership+begin+(compact?`<details class="work-disclosure"${expanded||running||folders.length>1||(all.length>0&&(lane==='ready'||lane==='active'||projected&&lane!=='inbox'))?' open':''}><summary><span>Этапы работ</span> <small>· ${all.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
   }
   function active(tasks){
-    const a=W.current(tasks);
-    return a?`<div class="work-running" data-work-mode="active" data-work-task="${esc(a.t.id)}"><span>В работе: ${open(a.t)} <span>· ${esc(a.stage.title)}</span></span>${clock(a.stage,Date.now())}${control('pause',true,undefined,`data-work-stage="${esc(a.stage.id)}"`)}</div>`:'';
+    const now=Date.now();
+    return W.runningStages(tasks).map(a=>`<div class="work-running" data-work-mode="active" data-work-task="${esc(a.t.id)}"><span title="${esc(`${a.t.title} · ${a.stage.title}`)}">В работе: ${open(a.t)} <span>· ${esc(a.stage.title)}</span></span>${clock(a.stage,now)}${control('pause',true,`Пауза: ${a.stage.title}`,`data-work-stage="${esc(a.stage.id)}"`)}</div>`).join('');
   }
   function sessionFields(s){
     if(!s?.sessions.length)return '';
@@ -151,8 +151,8 @@
     return `<form id="work-stage-form"><label>Название этапа<input name="title" maxlength="150" required value="${esc(s?.title||'')}"></label><label>План начала этапа<input name="plan" type="datetime-local" value="${inputDate(s?.plan).slice(0,16)}"></label><label>Описание этапа<textarea name="description" rows="3" maxlength="${W.maxDescription}" placeholder="Что нужно сделать на этом этапе">${esc(s?.description||'')}</textarea></label>${linkEditor(s?.links,'Ссылки этапа')}${op==='edit'?sessionFields(s):''}<button class="primary">${['add','begin'].includes(op)?'Добавить этап':'Сохранить этап'}</button></form>`;
   }
   function day(rows=[],plans=[],now,showPlans=false){
-    const total=rows.reduce((sum,x)=>sum+x.end-x.start,0);
-    const actual=rows.length?`<details class="work-day" open><summary>Фактическая работа · <time${rows.some(x=>x.running)?` data-work-base="${total}" data-work-anchor="${now}"`:''}>${duration(total)}</time></summary><ol>${rows.map(({t,stage,start,end,running})=>`<li data-work-session><time>${time(start)}–${running?'сейчас':time(end)}</time> · ${intervalMark(start,running?null:end,now)} ${open(t)} <span>· ${esc(stage.title)}</span></li>`).join('')}</ol></details>`:'';
+    const total=rows.reduce((sum,x)=>sum+x.end-x.start,0), running=rows.filter(x=>x.running).length;
+    const actual=rows.length?`<details class="work-day" open><summary>Фактическая работа · <time${running?` data-work-base="${total}" data-work-anchor="${now}" data-work-rate="${running}"`:''}>${duration(total)}</time>${running>1?' · сумма этапов':''}</summary><ol>${rows.map(({t,stage,start,end,running})=>`<li data-work-session><time>${time(start)}–${running?'сейчас':time(end)}</time> · ${intervalMark(start,running?null:end,now)} ${open(t)} <span>· ${esc(stage.title)}</span></li>`).join('')}</ol></details>`:'';
     const planned=plans.length?`<details class="work-day work-day-planned"${showPlans?' open':''}><summary>План начала этапов · ${plans.length}</summary><ol>${plans.map(({t,stage,label,at})=>`<li><time>${time(at)}</time> ${label}: ${open(t)} <span>· ${esc(stage.title)}</span></li>`).join('')}</ol></details>`:'';
     return actual+planned;
   }

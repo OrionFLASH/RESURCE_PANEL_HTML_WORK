@@ -111,7 +111,7 @@ test('A deleted stage joins Waiting and Ready without changing the other stages'
   assert.deepEqual(paused.sessions,[{start:at(8),end:at(9)}]);
 });
 
-test('Stage sessions pause, resume and switch without double-counting or moving the task deadline',()=>{
+test('Stages run independently across and within tasks without moving the deadline',()=>{
   const a=M.task({title:'First',due:'2026-12-09',startDate:'2026-12-07'},at(8));
   const b=M.task({title:'Second'},at(8));
   const W=M.work;
@@ -120,18 +120,22 @@ test('Stage sessions pause, resume and switch without double-counting or moving 
   W.action([a,b],a,first.id,'pause',at(9,20));
   W.action([a,b],a,first.id,'start',at(9,40));
   W.action([a,b],b,second.id,'start',at(10));
-  assert.equal(W.items(a)[0].status,'paused');
-  assert.equal(W.elapsed(W.items(a)[0],at(11)),40*60000);
+  const sibling=W.add(a,'Another stage');
+  assert.equal(W.action([a,b],a,sibling.id,'start',at(10,5)),true);
+  assert.equal(W.items(a)[0].status,'running');
+  assert.equal(W.elapsed(W.items(a)[0],at(11)),100*60000);
+  assert.equal(W.runningStages([a,b]).length,3);
   assert.equal(a.due,'2026-12-09');
   assert.equal(a.stage,'inbox');
   W.action([a,b],b,second.id,'cancel',at(10,10));
   assert.equal(W.elapsed(W.items(b)[0],at(11)),10*60000);
+  assert.equal(W.runningStages([a,b]).length,2);
   const data=M.decode(M.encode(snapshot([a,b])));
   assert.deepEqual(data.tasks,[a,b]);
   assert.deepEqual(W.stats(data.tasks,at(11)).rows.map(r=>r.delta),[0,null]);
 });
 
-test('Sessions split at local midnight and overlapping timers are rejected',()=>{
+test('Sessions split at local midnight and overlap is allowed only between distinct stages',()=>{
   const W=M.work, a=M.task({title:'A'},at(8)), b=M.task({title:'B'},at(8));
   const first=W.add(a,'First stage'), second=W.add(b,'Second stage');
   W.action([a],a,first.id,'start',at(23,50));
@@ -139,7 +143,10 @@ test('Sessions split at local midnight and overlapping timers are rejected',()=>
   W.action([a],a,first.id,'finish',end);
   assert.deepEqual([...W.byDay([a],end)].map(([date,rows])=>[date,rows[0].end-rows[0].start]),[['2026-12-07',600000],['2026-12-08',600000]]);
   W.action([b],b,second.id,'start',at(23,59));
-  assert.throws(()=>M.decode(M.encode(snapshot([a,b]))));
+  assert.deepEqual(M.decode(M.encode(snapshot([a,b]))).tasks,[a,b]);
+  first.sessions.push({start:at(23,55),end});
+  assert.equal(W.valid([a,b]),false);
+  first.sessions.pop();
   assert.equal(W.correct([a],a,first.id,0,at(23,45),end,end),true);
   assert.equal(W.elapsed(W.items(a)[0],end),25*60000);
 });

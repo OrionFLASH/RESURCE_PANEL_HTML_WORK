@@ -81,8 +81,8 @@
     }
     const now=new Date(ctx.now), nowMinute=now.getHours()*60+now.getMinutes();
     const counts=groups.map(assignLanes);
-    const total=actual.reduce((sum,row)=>sum+row.end-row.start,0);
-    const actualTotal=actual.length?`<div class="timeline-actual-total">Фактическая работа · <time${actual.some(row=>row.running)?` data-work-base="${total}" data-work-anchor="${ctx.now}"`:''}>${ReliefWorkViews.duration(total)}</time></div>`:'';
+    const total=actual.reduce((sum,row)=>sum+row.end-row.start,0), running=actual.filter(row=>row.running).length;
+    const actualTotal=actual.length?`<div class="timeline-actual-total">Фактическая работа · <time${running?` data-work-base="${total}" data-work-anchor="${ctx.now}" data-work-rate="${running}"`:''}>${ReliefWorkViews.duration(total)}</time>${running>1?' · сумма этапов':''}</div>`:'';
     const plans=ctx.timelineWorkPlans.get(date)||[];
     const count=uniqueTasks([...starts,...actual.map(row=>row.t),...plans.map(row=>row.t)]).length;
     const [from,to]=range;

@@ -1,6 +1,10 @@
 #work-active:empty{display:none}
 .work-running{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem .75rem;margin:0 0 .45rem;padding:.4rem .6rem;border:1px solid var(--accent);border-radius:8px;background:var(--mint)}
-#work-active{position:sticky;top:0;z-index:5}
+#work-active{--work-row:2.5rem;max-height:calc(3 * var(--work-row) + .5rem);overflow:auto;overscroll-behavior:contain;display:grid;gap:.25rem;margin-bottom:.45rem}
+#work-active .work-running{box-sizing:border-box;height:var(--work-row);margin:0;padding:2px .45rem;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.35rem}
+#work-active .work-running>span,#work-active .work-running .task-title{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#work-active .work-running .task-title{max-inline-size:100%;vertical-align:bottom}
+@media(pointer:coarse){#work-active{--work-row:3.25rem}}
 .work-running>span{min-width:0;overflow-wrap:anywhere}
 .work-running time,.work-stage time,[data-work-session] time{font-variant-numeric:tabular-nums;white-space:nowrap}
 .work-disclosure{margin-top:.45rem;border-top:1px solid var(--line);padding-top:.35rem;font-size:.84rem}

@@ -10,7 +10,7 @@
     const now=Date.now();
     for(const clock of document.querySelectorAll('[data-work-anchor]')){
       const format=clock.hasAttribute('data-interval-duration')?WV.intervalDuration:WV.duration;
-      clock.textContent=format(Number(clock.dataset.workBase)+Math.max(0,now-Number(clock.dataset.workAnchor)));
+      clock.textContent=format(Number(clock.dataset.workBase)+Math.max(0,now-Number(clock.dataset.workAnchor))*Number(clock.dataset.workRate||1));
     }
     const dialog=document.querySelector('#work-dialog[open]');
     if(dialog)WV.refreshIntervalFields(dialog,now);
@@ -222,7 +222,10 @@
     queueMicrotask(refreshReminder);
     const openWork=$('#work-report')?.open;
     if(openWork!==undefined)ui.workReportOpen=openWork;
-    $('#work-active').innerHTML=WV.active(state.tasks);
+    const activeWork=$('#work-active'), activeScroll=activeWork.scrollTop;
+    activeWork.innerHTML=WV.active(state.tasks);
+    activeWork.scrollTop=activeScroll;
+    activeWork.tabIndex=activeWork.children.length>3?0:-1;
     for(const item of document.querySelectorAll('.dashboard-report')) dashboardOpened[item.dataset.statView]=item.open;
 
     document.body.dataset.view=view;

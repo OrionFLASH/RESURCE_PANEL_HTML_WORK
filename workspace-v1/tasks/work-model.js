@@ -48,12 +48,13 @@
     if(!result.includes('cancelled')&&items(t).some(s=>s.status==='deleted'))result.push('cancelled');
     return result;
   }
+  const runningStages=tasks=>tasks.flatMap(t=>items(t).filter(stage=>stage.status==='running').map(stage=>({t,stage})))
+    .sort((a,b)=>a.stage.sessions.at(-1).start-b.stage.sessions.at(-1).start);
   const current=tasks=>{
     for(const t of tasks){const stage=items(t).find(s=>s.status==='running');if(stage)return {t,stage};}
   };
   const stamp=v=>Number.isSafeInteger(v)&&v>=0&&v<=8640000000000000;
   function valid(tasks){
-    const periods=[];
     for(const t of tasks){
       if(t.deleted!==undefined&&(t.deleted!==true||t.stage!=='cancelled'))return false;
       if(t.workStages===undefined)continue;
@@ -73,22 +74,19 @@
         for(const [i,p] of s.sessions.entries()){
           if(!p||!stamp(p.start)||p.start<previous||(p.end===null?i!==s.sessions.length-1||!open:!stamp(p.end)||p.end<p.start))return false;
           previous=p.end??Infinity;
-          if(previous>p.start)periods.push([p.start,previous]);
         }
       }
     }
-    periods.sort((a,b)=>a[0]-b[0]);
-    return periods.every(([start],i)=>!i||start>=periods[i-1][1]);
+    return true;
   }
   function action(tasks,t,id,op,now=Date.now(),outcome=''){
     const stages=items(t), s=stages.find(stage=>stage.id===id);
     if(t.deleted||!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:['start'],cancelled:['start']}[s.status]?.includes(op)))return false;
-    const active=current(tasks);
+
     if(op==='finish'&&!validOutcome(outcome))return false;
-    if((active&&now<active.stage.sessions.at(-1).start)||s.sessions.some(p=>(p.end??p.start)>now))return false;
+    if(s.sessions.some(p=>(p.end??p.start)>now))return false;
     if(op==='start'){
-      if(s.sessions.length>=2000||tasks.some(task=>items(task).some(stage=>stage.sessions.some(p=>p.end!==null&&p.end>now&&p.end>p.start))))return false;
-      if(active){active.stage.sessions.at(-1).end=now;active.stage.status='paused';}
+      if(s.sessions.length>=2000)return false;
       s.sessions.push({start:now,end:null});s.status='running';
     }else{
       if(s.status==='running')s.sessions.at(-1).end=now;
@@ -187,7 +185,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,comment,remove,deleteTask,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome,maxDescription,maxComment};
+  const api={items,statuses,current,runningStages,valid,action,add,comment,remove,deleteTask,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome,maxDescription,maxComment};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

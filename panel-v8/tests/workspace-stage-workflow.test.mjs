@@ -196,6 +196,19 @@ test('Stage-driven task workflow requires every non-cancelled stage to finish an
     assert.equal(await mainStage.getAttribute('data-work-status'),'running');
     await ready.getByRole('button',{name:'В работу',exact:true}).click();
     const taskStages=app.locator(`[data-task-key="${id}"] [data-work-stage]:not([data-work-context])`);
+    const runningList=app.locator('#work-active');
+    assert.equal(await runningList.locator(`[data-work-task="${id}"]`).count(),2);
+    const another=app.locator('.lane[data-stage=ready] [data-task-key="stage-demo-0-0"] [data-work-op=start]').first();
+    await another.click();
+    assert.ok(await runningList.evaluate(el=>{
+      const rows=el.querySelectorAll('.work-running');
+      return rows.length>=4&&el.scrollHeight>el.clientHeight&&
+        rows[2].getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom+1&&
+        rows[3].getBoundingClientRect().top>=el.getBoundingClientRect().bottom-1;
+    }));
+    await runningList.locator('[data-work-task="stage-demo-0-0"] [data-work-op=pause]').click();
+    assert.equal(await runningList.locator(`[data-work-task="${id}"]`).count(),2);
+    await runningList.getByRole('button',{name:'Пауза: Подготовить проверку',exact:true}).click();
     assert.equal(await taskStages.filter({hasText:'Подготовить проверку'}).getAttribute('data-work-status'),'paused');
     assert.equal(await taskStages.filter({hasText:'Сверить результат'}).getAttribute('data-work-status'),'running');
     await app.locator(`.lane[data-stage=active] [data-task-key="${id}"]`).waitFor();
@@ -356,7 +369,7 @@ test('Deleting a stage from Kanban is confirmed; editor deletion is saved with t
     assert.equal(await stage(archived,first).locator('button').count(),0);
     assert.equal(await stage(live,first).getAttribute('data-work-context'),'');
     await stage(live,last).waitFor();
-    assert.equal(await app.locator('#work-active [data-work-op=pause]').count(),0);
+    assert.equal(await app.locator('#work-active').getByRole('button',{name:`Пауза: ${first}`,exact:true}).count(),0);
     await live.locator('.task-title').dblclick();
     page.once('dialog',dialog=>dialog.accept());
     await remove(form,last).click();
