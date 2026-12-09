@@ -16,6 +16,10 @@
   --depth-dialog: 0 5px 10px rgb(var(--depth-ink) / .19), 0 18px 31px -8px rgb(var(--depth-ink) / .35);
   --depth-button: inset 0 1px 0 rgb(var(--depth-light) / .45), 0 2px 0 rgb(var(--depth-ink) / .24), 0 4px 5px -3px rgb(var(--depth-ink) / .30);
   --depth-pressed: inset 0 1px 3px rgb(var(--depth-ink) / .25), 0 1px 1px rgb(var(--depth-ink) / .12);
+  --depth-hover: inset 0 1px 0 rgb(var(--depth-light) / .45), 0 3px 5px rgb(var(--depth-ink) / .25), 0 10px 14px -5px rgb(var(--depth-ink) / .36);
+  --depth-feedback: box-shadow 160ms ease-out, translate 160ms ease-out;
+  --depth-up: 0 -2px;
+  --depth-down: 0 1px;
 }
 
 :root[data-theme=dark] {
@@ -23,6 +27,7 @@
   --depth-light: 120 147 151;
   --depth-card: inset 0 1px 0 rgb(var(--depth-light) / .25), 0 2px 3px #0005, 0 8px 12px -5px #0009;
   --depth-button: inset 0 1px 0 rgb(var(--depth-light) / .25), 0 2px 0 #0008, 0 4px 5px -3px #0008;
+  --depth-hover: inset 0 1px 0 rgb(var(--depth-light) / .34), 0 4px 6px #0008, 0 12px 15px -5px #000b;
 }
 
 /* Large cards get two shadow layers. Dense grids and nested elements stay quiet. */
@@ -35,17 +40,38 @@
 [data-task-document] dialog,
 .prototype :is(#workspace-quick-dialog, #navigator-server-dialog, .backup-dialog, #knowledge-editor) { box-shadow: var(--depth-dialog); }
 
-/* Press the button via its shadow, not its position: no hit-target or layout shift. */
+/* Translate only painted pixels, without changing layout. Keep the drag ghost independent. */
 [data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
   .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary),
 .prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
   #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control,
-  #navigator-server-dialog .control) { box-shadow: var(--depth-button); }
+  #navigator-server-dialog .control) { box-shadow: var(--depth-button); transition: var(--depth-feedback); }
+[data-task-document] :is(.board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button), .calendar-work-entry:has(button)),
+.prototype :is(.catalog-group .resource, .link-panel .resource, #knowledge-list button) { transition: var(--depth-feedback); }
+@media (hover:hover) {
+  [data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
+    .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary,
+    .board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button), .calendar-work-entry:has(button)):hover:not(:disabled),
+  .prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
+    #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control, #navigator-server-dialog .control,
+    .catalog-group .resource, .link-panel .resource, #knowledge-list button):hover:not(:disabled):not([aria-disabled=true]) {
+    box-shadow: var(--depth-hover);
+    translate: var(--depth-up);
+  }
+}
 [data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
-  .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary):active:not(:disabled),
+  .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary,
+  .board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button), .calendar-work-entry:has(button)):active:not(:disabled),
 .prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
   #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control,
-  #navigator-server-dialog .control):active:not(:disabled) { box-shadow: var(--depth-pressed); }
+  #navigator-server-dialog .control, .catalog-group .resource, .link-panel .resource,
+  #knowledge-list button):active:not(:disabled):not([aria-disabled=true]) {
+  box-shadow: var(--depth-pressed);
+  translate: var(--depth-down);
+}
+@media (prefers-reduced-motion:reduce) {
+  :root { --depth-feedback:none; --depth-up:none; --depth-down:none; }
+}
 [data-task-document] :is(.task-title, .work-stage[data-work-context]),
 [data-task-document] button:disabled,.prototype button.control:disabled { box-shadow:none; }
 

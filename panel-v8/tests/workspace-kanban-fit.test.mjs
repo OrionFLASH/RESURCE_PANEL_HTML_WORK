@@ -29,11 +29,23 @@ test('Full HD shell and Kanban share the local font stack and keep six lanes in 
     assert.equal(await card.locator('.task-title').evaluate(shadow),'none');
     const quick=page.locator('#workspace-quick');
     const raised=await quick.evaluate(shadow);
+    assert.notEqual(raised,'none');
+    await card.hover();
+    await card.evaluate((el,initial)=>new Promise((resolve,reject)=>{
+      const until=performance.now()+1500;
+      const check=()=>getComputedStyle(el).boxShadow!==initial&&getComputedStyle(el).translate!=='none'
+        ?resolve():performance.now()>until?reject(Error('Card hover does not lift')):requestAnimationFrame(check);
+      check();
+    }),lightShadow);
     await quick.hover();await page.mouse.down();
-    try{await page.waitForFunction(value=>getComputedStyle(document.querySelector('#workspace-quick')).boxShadow!==value,raised);}finally{await page.mouse.up();}
+    try{await page.waitForFunction(()=>Math.abs(parseFloat(getComputedStyle(document.querySelector('#workspace-quick')).translate.split(' ')[1])-1)<.1);}finally{await page.mouse.up();}
     await app.locator('#quick-dialog').waitFor();
     await page.keyboard.press('Escape');
     await app.locator('#quick-dialog').waitFor({state:'hidden'});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await quick.hover();
+    assert.equal(await quick.evaluate(el=>getComputedStyle(el).translate),'none');
+    assert.equal(await quick.evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
     await app.locator('html').evaluate(el=>el.dataset.theme='dark');
     assert.notEqual(await card.evaluate(shadow),lightShadow);
     await app.locator('html').evaluate(el=>el.dataset.theme='light');
