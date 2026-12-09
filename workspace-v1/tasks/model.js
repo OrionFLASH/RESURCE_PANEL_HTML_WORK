@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const work=typeof module!=='undefined'&&module.exports?require('./work-model.js'):root.ReliefWorkModel;
-  const stages = { inbox: 'Входящие', ready: 'К работе', active: 'В работе', waiting: 'Ожидание', done: 'Готово', cancelled: 'Отменено/Удалено' };
+  const stages = { inbox: 'Входящие', ready: 'На сегодня', active: 'В работе', waiting: 'Ожидание', done: 'Готово', cancelled: 'Отменено/Удалено' };
   const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча', knowledge: 'Памятка' };
   const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса', tournament_update:'Обновление турнирв', tournament_setup:'Настройка турниров' };
   const cleanName = text => text.trim().replace(/\s+/gu,' ');

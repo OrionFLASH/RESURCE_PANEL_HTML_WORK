@@ -6,6 +6,25 @@
     const n=Math.floor(Math.max(0,ms)/1000);
     return `${pad(Math.floor(n/3600))}:${pad(Math.floor(n/60)%60)}:${pad(n%60)}`;
   }
+  function intervalDuration(ms){
+    if(!Number.isFinite(ms)||ms<0)return '—';
+    if(ms>0&&ms<1000)return '< 1 с';
+    const n=Math.floor(ms/1000);
+    const parts=[[Math.floor(n/86400),'дн.'],[Math.floor(n/3600)%24,'ч'],[Math.floor(n/60)%60,'мин.'],[n%60,'с']];
+    return parts.filter(([value])=>value).map(([value,unit])=>`${value} ${unit}`).join(' ')||'0 с';
+  }
+  function intervalMark(start,end,now,style=''){
+    const ms=(end??now)-start;
+    return `<span${style?` class="${style}"`:''} title="Длительность интервала" data-interval-duration${end===null?` data-work-base="${ms}" data-work-anchor="${now}"`:''}>${esc(intervalDuration(ms))}</span>`;
+  }
+  function refreshIntervalFields(root,now=Date.now()){
+    for(const output of root.querySelectorAll('[data-interval-start]')){
+      const start=output.closest('form').elements.namedItem(output.dataset.intervalStart);
+      const end=output.dataset.intervalEnd?output.closest('form').elements.namedItem(output.dataset.intervalEnd):null;
+      output.textContent=intervalDuration((end?Date.parse(end.value):now)-Date.parse(start.value));
+    }
+  }
+  const intervalField=(p,start,end)=>`<div class="work-interval-length">Длительность: <output data-interval-duration data-interval-start="${start}"${p.end===null?'':` data-interval-end="${end}"`}>${esc(intervalDuration((p.end??Date.now())-p.start))}</output></div>`;
   const date=at=>new Date(at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
   const time=at=>new Date(at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
   function inputDate(at){
@@ -30,7 +49,7 @@
   }
   const controlLegend=[
     ['add','Добавить этап','Создаёт этап с описанием и планом начала. Старт запускается вручную.','M12 5v14M5 12h14'],
-    ['start','В работу','Запускает учёт времени. Подсвечивается в «К работе» и при продолжении после паузы.','m8 5 12 7-12 7z'],
+    ['start','В работу',`Запускает учёт времени. Подсвечивается в «${M.stages.ready}» и при продолжении после паузы.`,'m8 5 12 7-12 7z'],
     ['pause','Пауза','Подсвечивается, пока таймер работает. Приостанавливает учёт времени.','M9 5v14m6-14v14'],
     ['request','Запросить данные','Приостанавливает этап и записывает, от кого ждём ответ.','M3 5h18v14H3zM3 6l9 7 9-7'],
     ['finish','Завершить','Предлагает записать краткий итог, затем закрывает этап и сохраняет фактическое время.','m5 12 4 4L19 6'],
@@ -96,7 +115,8 @@
       const outcome=!compact&&s.outcome?`<p class="work-hint"><strong>Итог этапа:</strong> <span>${esc(s.outcome)}</span></p>`:'';
       const remove=t.workStages?control('delete-stage',compact):'';
       const actions=context||s.status==='deleted'||t.deleted?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}${remove}</div>`;
-      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status)}${s.status==='deleted'?'':clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
+      const sessions=!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${intervalMark(p.start,p.end,now)}${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:'';
+      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status)}${s.status==='deleted'?'':clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${sessions}</article>`;
     }
     const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}
       ${!compact&&W.allFinished(t)?'<p class="work-hint"><strong>Все этапы завершены</strong></p>':''}
@@ -112,17 +132,17 @@
   }
   function sessionFields(s){
     if(!s?.sessions.length)return '';
-    return `<fieldset class="work-edit-sessions"><legend>Фактическое время</legend>${s.sessions.map((period,i)=>`<fieldset class="work-edit-period"><legend>Интервал ${i+1}</legend><label>Фактическое начало<input name="sessionStart${i}" type="datetime-local" step="0.001" value="${inputDate(period.start)}" required></label>${period.end===null?'<p class="work-hint">Работа продолжается. Окончание запишется при паузе или завершении.</p>':`<label>Фактическое окончание<input name="sessionEnd${i}" type="datetime-local" step="0.001" value="${inputDate(period.end)}" required></label>`}</fieldset>`).join('')}</fieldset>`;
+    return `<fieldset class="work-edit-sessions"><legend>Фактическое время</legend>${s.sessions.map((period,i)=>`<fieldset class="work-edit-period"><legend>Интервал ${i+1}</legend><label>Фактическое начало<input name="sessionStart${i}" type="datetime-local" step="0.001" value="${inputDate(period.start)}" required></label>${period.end===null?'<p class="work-hint">Работа продолжается. Окончание запишется при паузе или завершении.</p>':`<label>Фактическое окончание<input name="sessionEnd${i}" type="datetime-local" step="0.001" value="${inputDate(period.end)}" required></label>`}${intervalField(period,`sessionStart${i}`,`sessionEnd${i}`)}</fieldset>`).join('')}</fieldset>`;
   }
   function form(op,s,p,people=[]){
     if(op==='finish')return `<form id="work-stage-form"><p class="work-hint">${esc(s.title)}</p><label>Краткий итог этапа <small>(необязательно)</small><textarea name="outcome" rows="3" maxlength="${W.maxOutcome}">${esc(s.outcome||'')}</textarea></label><div class="pills"><button class="primary">Завершить этап</button><button type="button" data-work-close>Отмена</button></div></form>`;
     if(op==='request')return `<form id="work-stage-form"><label>От кого ждём<select name="person" required>${TaskViews.opt('','Выберите сотрудника',s.request?.person)}${people.map(person=>TaskViews.opt(person.id,person.name,s.request?.person)).join('')}</select></label><label>Какие данные нужны<input name="text" maxlength="1000" value="${esc(s.request?.text||'')}" required></label><button class="primary">Перевести этап в ожидание</button></form>`;
-    if(op==='correct')return `<form id="work-stage-form"><label>Фактическое начало<input name="start" type="datetime-local" step="0.001" value="${inputDate(p.start)}" required></label>${p.end===null?'':`<label>Фактическое окончание<input name="end" type="datetime-local" step="0.001" value="${inputDate(p.end)}" required></label>`}<button class="primary">Сохранить время</button></form>`;
+    if(op==='correct')return `<form id="work-stage-form"><label>Фактическое начало<input name="start" type="datetime-local" step="0.001" value="${inputDate(p.start)}" required></label>${p.end===null?'':`<label>Фактическое окончание<input name="end" type="datetime-local" step="0.001" value="${inputDate(p.end)}" required></label>`}${intervalField(p,'start','end')}<button class="primary">Сохранить время</button></form>`;
     return `<form id="work-stage-form"><label>Название этапа<input name="title" maxlength="150" required value="${esc(s?.title||'')}"></label><label>План начала этапа<input name="plan" type="datetime-local" value="${inputDate(s?.plan).slice(0,16)}"></label><label>Описание этапа<textarea name="description" rows="3" maxlength="${W.maxDescription}" placeholder="Что нужно сделать на этом этапе">${esc(s?.description||'')}</textarea></label>${linkEditor(s?.links,'Ссылки этапа')}${op==='edit'?sessionFields(s):''}<button class="primary">${['add','begin'].includes(op)?'Добавить этап':'Сохранить этап'}</button></form>`;
   }
   function day(rows=[],plans=[],now,showPlans=false){
     const total=rows.reduce((sum,x)=>sum+x.end-x.start,0);
-    const actual=rows.length?`<details class="work-day" open><summary>Фактическая работа · <time${rows.some(x=>x.running)?` data-work-base="${total}" data-work-anchor="${now}"`:''}>${duration(total)}</time></summary><ol>${rows.map(({t,stage,start,end,running})=>`<li data-work-session><time>${time(start)}–${running?'сейчас':time(end)}</time> ${open(t)} <span>· ${esc(stage.title)}</span></li>`).join('')}</ol></details>`:'';
+    const actual=rows.length?`<details class="work-day" open><summary>Фактическая работа · <time${rows.some(x=>x.running)?` data-work-base="${total}" data-work-anchor="${now}"`:''}>${duration(total)}</time></summary><ol>${rows.map(({t,stage,start,end,running})=>`<li data-work-session><time>${time(start)}–${running?'сейчас':time(end)}</time> · ${intervalMark(start,running?null:end,now)} ${open(t)} <span>· ${esc(stage.title)}</span></li>`).join('')}</ol></details>`:'';
     const planned=plans.length?`<details class="work-day work-day-planned"${showPlans?' open':''}><summary>План начала этапов · ${plans.length}</summary><ol>${plans.map(({t,stage,label,at})=>`<li><time>${time(at)}</time> ${label}: ${open(t)} <span>· ${esc(stage.title)}</span></li>`).join('')}</ol></details>`:'';
     return actual+planned;
   }
@@ -135,5 +155,5 @@
     const delta=n=>n===null?'—':!n?'В срок':`${n<0?'Раньше':'Позже'} на ${Math.abs(n)>=1440?`${Math.floor(Math.abs(n)/1440)} дн. `:''}${Math.abs(n)%1440?`${Math.abs(n)%1440} мин`:''}`;
     return `<details id="work-report" class="panel"${opened?' open':''}><summary>Учёт рабочего времени</summary><div class="work-report-tools"><label>Период<select id="work-period">${[['7','7 дней'],['30','30 дней'],['90','90 дней'],['all','Всё время']].map(([v,label])=>TaskViews.opt(v,label,period)).join('')}</select></label><strong>Фактическая работа: ${duration(elapsed)}</strong></div><p class="work-hint">Сравниваем день первого фактического запуска задачи с её датой начала, а не с дедлайном. Нажмите категорию, чтобы увидеть задачи.</p><div class="work-buckets"><button type="button" data-work-bucket="all" aria-pressed="${bucket==='all'}">Все · ${rows.length}</button>${buckets.map(([key,label])=>`<button type="button" data-work-bucket="${key}" aria-pressed="${bucket===key}">${label} · ${counts[key]}<meter min="0" max="${Math.max(1,rows.length)}" value="${counts[key]}" aria-label="${label}"></meter></button>`).join('')}</div><div class="work-report-table"><table><thead><tr><th>Задача</th><th>Дата начала</th><th>Факт начала</th><th>Отклонение</th><th>Работа за период</th></tr></thead><tbody>${rows.filter(r=>bucket==='all'||bucket===category(r.delta)).sort((a,b)=>b.first-a.first).map(r=>`<tr><td>${open(r.t)}</td><td>${esc(r.t.startDate||'—')}</td><td>${date(r.first)}</td><td>${delta(r.delta)}</td><td>${duration(W.stats([r.t],ctx.now,period==='all'?-Infinity:since.getTime()).elapsed)}</td></tr>`).join('')||'<tr><td colspan="5">Нет задач в этой выборке</td></tr>'}</tbody></table></div></details>`;
   }
-  window.ReliefWorkViews={controlLegend,controlIcon,refreshStageDelays,panel,active,form,day,report,duration,linkRow,linkEditor,linkValues,linkList,statusBadge};
+  window.ReliefWorkViews={controlLegend,controlIcon,refreshStageDelays,panel,active,form,day,report,duration,intervalDuration,intervalMark,refreshIntervalFields,linkRow,linkEditor,linkValues,linkList,statusBadge};
 })();

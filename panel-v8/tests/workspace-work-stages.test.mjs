@@ -36,6 +36,7 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     await page.route(/^https?:\/\//,route=>route.abort());
     await page.goto(entry.href);
     const app=page.frameLocator('#tasks-pane');
+    await app.locator('.lane[data-stage=ready]').getByRole('heading',{name:'На сегодня',exact:true}).waitFor();
     const demoTimer=app.locator('.lane[data-stage=active] [data-task-key="archive-0-2"] [data-work-op=reset-stage]');
     page.once('dialog',dialog=>dialog.accept());
     await demoTimer.click();
@@ -69,8 +70,10 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     await detail.getByText('Завершён',{exact:true}).waitFor();
     const finished=detail.locator('.work-stage').filter({hasText:'Проверить расчёт'});
     await finished.getByText('Интервалы · 2').click();
+    assert.match(await finished.locator('.work-sessions [data-interval-duration]').first().textContent(),/^2 мин\./);
     await finished.getByRole('button',{name:'Изменить время'}).first().click();
     await app.getByLabel('Фактическое начало').fill('2026-12-07T11:59');
+    assert.match(await app.locator('#work-stage-form [data-interval-duration]').textContent(),/^3 мин\./);
     await app.getByRole('button',{name:'Сохранить время'}).click();
     assert.match(await finished.locator('[data-work-clock]').textContent(),/^00:06:/);
     await finished.getByRole('button',{name:'Настроить этап: Проверить расчёт'}).click();
@@ -79,7 +82,12 @@ test('Stage timing starts only after the explicit start and stays consistent acr
     assert.match(await firstStart.inputValue(),/^2026-12-07T11:59/);
     assert.match(await settings.locator('[name=sessionEnd0]').inputValue(),/^2026-12-07T12:02/);
     assert.match(await settings.locator('[name=sessionStart1]').inputValue(),/^2026-12-07T12:02/);
+    await firstStart.fill('2026-12-06T10:00');
+    assert.match(await settings.locator('[data-interval-duration]').first().textContent(),/^1 дн\. 2 ч 2 мин\./);
+    await firstStart.fill('2026-12-07T11:00');
+    assert.match(await settings.locator('[data-interval-duration]').first().textContent(),/^1 ч 2 мин\./);
     await firstStart.fill('2026-12-07T11:58');
+    assert.match(await settings.locator('[data-interval-duration]').first().textContent(),/^4 мин\./);
     await app.getByLabel('План начала этапа').fill('2026-12-07T11:50');
     assert.equal(await settings.getByLabel('Срок этапа').count(),0);
     await settings.getByLabel('Описание этапа').fill('Сверить числа с исходником.');
@@ -95,8 +103,12 @@ test('Stage timing starts only after the explicit start and stays consistent acr
       const parent=el.querySelector('.timeline-actual-parent').getBoundingClientRect(), stage=el.querySelector('.timeline-actual-stage').getBoundingClientRect();
       return parent.left<stage.left&&parent.width<stage.width&&parent.height===stage.height;
     }));
-    assert.match(await actual.locator('.timeline-actual-duration').textContent(),/^00:04:/);
+    assert.match(await actual.locator('.timeline-actual-duration').textContent(),/^4 мин\./);
     await app.locator('.work-day-planned').filter({hasText:'Проверить расчёт'}).first().locator('summary').waitFor();
+    await page.getByRole('button',{name:'Календарь',exact:true}).click();
+    await app.getByLabel('Даты',{exact:true}).selectOption('work');
+    const interval=app.locator('#surface [data-calendar-work-session]').filter({hasText:'Проверить расчёт'}).first();
+    assert.match(await interval.locator('[data-interval-duration]').textContent(),/^4 мин\./);
     await page.getByRole('button',{name:'Статистика',exact:true}).click();
     await app.getByText('Учёт рабочего времени',{exact:true}).click();
     await app.locator('#work-report').getByText(/Фактическая работа/).waitFor();

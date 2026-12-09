@@ -8,7 +8,12 @@
   const W=M.work, WV=ReliefWorkViews;
   setInterval(()=>{
     const now=Date.now();
-    for(const clock of document.querySelectorAll('[data-work-anchor]'))clock.textContent=WV.duration(Number(clock.dataset.workBase)+Math.max(0,now-Number(clock.dataset.workAnchor)));
+    for(const clock of document.querySelectorAll('[data-work-anchor]')){
+      const format=clock.hasAttribute('data-interval-duration')?WV.intervalDuration:WV.duration;
+      clock.textContent=format(Number(clock.dataset.workBase)+Math.max(0,now-Number(clock.dataset.workAnchor)));
+    }
+    const dialog=document.querySelector('#work-dialog[open]');
+    if(dialog)WV.refreshIntervalFields(dialog,now);
     WV.refreshStageDelays(now);
   },1000);
   const Settings=TaskSettings;
@@ -1237,6 +1242,9 @@
     if(applyWork(id,(tasks,item)=>W.action(tasks,item,key,op)))refreshWorkDetail(id);
     else alert('Не удалось изменить этап. Проверьте время последних интервалов.');
   }
+  workDialog.addEventListener('input',e=>{
+    if(e.target.type==='datetime-local')WV.refreshIntervalFields(workDialog);
+  });
   workDialog.addEventListener('submit',e=>{
     if(e.target.id!=='work-stage-form'||!pendingWork)return;
     e.preventDefault();

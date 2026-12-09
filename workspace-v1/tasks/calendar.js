@@ -149,7 +149,8 @@
     const {esc,open}=TaskViews;
     return rows.slice(0,limit).map(row=>{
       const time=row.at===undefined?workInterval(row):new Date(row.at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
-      return `<div class="calendar-work-entry" ${row.at===undefined?'data-calendar-work-session':'data-calendar-stage-date'}><time>${time}</time><strong>${esc(row.stage.title)}</strong>${open(row.t)}</div>`;
+      const length=row.at===undefined?` · ${ReliefWorkViews.intervalMark(row.start,row.running?null:row.end,row.running?row.end:0)}`:'';
+      return `<div class="calendar-work-entry" ${row.at===undefined?'data-calendar-work-session':'data-calendar-stage-date'}><span><time>${time}</time>${length}</span><strong>${esc(row.stage.title)}</strong>${open(row.t)}</div>`;
     }).join('')+(rows.length>limit?`<button class="calendar-more" type="button" data-calendar-day="${d}">Ещё записей: ${rows.length-limit}</button>`:'');
   }
   function monthGrid(d,ctx,dates,delegations,mini=false,detail=false,work) {
