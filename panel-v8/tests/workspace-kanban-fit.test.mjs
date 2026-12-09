@@ -58,6 +58,11 @@ test('Kanban fits every selected lane without horizontal scrolling',async()=>{
       if(width>=1024)assert.ok(after<before);
       await toggle('done');await toggle('cancelled');
     }
+    // Also check settled browser geometry with fractional zoom inside the frame.
+    await page.setViewportSize({width:2056,height:1120});
+    await app.locator('html').evaluate(el=>{el.style.zoom='0.75';});
+    await toggle('done');await toggle('cancelled');
+    await check(2056,6);
   }finally{await browser.close();}
 });
 
