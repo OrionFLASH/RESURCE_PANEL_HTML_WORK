@@ -32,6 +32,15 @@
 #task-header-mode{flex:none;padding:2px 6px;border-radius:5px;background:var(--wash);color:var(--type);font-size:.69rem}
 #task-header-hint{order:2;flex:1 1 0;min-width:0;margin:0;color:var(--sub);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .task-header-tools{order:3;flex:none;gap:4px}
+.prototype .gallery > #workspace-quick{order:3;flex:none;white-space:nowrap}
+#workspace-quick-dialog{box-sizing:border-box;width:min(440px,calc(100% - 24px));border:1px solid var(--stroke);border-radius:12px;background:var(--paper);color:var(--type);padding:16px}
+#workspace-quick-dialog::backdrop{background:rgb(0 0 0 / .4)}
+#workspace-quick-form,#workspace-quick-form label{display:grid;gap:8px}
+#workspace-quick-form header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#workspace-quick-form h2{font-size:1.1rem;margin:0}
+#workspace-quick-form input{box-sizing:border-box;width:100%;min-width:0;font:inherit;color:var(--type);background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:7px 8px}
+#workspace-quick-form button[type=submit]{justify-self:start}
+#workspace-quick-form .workspace-quick-error{color:var(--bad);margin:0}
 .prototype[data-area=tasks] .gallery .task-header-tools .control{min-height:29px;padding:3px 7px;font-size:.76rem}
 @media (max-width: 1060px) {
   .prototype[data-area=tasks] #task-header-hint { display: none; }

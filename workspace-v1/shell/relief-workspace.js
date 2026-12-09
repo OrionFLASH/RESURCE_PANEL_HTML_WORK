@@ -20,9 +20,12 @@
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=73'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=74'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
+  const quickButton=$('workspace-quick'),quickDialog=$('workspace-quick-dialog'),quickForm=$('workspace-quick-form');
+  const quickError=quickForm.querySelector('[role=alert]');
+  let quickPending=false, quickSequence=0, quickRequest;
   function rpc(operation,raw,contactsRaw){
     loadFrame();
     const id=++request;
@@ -84,6 +87,26 @@
     const style=getComputedStyle(document.body);
     post({view,theme:document.documentElement.dataset.theme,glass:document.body.hasAttribute('data-relief-glass'),palette:Object.fromEntries(tokenNames.map(k=>[k,style.getPropertyValue('--'+k).trim()]))});
   }
+  quickButton.addEventListener('click',()=>{
+    if(area==='tasks'){post({command:'quick'});return;}
+    quickError.hidden=true;
+    $('workspace-quick-status').textContent='';
+    quickDialog.showModal();
+  });
+  quickDialog.addEventListener('cancel',e=>{if(quickPending)e.preventDefault();});
+  quickDialog.addEventListener('close',()=>{quickForm.reset();quickButton.focus({preventScroll:true});});
+  quickForm.querySelector('[data-workspace-quick-close]').addEventListener('click',()=>quickDialog.close());
+  quickForm.addEventListener('submit',e=>{
+    e.preventDefault();
+    const title=quickForm.elements.title.value.trim();
+    if(quickPending)return;
+    if(!title){quickError.textContent='Введите текст задачи.';quickError.hidden=false;return;}
+    quickPending=true;quickError.hidden=true;
+    for(const button of quickForm.querySelectorAll('button'))button.disabled=true;
+    quickForm.elements.title.readOnly=true;
+    quickRequest=++quickSequence;
+    post({command:'quick-create',request:quickRequest,title});
+  });
   function choose(next,id=view,section) {
     const changed=area!==next;
     if(area==='tasks'&&next!=='tasks') post({command:'close-board-filters'});
@@ -132,6 +155,14 @@
       editor.setAttribute('aria-label',byId.get('editor').title);
     }
     if(typeof e.data.boardFiltersOpen==='boolean') document.body.toggleAttribute('data-board-filters-open',area==='tasks'&&view==='board'&&e.data.boardFiltersOpen);
+    if(quickPending&&e.data.quickReply===quickRequest){
+      quickPending=false;
+      for(const button of quickForm.querySelectorAll('button'))button.disabled=false;
+      quickForm.elements.title.readOnly=false;
+      if(e.data.ok){quickDialog.close();$('workspace-quick-status').textContent='Задача добавлена во входящие.';}
+      else{quickError.textContent='Не удалось добавить задачу. Проверьте состояние хранилища и повторите.';quickError.hidden=false;quickForm.elements.title.focus();}
+    }
+    if(e.data.quickClosed&&area==='tasks')quickButton.focus({preventScroll:true});
     if(demo&&Array.isArray(e.data.noteTopics))document.dispatchEvent(new CustomEvent('relief-note-topics',{detail:e.data.noteTopics}));
     if(typeof e.data.status==='string') $('task-mode-status').textContent=e.data.status.slice(0,100);
     if(typeof e.data.status==='string') backup.taskStatus(e.data.status);
@@ -141,7 +172,7 @@
     const reply=replies.get(e.data.backupReply);
     if(reply){clearTimeout(reply.timer);replies.delete(e.data.backupReply);if(e.data.error)reply.reject(Error(e.data.error));else reply.resolve(e.data.result);}
     if(e.data.ready) {
-      frameReady=true;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);
+      frameReady=true;quickButton.disabled=false;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);
       if(area==='knowledge')post({command:'knowledge-links'});
       if(pendingLinkedTask){sync();post({command:'preview-linked-task',id:pendingLinkedTask});pendingLinkedTask='';}
       backup.changed();sync();

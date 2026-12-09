@@ -25,7 +25,7 @@
 <link rel="stylesheet" href="catalog/directions.css">
 <link rel="stylesheet" href="catalog/variations.css?v=2">
 <link rel="stylesheet" href="catalog/relief.css?v=3">
-<link rel="stylesheet" href="shell/relief-workspace.css?v=8">
+<link rel="stylesheet" href="shell/relief-workspace.css?v=9">
 <link rel="stylesheet" href="knowledge/knowledge.css?v=4">
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
@@ -70,7 +70,9 @@
     </div>
     <div class="task-header-context" hidden><h2 id="task-header-title"></h2><span id="task-header-mode"></span></div>
     <p id="task-header-hint" hidden></p>
-    <div class="task-header-tools" hidden><button class="control" type="button" data-task-command="quick">Быстрая задача</button><button class="control" type="button" data-task-command="help">Подсказки</button><button class="control" type="button" data-task-command="legend" aria-haspopup="dialog">Легенда</button><button class="control icon-button" type="button" data-open-task-settings aria-label="Настройки задач" title="Настройки задач" aria-pressed="false"><span data-icon="gear" aria-hidden="true"></span></button><a class="control" id="task-demo-toggle" href="index.html?mode=demo#demo">Включить деморежим</a><output id="task-mode-status" class="sr" aria-live="polite">Рабочие данные</output></div>
+    <div class="task-header-tools" hidden><button class="control" type="button" data-task-command="help">Подсказки</button><button class="control" type="button" data-task-command="legend" aria-haspopup="dialog">Легенда</button><button class="control icon-button" type="button" data-open-task-settings aria-label="Настройки задач" title="Настройки задач" aria-pressed="false"><span data-icon="gear" aria-hidden="true"></span></button><a class="control" id="task-demo-toggle" href="index.html?mode=demo#demo">Включить деморежим</a><output id="task-mode-status" class="sr" aria-live="polite">Рабочие данные</output></div>
+    <button id="workspace-quick" class="control" type="button" aria-haspopup="dialog" disabled><span aria-hidden="true">+</span> Быстрая задача</button>
+    <output id="workspace-quick-status" class="sr" role="status"></output>
     <button id="navigator-server-toggle" class="control" type="button" aria-haspopup="dialog" aria-controls="navigator-server-dialog"><span class="navigator-server-dot" aria-hidden="true"></span><span id="navigator-server-caption">Хранилище</span></button>
     <button id="relief-switch" class="control" type="button" data-menu="relief" aria-haspopup="dialog" aria-controls="menu" aria-expanded="false" aria-label="Оформление">
       <span data-icon="layers"></span><span id="relief-name" class="wide-label">Стиль</span><span class="relief-chevron" aria-hidden="true">⌄</span>
@@ -303,6 +305,15 @@
   </div>
 </section>
 
+<dialog id="workspace-quick-dialog" aria-labelledby="workspace-quick-title">
+  <form id="workspace-quick-form">
+    <header><h2 id="workspace-quick-title">Быстрая задача</h2><button class="control" type="button" data-workspace-quick-close aria-label="Закрыть">×</button></header>
+    <label>Что нужно сделать? <input name="title" maxlength="180" required autofocus></label>
+    <p class="workspace-quick-error" role="alert" hidden></p>
+    <button class="control" type="submit">Добавить во входящие</button>
+  </form>
+</dialog>
+
 <!-- Экран ошибки загрузки данных (links.js не найден или содержит ошибку) -->
 <div class="rp-err" id="rp-error" role="alert" hidden></div>
 
@@ -320,7 +331,7 @@
 
 <script src="backup/backup-diff.js?v=4"></script>
 <script src="backup/backup.js?v=13"></script>
-<script src="shell/relief-workspace.js?v=76"></script>
+<script src="shell/relief-workspace.js?v=78"></script>
 <script defer src="server-dashboard.js?v=4"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>

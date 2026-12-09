@@ -332,7 +332,7 @@
   addEventListener('pageshow',e=>{if(server&&e.persisted){serverDocument.addEventListener(server.event,serverStatus);serverStatus();}});
   const tokens=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
   function checkBackupDrafts(){
-    if(dirtyEditor()||pendingFiles||$('#quick-dialog').open||$('#work-dialog').open||$('#utility:modal :is(#contact-form,#mail-form)'))
+    if(dirtyEditor()||pendingFiles||$('#quick-dialog').open||serverDocument?.getElementById('workspace-quick-dialog')?.open||$('#work-dialog').open||$('#utility:modal :is(#contact-form,#mail-form)'))
       throw Error('Сначала сохраните или отмените черновики задачи, этапа или контакта.');
   }
   window.addEventListener('message',e=>{
@@ -415,6 +415,10 @@
           } catch(error) {send({backupReply:request,error:error.message});}
         })();
       }
+      else if(command==='quick-create') {
+        const {title,request}=e.data;
+        send({quickReply:request,ok:createQuickTask(title)});
+      }
       else if(command==='note-to-task') {
         const {title,context,origin:noteOrigin}=e.data.note||{};
         if(dirtyEditor()||typeof title!=='string'||typeof context!=='string'||!M.knowledgeOriginValid(noteOrigin)){send({noteTask:'blocked'});return;}
@@ -464,10 +468,16 @@
   });
   new MutationObserver(()=>send({status:status()})).observe($('#storage'),{childList:true,subtree:true,characterData:true});
   function quickTask() { if(!$('#quick-dialog').open) $('#quick-dialog').showModal(); }
+  $('#quick-dialog').addEventListener('close',()=>{$('#quick-form').reset();send({quickClosed:true});});
+  function createQuickTask(value){
+    const title=typeof value==='string'?value.trim():'';
+    if(!title||title.length>180)return false;
+    const next=structuredClone(state);next.tasks.unshift(M.task({title,stageWorkflow:true}));
+    return commit(next);
+  }
   $('#quick-form').addEventListener('submit', e=>{
     e.preventDefault(); const title=e.currentTarget.elements.title.value.trim(); if(!title) { alert('Введите текст задачи.'); return; }
-    const next=structuredClone(state); next.tasks.unshift(M.task({title,stageWorkflow:true}));
-    if (commit(next)) { e.currentTarget.reset(); $('#quick-dialog').close(); alert('Задача добавлена во входящие.'); }
+    if (createQuickTask(title)) { $('#quick-dialog').close(); alert('Задача добавлена во входящие.'); }
   });
   $('#search').addEventListener('input', render);
   for(const toggle of laneToggles) toggle.addEventListener('click',()=>{
