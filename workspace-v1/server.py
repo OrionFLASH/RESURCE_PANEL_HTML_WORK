@@ -158,12 +158,17 @@ def js_truthy(value):
 def closed_task(task):
     if not isinstance(task, dict):
         return False
+    if task.get('deleted') is True:
+        return True
     terminal = ('done', 'cancelled')
     stages = task.get('workStages')
     if not (task.get('stageWorkflow') is True or js_truthy(task.get('startDate')) or js_truthy(stages)):
         return task.get('stage') in terminal
     # Match work-model.js: an empty managed workflow is not closed.
-    return isinstance(stages, list) and len(stages) > 0 and all(isinstance(stage, dict) and stage.get('status') in terminal for stage in stages)
+    if not isinstance(stages, list):
+        return False
+    live = [stage for stage in stages if not isinstance(stage, dict) or stage.get('status') != 'deleted']
+    return bool(live) and all(isinstance(stage, dict) and stage.get('status') in terminal for stage in live)
 
 
 def split_data(data):

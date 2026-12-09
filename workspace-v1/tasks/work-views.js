@@ -13,7 +13,7 @@
     const d=new Date(at);
     return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${d.getMilliseconds()?`.${String(d.getMilliseconds()).padStart(3,'0')}`:''}`;
   }
-  const statusIcons={ready:'M12 3v18m-6-6 6 6 6-6',running:'M8 5v14l11-7z',paused:'M7 5v14m10-14v14',done:'m5 12 4 4L19 6',cancelled:'M6 6l12 12M18 6 6 18'};
+  const statusIcons={ready:'M12 3v18m-6-6 6 6 6-6',running:'M8 5v14l11-7z',paused:'M7 5v14m10-14v14',done:'m5 12 4 4L19 6',cancelled:'M6 6l12 12M18 6 6 18',deleted:'M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6'};
   const statusBadge=(status,label=W.statuses[status])=>`<span class="work-status-badge work-status-${esc(status)}" data-work-status-badge="${esc(status)}" role="img" aria-label="${esc(label)}" title="${esc(label)}"><svg class="work-status-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${statusIcons[status]||statusIcons.ready}"/></svg><span>${esc(label)}</span></span>`;
   const clock=(s,now)=>`<time data-work-clock${s.status==='running'?` data-work-base="${W.elapsed(s,now)}" data-work-anchor="${now}"`:''}>${duration(W.elapsed(s,now))}</time>`;
   function stageDelayText(minutes){
@@ -67,9 +67,11 @@
     const isContext=s=>projected&&W.stageLane(t,s,today,started,now)!==lane;
     const running=all.some(s=>!isContext(s)&&s.status==='running');
     const folders=compact?W.lanes(t,today,now):[];
-    const begin=saved&&!t.workStages&&(t.stage==='ready'||t.stage==='inbox')
+    const archiveOnly=projected&&lane==='cancelled'&&folders.length>1;
+    const begin=saved&&!t.deleted&&!t.workStages&&(t.stage==='ready'||t.stage==='inbox')
       ?`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}">${control('add',false,undefined,'','begin')}</div>`:'';
-    if(compact&&!all.length)return begin||`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}">${control('add',false)}</div>`;
+    const deletedTask=compact&&t.deleted?statusBadge('deleted','Задача удалена'):'';
+    if(compact&&!all.length)return deletedTask||begin||`<div class="work-actions" data-work-mode="${mode}" data-work-task="${id}">${control('add',false)}</div>`;
     const actionSet={
       ready:['start','finish','cancel'],
       running:['pause','request','finish','cancel'],
@@ -81,7 +83,7 @@
       const key=esc(s.id);
       const context=isContext(s);
       const preferred={running:'pause',paused:'start',ready:(!compact||lane==='ready')?'start':''}[s.status];
-      const buttons=saved?[...actionSet[s.status]]:[];
+      const buttons=saved?[...(actionSet[s.status]||[])]:[];
       if(saved&&W.canResetStage(s))buttons.push('reset-stage');
       const stageControls=buttons.map(op=>{
         const label=op==='start'?{done:'Вернуть в работу',cancelled:'Вернуть в работу',paused:'Продолжить'}[s.status]:undefined;
@@ -92,17 +94,17 @@
       const lateMark=!context&&s.status==='ready'&&!s.sessions.length&&s.plan!==undefined
         ?`<span class="work-stage-delay" data-stage-start-plan="${s.plan}"${delay?'':' hidden'}>${delay?stageDelayText(delay):''}</span>`:'';
       const outcome=!compact&&s.outcome?`<p class="work-hint"><strong>Итог этапа:</strong> <span>${esc(s.outcome)}</span></p>`:'';
-      const remove=(compact||editable)&&t.workStages?control('delete-stage',compact):'';
-      const actions=context?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}${remove}</div>`;
-      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status)}${clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
+      const remove=t.workStages?control('delete-stage',compact):'';
+      const actions=context||s.status==='deleted'||t.deleted?'':`<div class="work-actions">${stageControls}${control('edit',compact,`Настроить этап: ${s.title}`)}${remove}</div>`;
+      return `<article class="work-stage" data-work-status="${s.status}" data-work-stage="${key}"${context?' data-work-context':''}><header><strong>${esc(s.title)}</strong>${statusBadge(s.status)}${s.status==='deleted'?'':clock(s,now)}</header>${lateMark}${!compact&&s.description?`<p class="work-stage-description">${esc(s.description)}</p>`:''}${!compact?linkList(s.links,'Ссылки этапа'): ''}${request}${outcome}${s.plan!==undefined?`<small>Начало по плану: ${date(s.plan)}</small>`:''}${actions}${!compact&&s.sessions.length?`<details class="work-sessions"><summary>Интервалы · ${s.sessions.length}</summary><ol>${s.sessions.map((p,i)=>`<li><span>${date(p.start)} → ${p.end===null?'идёт':date(p.end)}</span>${control('correct',false,undefined,`data-work-index="${i}"`)}</li>`).join('')}</ol></details>`:''}</article>`;
     }
     const content=`<div class="work-panel" data-work-mode="${mode}" data-work-task="${id}">${compact?'':'<h3>Этапы работ</h3>'}
       ${!compact&&W.allFinished(t)?'<p class="work-hint"><strong>Все этапы завершены</strong></p>':''}
       ${editable?'<p class="work-hint">План начала определяет готовность этапа. Таймер запускается кнопкой «В работу».</p>':''}
       <div class="work-stage-list">${all.map(stageRow).join('')}</div>
-      <div class="work-actions">${begin?'':control('add',compact)}${saved&&W.canResetTask(t)?control('reset-task',compact):''}</div></div>`;
+      ${t.deleted||archiveOnly?'':`<div class="work-actions">${begin?'':control('add',compact)}${saved&&W.canResetTask(t)?control('reset-task',compact):''}</div>`}</div>`;
     const membership=folders.length>1?`<div class="work-lanes" aria-label="Колонки задачи">${folders.map(key=>`<span data-work-lane="${key}"${key===lane?' aria-current="true"':''}>${TaskViews.badge(key)}</span>`).join('')}</div>`:'';
-    return membership+begin+(compact?`<details class="work-disclosure"${expanded||running||folders.length>1||(all.length>0&&(lane==='ready'||lane==='active'||projected&&lane!=='inbox'))?' open':''}><summary><span>Этапы работ</span> <small>· ${all.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
+    return deletedTask+membership+begin+(compact?`<details class="work-disclosure"${expanded||running||folders.length>1||(all.length>0&&(lane==='ready'||lane==='active'||projected&&lane!=='inbox'))?' open':''}><summary><span>Этапы работ</span> <small>· ${all.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
   }
   function active(tasks){
     const a=W.current(tasks);

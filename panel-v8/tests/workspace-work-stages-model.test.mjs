@@ -17,22 +17,51 @@ test('Legacy stage deadlines are discarded without touching plans, descriptions 
   assert.throws(()=>M.decode(JSON.stringify(snapshot([{...task,workStages:[{...stage,description:12}]}]))));
 });
 
-test('Deleting stages preserves other IDs and round-trips an explicitly empty stage list',()=>{
+test('Deleting stages preserves their label and projects them separately from live work',()=>{
   const W=M.work, t=M.task({title:'Task',startDate:'2026-12-07'},at(8));
   assert.equal(W.remove(t,'main'),false,'The virtual stage is not stored');
   const first=W.add(t,'First'), remaining=W.add(t,'Remaining');
   assert.equal(W.action([t],t,first.id,'start',at(9)),true);
   assert.equal(W.remove(t,first.id),true);
   assert.equal(W.current([t]),undefined);
-  assert.deepEqual(M.decode(M.encode(snapshot([t]))).tasks[0].workStages,[remaining]);
+  assert.deepEqual(M.decode(M.encode(snapshot([t]))).tasks[0].workStages,[{...first,status:'deleted',sessions:[]},remaining]);
+  assert.deepEqual(W.lanes(t,'2026-12-07',at(9)),['ready','cancelled']);
   assert.equal(W.remove(t,remaining.id),true);
   const restored=M.decode(M.encode(snapshot([t]))).tasks[0];
-  assert.deepEqual(W.items(restored),[]);
-  assert.deepEqual(W.lanes(restored,'2026-12-07',at(9)),['ready']);
+  assert.deepEqual(W.items(restored).map(s=>s.status),['deleted','deleted']);
+  assert.deepEqual(W.lanes(restored,'2026-12-07',at(9)),['ready','cancelled']);
   const next=W.add(restored,'New');
   assert.equal(next.title,'New');
   assert.notEqual(next.id,first.id,'A new stage must not reuse the deleted stage ID');
-  assert.equal(M.decode(M.encode(snapshot([restored]))).tasks[0].workStages[0].id,next.id);
+  assert.equal(M.decode(M.encode(snapshot([restored]))).tasks[0].workStages.at(-1).id,next.id);
+});
+
+test('Deleting a whole task archives every stage and prevents further work after JSON reload',()=>{
+  const W=M.work, t=M.task({title:'Task',startDate:'2026-12-07'},at(8));
+  const first=W.add(t,'First'), second=W.add(t,'Second');
+  assert.equal(W.action([t],t,first.id,'start',at(9)),true);
+  assert.equal(W.deleteTask(t),true);
+  const restored=M.decode(M.encode(snapshot([t]))).tasks[0];
+  assert.equal(restored.deleted,true);
+  assert.equal(restored.stage,'cancelled');
+  assert.deepEqual(W.lanes(restored,'2026-12-07',at(10)),['cancelled']);
+  assert.deepEqual(W.items(restored).map(s=>[s.id,s.status,s.sessions]),[[first.id,'deleted',[]],[second.id,'deleted',[]]]);
+  assert.equal(W.current([restored]),undefined);
+  assert.equal(W.action([restored],restored,first.id,'start',at(10)),false);
+  assert.equal(W.add(restored,'New'),null);
+  assert.equal(W.reset(restored),false);
+});
+
+test('A deleted stage joins Waiting and Ready without changing the other stages',()=>{
+  const W=M.work, t=M.task({title:'Task',startDate:'2026-12-07'},at(8));
+  const paused=W.add(t,'Waiting'), removed=W.add(t,'Delete'), ready=W.add(t,'Keep');
+  assert.equal(W.action([t],t,paused.id,'start',at(8)),true);
+  assert.equal(W.action([t],t,paused.id,'pause',at(9)),true);
+  assert.equal(W.remove(t,removed.id),true);
+  assert.deepEqual(W.lanes(t,'2026-12-07',at(10)),['waiting','ready','cancelled']);
+  assert.equal(paused.status,'paused');
+  assert.equal(ready.status,'ready');
+  assert.deepEqual(paused.sessions,[{start:at(8),end:at(9)}]);
 });
 
 test('Stage sessions pause, resume and switch without double-counting or moving the task deadline',()=>{

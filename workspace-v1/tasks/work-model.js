@@ -1,27 +1,31 @@
 (function(root){
   'use strict';
-  const statuses={ready:'Не начат',running:'В работе',paused:'На паузе',done:'Завершён',cancelled:'Отменён'};
+  const statuses={ready:'Не начат',running:'В работе',paused:'На паузе',done:'Завершён',cancelled:'Отменён',deleted:'Удалён'};
   const items=t=>t.workStages||[];
-  const allFinished=t=>Boolean(t.workStages?.length&&t.workStages.every(stage=>stage.status==='done'));
+  const liveItems=t=>items(t).filter(stage=>stage.status!=='deleted');
+  const allFinished=t=>{
+    const stages=liveItems(t);
+    return !t.deleted&&stages.length>0&&stages.every(stage=>stage.status==='done');
+  };
   const maxOutcome=1000, maxDescription=1000;
   const validDescription=value=>typeof value==='string'&&value.length<=maxDescription;
   const validOutcome=value=>typeof value==='string'&&value.length<=maxOutcome;
   const elapsed=(stage,now)=>stage.sessions.reduce((sum,s)=>sum+Math.max(0,(s.end??now)-s.start),0);
   const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  const managed=t=>t.stageWorkflow===true||Boolean(t.startDate)||Boolean(t.workStages);
+  const managed=t=>t.deleted===true||t.stageWorkflow===true||Boolean(t.startDate)||Boolean(t.workStages);
   function stageStartDelay(s,now){
     return s.status==='ready'&&!s.sessions.length&&s.plan!==undefined&&now>s.plan?Math.max(1,Math.floor((now-s.plan)/60000)):0;
   }
   function startDelay(t,today){
-    if(!t.startDate||t.startDate>=today)return 0;
-    const stages=items(t);
+    if(t.deleted||!t.startDate||t.startDate>=today)return 0;
+    const stages=liveItems(t);
     if((stages.length&&!stages.some(s=>s.status==='ready'))||stages.some(s=>s.sessions.length||!['ready','cancelled'].includes(s.status)))return 0;
     return (Date.parse(today)-Date.parse(t.startDate))/86400000;
   }
   function stageLane(t,s,today,started=items(t).some(x=>x.sessions.length),now=Date.now()){
     if(s.status==='running')return 'active';
     if(s.status==='paused')return 'waiting';
-    if(s.status==='cancelled')return 'cancelled';
+    if(s.status==='cancelled'||s.status==='deleted')return 'cancelled';
     if(s.status!=='ready')return 'done';
     if(s.plan!==undefined){
       const day=dateKey(new Date(s.plan));
@@ -30,14 +34,18 @@
     return started||(t.startDate&&t.startDate<=today)?'ready':'inbox';
   }
   function lanes(t,today,now=Date.now()){
+    if(t.deleted)return ['cancelled'];
     if(!managed(t))return [t.stage];
-    const stages=items(t), started=stages.some(s=>s.sessions.length);
+    const stages=liveItems(t), started=stages.some(s=>s.sessions.length);
     const visible=new Set(stages.filter(s=>s.status!=='done'&&s.status!=='cancelled').map(s=>stageLane(t,s,today,started,now)));
     const result=['active','waiting','ready','inbox'].filter(lane=>visible.has(lane));
-    if(result.length)return result;
-    if(stages.every(s=>s.status==='done'||s.status==='cancelled')&&stages.some(s=>s.status==='done'))return ['done'];
-    if(stages.length&&stages.every(s=>s.status==='cancelled'))return ['cancelled'];
-    return [t.startDate&&t.startDate<=today?'ready':'inbox'];
+    if(!result.length){
+      if(stages.some(s=>s.status==='done'))result.push('done');
+      else if(stages.length)result.push('cancelled');
+      else result.push(t.startDate&&t.startDate<=today?'ready':'inbox');
+    }
+    if(!result.includes('cancelled')&&items(t).some(s=>s.status==='deleted'))result.push('cancelled');
+    return result;
   }
   const current=tasks=>{
     for(const t of tasks){const stage=items(t).find(s=>s.status==='running');if(stage)return {t,stage};}
@@ -46,6 +54,7 @@
   function valid(tasks){
     const periods=[];
     for(const t of tasks){
+      if(t.deleted!==undefined&&(t.deleted!==true||t.stage!=='cancelled'))return false;
       if(t.workStages===undefined)continue;
       const stages=t.workStages;
       if(!Array.isArray(stages)||stages.length>100)return false;
@@ -54,6 +63,7 @@
         if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||seen.has(s.id)||typeof s.title!=='string'||!s.title.trim()||s.title.length>150||!Object.hasOwn(statuses,s.status)||!Array.isArray(s.sessions)||s.sessions.length>2000||(s.plan!==undefined&&!stamp(s.plan))||(s.description!==undefined&&!validDescription(s.description)))return false;
         if(s.request!==undefined&&(!s.request||typeof s.request.person!=='string'||!s.request.person||typeof s.request.text!=='string'||!s.request.text.trim()||s.request.text.length>1000||s.status!=='paused'))return false;
         if(s.outcome!==undefined&&!validOutcome(s.outcome))return false;
+        if((t.deleted&&s.status!=='deleted')||(s.status==='deleted'&&(s.sessions.length||s.plan!==undefined)))return false;
         seen.add(s.id);
         const open=s.status==='running';
         if(open!==(s.sessions.at(-1)?.end===null)||((open||s.status==='paused')&&!s.sessions.length)||(s.status==='ready'&&s.sessions.length))return false;
@@ -70,7 +80,7 @@
   }
   function action(tasks,t,id,op,now=Date.now(),outcome=''){
     const stages=items(t), s=stages.find(stage=>stage.id===id);
-    if(!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:['start'],cancelled:['start']}[s.status]?.includes(op)))return false;
+    if(t.deleted||!s||!stamp(now)||!({ready:['start','finish','cancel'],running:['pause','finish','cancel'],paused:['start','finish','cancel'],done:['start'],cancelled:['start']}[s.status]?.includes(op)))return false;
     const active=current(tasks);
     if(op==='finish'&&!validOutcome(outcome))return false;
     if((active&&now<active.stage.sessions.at(-1).start)||s.sessions.some(p=>(p.end??p.start)>now))return false;
@@ -89,13 +99,14 @@
     if(op!=='pause')delete s.request;
     t.workStages=stages;return true;
   }
-  const canResetStage=stage=>stage.status!=='ready';
-  const canResetTask=t=>!['inbox','ready'].includes(t.stage)||items(t).some(canResetStage);
+  const canResetStage=stage=>!['ready','deleted'].includes(stage.status);
+  const canResetTask=t=>!t.deleted&&(!['inbox','ready'].includes(t.stage)||items(t).some(canResetStage));
   function reset(t,id,now=Date.now()){
     const stages=t.workStages||[];
     const targets=id?stages.filter(s=>s.id===id):stages;
-    if(id?!targets.some(canResetStage):!canResetTask(t))return false;
+    if(t.deleted||(id?!targets.some(canResetStage):!canResetTask(t)))return false;
     for(const stage of targets){
+      if(stage.status==='deleted')continue;
       stage.status='ready';
       stage.sessions=[];
       delete stage.request;
@@ -109,13 +120,21 @@
   }
   function add(t,title,plan,description=''){
     const stages=items(t);title=title.trim();
-    if(!title||title.length>150||stages.length>=100||!validDescription(description)||(plan!==undefined&&!stamp(plan)))return null;
+    if(t.deleted||!title||title.length>150||stages.length>=100||!validDescription(description)||(plan!==undefined&&!stamp(plan)))return null;
     const stage={id:root.crypto.randomUUID(),title,status:'ready',sessions:[],...(plan===undefined?{}:{plan}),...(description?{description}:{})};
     t.workStages=t.workStages?[...stages,stage]:[stage];return stage;
   }
   function remove(t,id){
-    if(!t.workStages?.some(s=>s.id===id))return false;
-    t.workStages=t.workStages.filter(s=>s.id!==id);
+    const stage=items(t).find(s=>s.id===id);
+    if(t.deleted||!stage||stage.status==='deleted')return false;
+    stage.status='deleted';stage.sessions=[];
+    delete stage.request;delete stage.plan;
+    return true;
+  }
+  function deleteTask(t){
+    if(t.deleted)return false;
+    for(const stage of items(t))remove(t,stage.id);
+    t.deleted=true;t.stage='cancelled';
     return true;
   }
   function correct(tasks,t,id,index,start,end,now=Date.now()){
@@ -156,7 +175,7 @@
     }
     return {rows,elapsed:total};
   }
-  const api={items,statuses,current,valid,action,add,remove,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome,maxDescription};
+  const api={items,statuses,current,valid,action,add,remove,deleteTask,correct,elapsed,byDay,stats,dateKey,managed,lanes,stageLane,startDelay,stageStartDelay,canResetStage,canResetTask,reset,allFinished,maxOutcome,maxDescription};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ReliefWorkModel=api;
 })(globalThis);

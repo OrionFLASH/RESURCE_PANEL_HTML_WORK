@@ -153,9 +153,12 @@ function validateManifest(manifest) {
 const terminal = status => status === 'done' || status === 'cancelled';
 function closedTask(task) {
   if (!object(task)) return false;
+  if (task.deleted === true) return true;
   // Match work-model.js: an empty managed workflow is not closed.
   if (task.stageWorkflow !== true && !task.startDate && !task.workStages) return terminal(task.stage);
-  return Array.isArray(task.workStages) && task.workStages.length > 0 && task.workStages.every(stage => object(stage) && terminal(stage.status));
+  if (!Array.isArray(task.workStages)) return false;
+  const stages = task.workStages.filter(stage => stage?.status !== 'deleted');
+  return stages.length > 0 && stages.every(stage => object(stage) && terminal(stage.status));
 }
 
 function splitParts(data) {

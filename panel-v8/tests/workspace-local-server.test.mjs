@@ -159,13 +159,15 @@ for (const engine of Object.keys(engines)) {
     const waiting = {id:'waiting',stage:'done',workStages:[{id:'wait',status:'paused',sessions:[]}]};
     const cancelled = {id:'cancelled',stage:'cancelled'};
     const empty = {id:'empty',stage:'inbox',stageWorkflow:true,workStages:[]};
-    const ordered = [done, waiting, cancelled, empty];
+    const deleted = {id:'deleted',stage:'cancelled',deleted:true,workStages:[{id:'archived',status:'deleted',sessions:[]}]};
+    const partial = {id:'partial',stage:'inbox',workStages:[{id:'archived',status:'deleted',sessions:[]}]};
+    const ordered = [done, waiting, cancelled, empty, deleted, partial];
     const changes = {tasks:{version:1,projects:['Project'],contacts:[{id:'person'}],tasks:ordered},links:{links:[]},settings:{theme:'light'}};
     const first = await json(await api(server,'state',{method:'PUT',body:{revision:0,changes}}));
     const one = await readJson(manifestPath(disk));
     assert.equal(one.version,2);
-    assert.deepEqual(await readPart(disk,one,'tasks-active'),[waiting,empty]);
-    assert.deepEqual(await readPart(disk,one,'tasks-closed'),[done,cancelled]);
+    assert.deepEqual(await readPart(disk,one,'tasks-active'),[waiting,empty,partial]);
+    assert.deepEqual(await readPart(disk,one,'tasks-closed'),[done,cancelled,deleted]);
     assert.deepEqual(await readPart(disk,one,'contacts'),changes.tasks.contacts);
     assert.deepEqual(first.data.tasks.tasks,ordered);
     assert.equal((await fetch(`${server.origin}/navigator-data/records/tasks-active-${one.parts['tasks-active']}.json`)).status,404);

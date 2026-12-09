@@ -146,7 +146,8 @@
   function searchVisible() {
     const q = $('#search').value.trim().toLocaleLowerCase('ru'), stage = view==='board'?'':$('#stage-filter').value;
     const people = q ? new Map(state.contacts.map(p=>[p.id,p.name])) : null;
-    return state.tasks.filter(t=>(!stage || t.stage===stage) && (!q || [t.title,t.context,t.project,t.done,t.next,standaloneExpectation(t),t.notes,
+    const planning=view==='calendar'||view==='timeline';
+    return state.tasks.filter(t=>(!planning||!t.deleted) && (!stage || t.stage===stage) && (!q || [t.title,t.context,t.project,t.done,t.next,standaloneExpectation(t),t.notes,
       ...M.senders(t).map(id=>people.get(id)),...M.teamMembers(t).map(id=>people.get(id)),...M.assignments(t).flatMap(a=>[people.get(a.person),a.text])].join(' ').toLocaleLowerCase('ru').includes(q)));
   }
   const localDay = date => M.day(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -221,6 +222,7 @@
 
     document.body.dataset.view=view;
     const board=view==='board';
+    const now=Date.now(),today=W.dateKey(new Date(now));
     if(!board) boardFilters.close(false,{refresh:false,focus:false});
     $('#board-filter-button').hidden=!board;
     for(const toggle of laneToggles) {
@@ -228,7 +230,7 @@
       toggle.hidden=!board;
       if(!board) continue;
       toggle.setAttribute('aria-pressed',String(ui.shownLanes.has(stage)));
-      toggle.textContent=`${M.stages[stage]} · ${state.tasks.filter(t=>t.stage===stage).length}`;
+      toggle.textContent=`${M.stages[stage]} · ${state.tasks.filter(t=>W.lanes(t,today,now).includes(stage)).length}`;
     }
     $('#stage-control').hidden=board;
     if(!board) $('#board-filter-chips').hidden=true;
@@ -677,7 +679,7 @@
   const createdTime=at=>`<time data-task-created datetime="${new Date(at).toISOString()}">${esc(createdLabel(at))}</time>`;
   function openTask(id, navigate=true) {
     const savedTask=id?get(id):null;
-    if(id&&!savedTask)return;
+    if(id&&(!savedTask||savedTask.deleted))return;
     if(draft&&dirtyEditor()&&id&&id!==draft.id) {
       if(!confirm('Отменить несохранённый черновик и открыть выбранную задачу?'))return;
       server?.setDraft('tasks',null);
@@ -818,7 +820,10 @@
   }
   function fileSignature() { return draft.files.map(f=>f.id).join('|'); }
   function editorWorkItem(item=get(draft.id)||draft){
-    return removedDraftStages.size?{...item,workStages:item.workStages?.filter(s=>!removedDraftStages.has(s.id))}:item;
+    if(!removedDraftStages.size)return item;
+    const preview={...item,workStages:item.workStages?.map(s=>({...s}))};
+    for(const id of removedDraftStages)W.remove(preview,id);
+    return preview;
   }
   function editorSignature(){return JSON.stringify([formValues(),senderFields().map(field=>field.value),teamFields().map(field=>field.value),get(draft.id)?null:draft.workStages,[...removedDraftStages]]);}
   let editorScroll=0;
@@ -1066,7 +1071,24 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">${WV.controlIcon('request')}Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div><div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div></section>`);
+    const footer=t.deleted?'':`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button><button type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button></div>`;
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div>${footer}</section>`);
+  }
+  function deleteTask(id){
+    const t=get(id);
+    if(!t||t.deleted)return;
+    if(draft?.id===id&&dirtyEditor()){alert('Сначала сохраните или отмените черновик задачи.');return;}
+    if(!confirm(`Удалить задачу «${t.title}» со всеми её этапами? Фактическое время этапов будет удалено. Карточка останется в «Отменено/Удалено».`))return;
+    if(applyWork(id,(_tasks,item)=>{
+      const from=item.stage;
+      if(!W.deleteTask(item))return false;
+      if(from!==item.stage)item.events.push({at:Date.now(),kind:'move',from,to:item.stage});
+      item.events.push(event('edit','Задача удалена'));
+      return true;
+    })) {
+      ui.shownLanes.add('cancelled');
+      $('#utility').close();render();
+    }
   }
   let newPersonPicker=null;
   $('#utility').addEventListener('close',()=>{if(!$('#utility').open)newPersonPicker=null;});
@@ -1179,12 +1201,12 @@
   }
   function workAction(b){
     const parent=b.closest('[data-work-task]'), {workTask:id,workMode:mode}=parent.dataset;
-    const t=get(id)||(draft?.id===id?draft:null);if(!t)return;
+    const t=get(id)||(draft?.id===id?draft:null);if(!t||t.deleted)return;
     const key=b.dataset.workStage||b.closest('[data-work-stage]')?.dataset.workStage, op=b.dataset.workOp;
     const s=W.items(t).find(x=>x.id===key), index=Number(b.dataset.workIndex);
     if(mode==='board')(ui.workOpen||=new Set()).add(id);
     if(op==='delete-stage'){
-      if(!t.workStages?.includes(s))return;
+      if(!s||s.status==='deleted')return;
       const loss=s.sessions.length?' Фактическое время этапа будет удалено.':'';
       const timer=s.status==='running'?' Таймер остановится.':'';
       const when=mode==='editor'&&get(id)?' Удаление применится после сохранения задачи.':'';
@@ -1192,6 +1214,7 @@
       if(mode==='editor'&&get(id)){
         removedDraftStages.add(key);render();scheduleJournal();send({editorDraft:Boolean(dirtyEditor())});
       }else if(!applyWork(id,(_tasks,item)=>W.remove(item,key)))alert('Не удалось удалить этап.');
+      else refreshWorkDetail(id);
       return;
     }
     if(!get(id)&&['begin','request','finish'].includes(op)){alert('Сначала сохраните задачу.');return;}
@@ -1303,6 +1326,7 @@
       if(b.closest('#calendar-day-tasks')) $('#utility').close();
       previewTask(d.task);
     }
+    else if(d.deleteTask) deleteTask(d.deleteTask);
     else if(d.editTask) { $('#utility').close(); openTask(d.editTask); }
     else if(d.addStage==='inbox') openTask();
     else if(d.moreLane) {

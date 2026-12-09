@@ -66,7 +66,7 @@
 .work-status-running{color:var(--accent)}
 .work-status-paused,.work-status-ready{color:var(--task-amber)}
 .work-status-done{color:var(--relief-good,#25804a)}
-.work-status-cancelled{color:var(--danger)}
+.work-status-cancelled,.work-status-deleted{color:var(--danger)}
 .work-stage[data-work-context] .work-status-badge{color:color-mix(in srgb,currentColor 65%,var(--muted));background:color-mix(in srgb,currentColor 7%,transparent);font-weight:550}
 .work-icon:is([data-tone=pause],[data-tone=reset-stage],[data-tone=reset-task]){color:var(--task-amber)}
 .work-icon:is([data-tone=cancel],[data-tone=delete-stage]){color:var(--danger)}
@@ -75,6 +75,7 @@
 @media(pointer:coarse){:is(.work-actions,.work-running) .work-control-icon{width:40px;height:40px}}
 
 .task-preview button:has(>.work-icon){display:inline-flex;align-items:center;gap:5px}
+.task-preview button[data-delete-task]{margin-inline-start:auto;color:var(--danger)}
 
 .work-actions [data-work-primary]{border-color:var(--accent);background:var(--mint)}
 .work-stage[data-work-context]{border-inline-start-color:var(--line);background:color-mix(in srgb,var(--muted) 7%,var(--sheet));color:var(--muted)}
