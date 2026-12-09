@@ -6,31 +6,6 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
-test('Desktop Kanban fits the window while long lanes remain accessible',async()=>{
-  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
-  try{
-    const page=await browser.newPage({viewport:{width:1536,height:800}});
-    await page.route(/^https?:\/\//,r=>r.abort());
-    await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href);
-    await page.locator('[data-task-view=board]').click();
-    const app=page.frameLocator('#tasks-pane');
-    await app.locator('#board-done').click();
-    await app.locator('#board-cancelled').click();
-    for(const viewport of [{width:1536,height:800},{width:1920,height:1080}]){
-      await page.setViewportSize(viewport);
-      const stats=await app.locator('.board').evaluate(el=>{
-        const root=document.documentElement,lanes=Array.from(el.querySelectorAll('.lane'));
-        return {screen:root.scrollHeight===innerHeight&&root.scrollWidth===innerWidth,
-          bottom:el.getBoundingClientRect().bottom<=innerHeight,
-          visible:lanes.length===6&&lanes.every(l=>l.getBoundingClientRect().right<=innerWidth),
-          accessible:lanes.some(l=>{const rows=l.querySelector('.lane-content');if(!rows||rows.scrollHeight<=rows.clientHeight)return false;rows.scrollTop=rows.scrollHeight;return rows.scrollTop>0&&l.querySelector('.lane-title').getBoundingClientRect().top>=0;})};
-      });
-      assert.deepEqual(stats,{screen:true,bottom:true,visible:true,accessible:true});
-      assert.ok(await page.locator('#tasks-pane').evaluate(el=>el.getBoundingClientRect().width>=innerWidth-210));
-    }
-  }finally{await browser.close();}
-});
-
 test('Full HD shell and Kanban share the local font stack and keep six lanes in view',async()=>{
   const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
   try{

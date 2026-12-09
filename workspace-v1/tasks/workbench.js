@@ -287,11 +287,9 @@
     }
     else {
       const surface=$('#surface'), scroll=view==='timeline'?T.captureScroll(surface):null;
-      const laneScroll=board?new Map(Array.from(surface.querySelectorAll('.lane-content'),rows=>[rows.closest('.lane').dataset.stage,rows.scrollTop])):null;
       const backlog=surface.querySelector('[data-timeline-backlog]')?.open;
       const weekStep=document.activeElement?.closest('.calendar-week-pager [data-calendar-step]')?.dataset.calendarStep;
       surface.innerHTML=V.render(view,context);
-      if(laneScroll) for(const rows of surface.querySelectorAll('.lane-content')) rows.scrollTop=laneScroll.get(rows.closest('.lane').dataset.stage)||0;
       if(view==='calendar') {
         K.mountMonth(surface);
         if(weekStep!==undefined) surface.querySelector(`.calendar-week-pager [data-calendar-step="${weekStep}"]`)?.focus({preventScroll:true});
@@ -1361,7 +1359,7 @@
     else if(d.moreLane) {
       const limits=ui.laneLimits ||= {}, stage=d.moreLane, previous=limits[stage]||12;
       limits[stage]=previous+12; render();
-      $(`[data-stage="${stage}"] .ticket:nth-of-type(${previous+1}) button`)?.focus();
+      $(`[data-stage="${stage}"] .ticket:nth-of-type(${previous+1}) button`)?.focus({preventScroll:true});
     }
     else if(d.filterStage) { $('#stage-filter').value=$('#stage-filter').value===d.filterStage?'':d.filterStage; render(); }
 
