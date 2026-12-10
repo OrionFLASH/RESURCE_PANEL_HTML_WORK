@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { request as rawRequest } from 'node:http';
+import { createServer, request as rawRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -47,9 +47,9 @@ async function fixture(t) {
   return {root, processes};
 }
 
-function launch(t, {root, processes}, engine, port = '0') {
+function launch(t, {root, processes, env = {...process.env, NAVIGATOR_VOICE_PORT:'', NAVIGATOR_VOICE_TOKEN:''}}, engine, port = '0') {
   const [exe, script] = engines[engine];
-  const child = spawn(exe, [join(root, script), port], {cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true});
+  const child = spawn(exe, [join(root, script), port], {cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true});
   let diagnostics = '';
   child.stderr.setEncoding('utf8').on('data', text => { diagnostics += text; });
   const exited = once(child, 'close');
@@ -94,6 +94,66 @@ async function json(response, status = 200) {
   if (status >= 400) assert.equal(typeof body.error, 'string');
   return body;
 }
+
+for (const engine of Object.keys(engines)) test(`${engine}: voice requires the same-origin token and is unavailable without configuration`, async t => {
+  const server = await start(t, await fixture(t), engine);
+  await json(await api(server, 'voice/transcribe', {method:'POST', authorized:false}), 403);
+  await json(await api(server, 'voice/transcribe', {method:'POST'}), 503);
+  assert.deepEqual(await json(await api(server, 'state')), initial);
+});
+
+for (const engine of Object.keys(engines)) test(`${engine}: voice validates WAV and never sends it to an incompatible or redirecting service`, async t => {
+  const files = await fixture(t);
+  const model = 'gigaam-v4-rnnt-streaming-fp32-320ms-v1';
+  const secret = 'a'.repeat(64); // synthetic fixture only
+  const requests = [];
+  let mode = 'incompatible';
+  const backend = createServer((req, res) => {
+    requests.push([req.method,req.url]);
+    if (req.url === '/health') {
+      assert.equal(req.headers.authorization, undefined);
+      return res.end(JSON.stringify({status:'ok'}));
+    }
+    if (mode === 'redirect') {res.writeHead(302,{Location:'/must-not-follow'}).end(); return;}
+    const protocol = 'gigaam-v4-onnx/1';
+    res.setHeader('X-Navigator-Voice-Protocol',protocol);
+    if (req.url === '/v1/models') {
+      assert.equal(req.headers.authorization,undefined);
+      const nonce=req.headers['x-navigator-voice-nonce'];
+      assert.match(nonce,/^[a-f0-9]{64}$/);
+      const proof=mode==='compatible'?createHmac('sha256',secret).update(`${protocol}:${model}:${nonce}`).digest('hex'):'0'.repeat(64);
+      return res.end(JSON.stringify({data:[{id:model}],proof}));
+    }
+    if (req.headers.authorization !== `Bearer ${secret}`) {res.writeHead(403).end(); return;}
+    req.resume(); req.on('end',() => res.end(JSON.stringify({text:'Синтетический ответ'})));
+  });
+  t.after(() => {backend.closeAllConnections(); return new Promise(resolve => backend.close(resolve));});
+  backend.listen(0,'127.0.0.1'); await once(backend,'listening');
+  files.env = {...process.env, NAVIGATOR_LLAMA_PORT:String(backend.address().port), NAVIGATOR_VOICE_PORT:String(backend.address().port), NAVIGATOR_VOICE_TOKEN:secret};
+  const navigator = await start(t,files,engine);
+  const wav = Buffer.from('524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000','hex');
+  const upload = (body, headers = {}) => fetch(`${navigator.origin}/__navigator/voice/transcribe`, {
+    method:'POST', body, headers:{Origin:navigator.origin, 'X-Navigator-Token':navigator.runtime.token, 'Content-Type':'audio/wav', ...headers},
+    signal:AbortSignal.timeout(6000),
+  });
+  assert.deepEqual(requests, []);
+  await json(await upload(wav, {Origin:'http://127.0.0.1:1'}), 403);
+  await json(await upload(Buffer.alloc(640046)), 413);
+  await json(await upload(Buffer.alloc(wav.length)), 400);
+  assert.deepEqual(requests, []);
+  await json(await upload(wav), 503);
+  mode = 'redirect'; await json(await upload(wav), 503);
+  assert.deepEqual(requests, [['GET','/v1/models'],['GET','/v1/models']]);
+  mode = 'compatible';
+  assert.deepEqual(await json(await upload(wav)), {text:'Синтетический ответ'});
+  assert.deepEqual(requests.slice(2), [['GET','/v1/models'],['POST','/v1/audio/transcriptions']]);
+  const beforeStatus = requests.length;
+  await json(await api(navigator,'voice/status',{method:'POST',authorized:false}),403);
+  assert.equal(requests.length, beforeStatus);
+  assert.deepEqual(await json(await api(navigator,'voice/status',{method:'POST'})), {llama:'ready',gigaam:'available'});
+  assert.deepEqual(requests.slice(beforeStatus).sort(), [['GET','/health'],['GET','/v1/models']]);
+  assert.deepEqual(await json(await api(navigator,'state')), initial);
+});
 
 function raw(server, options) {
   return new Promise((resolve, reject) => {

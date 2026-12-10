@@ -81,3 +81,12 @@ main{padding:26px clamp(16px,2.5vw,37px) 35px;min-width:0;max-width:1680px;width
 #task-project-list li{padding:5px 7px;border-radius:4px;cursor:pointer;overflow-wrap:anywhere}
 #task-project-list li:is(:hover,[aria-selected=true]){background:var(--mint)}
 .ticket-drag-ghost{position:fixed;inset:0 auto auto 0;max-width:17rem;padding:.65rem .85rem;border:1px solid var(--relief-accent);border-radius:.6rem;background:var(--relief-paper);color:var(--relief-type);box-shadow:0 6px 22px #0004;z-index:200;pointer-events:none}
+.voice-settings{margin-block:0 .8rem;padding:.8rem 1rem}
+.voice-settings label{display:flex;align-items:center;gap:.45rem;font-weight:650}
+.voice-settings input[type=checkbox]{width:1.15rem;height:1.15rem;accent-color:var(--relief-accent)}
+.voice-settings p,.voice-panel p{margin:.35rem 0}
+.voice-settings dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.35rem 1rem;margin:.75rem 0}
+.voice-settings dd{margin:0;overflow-wrap:anywhere}
+.voice-mic{justify-self:start;margin-block:.1rem .35rem}
+.voice-panel{border:1px solid var(--line);border-radius:8px;padding:.45rem .65rem;margin-block:0 .6rem;overflow-wrap:anywhere;min-width:0}
+.voice-panel div{display:flex;gap:.4rem;flex-wrap:wrap}

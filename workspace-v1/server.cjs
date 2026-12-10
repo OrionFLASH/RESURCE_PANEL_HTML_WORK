@@ -533,6 +533,7 @@ async function main() {
   const engine = 'node';
   const status = state => ({engine, pid: process.pid, startedAt, port, origin, installationId,
     revision: state.revision, updatedAt: state.updatedAt});
+  const voiceRoutes = require('./server-support/voice.cjs')(fail, header);
   const server = http.createServer({requestTimeout: 15_000, headersTimeout: 5_000}, async (req, res) => {
     const head = req.method === 'HEAD';
     try {
@@ -571,10 +572,18 @@ async function main() {
       const restore = req.method === 'POST' && route === 'restore';
       const snapshot = req.method === 'POST' && route === 'backups';
       const stop = req.method === 'POST' && route === 'stop';
-      if (!change && !restore && !snapshot && !stop) fail(405, 'Method not allowed');
+      const voice = req.method === 'POST' && route === 'voice/transcribe';
+      const voiceStatus = req.method === 'POST' && route === 'voice/status';
+      if (!change && !restore && !snapshot && !stop && !voice && !voiceStatus) fail(405, 'Method not allowed');
       const supplied = header(req, 'x-navigator-token');
       if (source !== origin || !supplied || supplied.length !== 64 || !/^[a-f0-9]{64}$/.test(supplied) ||
           !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) fail(403, 'Origin and token are required');
+      if (voiceStatus) return send(res, 200, await voiceRoutes.status());
+      if (voice) {
+        const result = await voiceRoutes.transcribe(req, res);
+        if (result && !res.destroyed) return send(res, 200, result);
+        return;
+      }
       if (change || restore) {
         const input = await body(req);
         if (stopping) fail(503, 'Navigator server is stopping');

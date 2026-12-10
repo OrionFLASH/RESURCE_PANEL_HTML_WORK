@@ -8,6 +8,7 @@ import errno
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import import_module
 import json
 import math
 import os
@@ -673,11 +674,17 @@ class Handler(BaseHTTPRequestHandler):
         restore = self.command == 'POST' and route == 'restore'
         snapshot = self.command == 'POST' and route == 'backups'
         stop = self.command == 'POST' and route == 'stop'
-        if not (change or restore or snapshot or stop):
+        voice = self.command == 'POST' and route == 'voice/transcribe'
+        voice_status = self.command == 'POST' and route == 'voice/status'
+        if not (change or restore or snapshot or stop or voice or voice_status):
             raise HttpError(405, 'Method not allowed')
         supplied = self.header('X-Navigator-Token')
         if source != server.origin or not supplied or not re.fullmatch(r'[a-f0-9]{64}', supplied) or not hmac.compare_digest(supplied, server.token):
             raise HttpError(403, 'Origin and token are required')
+        if voice_status:
+            return self.reply(200, server.voice.status())
+        if voice:
+            return self.reply(200, server.voice.transcribe(self, HttpError))
         payload = self.body() if change or restore else {}
         with server.transaction:
             if server.stopping:
@@ -733,6 +740,7 @@ class Navigator(ThreadingHTTPServer):
         self.token = secrets.token_hex(32)
         self.started_at = now()
         self.transaction = Lock()
+        self.voice = import_module('server-support.voice_proxy').VoiceProxy()
 
     def status(self, state):
         return dict(engine=self.engine, pid=os.getpid(), startedAt=self.started_at, port=self.server_port,

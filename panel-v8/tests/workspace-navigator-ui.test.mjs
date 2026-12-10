@@ -114,12 +114,13 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await page.locator('[data-task-view=timeline]').click();
   await add('Quick from timeline');
   assert.equal(await page.locator('[data-task-view=timeline]').getAttribute('aria-pressed'),'true');
-  await page.locator('[data-task-view=editor]').click();
+  await page.locator('[data-task-view=board]').click();
+  await task.getByRole('button',{name:'Создать задачу во входящих'}).click();
   const draftTitle=task.locator('#task-form [name=title]');
   await draftTitle.fill('Unrelated task draft');
   await add('Quick from editor');
   assert.equal(await draftTitle.inputValue(),'Unrelated task draft');
-  assert.equal(await page.locator('[data-task-view=editor]').getAttribute('aria-pressed'),'true');
+  await task.locator('body[data-view=editor]').waitFor();
   page.once('dialog',d=>d.accept());
   await task.getByRole('button',{name:'Назад без сохранения',exact:true}).click();
   await page.locator('[data-task-view=board]').click();

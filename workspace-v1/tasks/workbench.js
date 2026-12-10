@@ -262,7 +262,7 @@
     }
     if(view==='settings'){
       $('#quick').hidden=true; $('.workspace-controls').hidden=true;
-      $('#surface').innerHTML=Settings.render(state,settingsSection,editingSetting);
+      $('#surface').innerHTML=(window.LocalVoice?.settings()||'')+Settings.render(state,settingsSection,editingSetting);
       return;
     }
     const def = definitions.find(([id])=>id===view), base=searchVisible(), tasks=board?boardFilters.filter(base):base;

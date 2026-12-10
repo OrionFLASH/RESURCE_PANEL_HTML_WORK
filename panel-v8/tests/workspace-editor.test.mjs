@@ -21,7 +21,7 @@ test('Quick capture, read-only preview and full editor share the workspace',asyn
     await app.getByLabel('Название',{exact:true}).fill('Подробная задача из меню');
     await app.getByRole('button',{name:'Сохранить и вернуться'}).click();
     await app.locator('[data-stage=inbox]').getByRole('button',{name:'Подробная задача из меню',exact:true}).waitFor();
-    await nav.getByRole('button',{name:'Создание и редактирование задач'}).click();
+    await app.getByRole('button',{name:'Создать задачу во входящих'}).click();
     await app.getByRole('heading',{name:'Новая задача',exact:true}).waitFor();
     assert.equal(await app.locator('#task-form [name=stage]').count(),0);
     await nav.getByRole('button',{name:'Статистика',exact:true}).click();
@@ -41,7 +41,7 @@ test('Quick capture, read-only preview and full editor share the workspace',asyn
     await app.getByLabel('Что сделано').fill('Собраны вводные');
     await nav.getByRole('button',{name:'Календарь',exact:true}).click();
     await app.locator('body[data-view=calendar]').waitFor();
-    await nav.getByRole('button',{name:'Создание и редактирование задач',exact:true}).click();
+    await page.getByRole('button',{name:'Продолжить черновик',exact:true}).click();
     assert.equal(await app.getByLabel('Что сделано').inputValue(),'Собраны вводные');
     if(process.env.TASK_QA_DIR) await page.screenshot({path:`${process.env.TASK_QA_DIR}/relief-editor.png`});
     assert.equal(await app.locator('#task-form [name=stage]').count(),0);

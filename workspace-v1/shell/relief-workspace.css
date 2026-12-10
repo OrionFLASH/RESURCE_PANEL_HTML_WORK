@@ -41,6 +41,8 @@
 #workspace-quick-form input{box-sizing:border-box;width:100%;min-width:0;font:inherit;color:var(--type);background:var(--surface);border:1px solid var(--stroke);border-radius:6px;padding:7px 8px}
 #workspace-quick-form button[type=submit]{justify-self:start}
 #workspace-quick-form .workspace-quick-error{color:var(--bad);margin:0}
+#workspace-quick-form .voice-mic{justify-self:start}
+#workspace-quick-form .voice-panel{border:1px solid var(--stroke);border-radius:8px;padding:8px;overflow-wrap:anywhere}
 .prototype[data-area=tasks] .gallery .task-header-tools .control{min-height:29px;padding:3px 7px;font-size:.76rem}
 @media (max-width: 1060px) {
   .prototype[data-area=tasks] #task-header-hint { display: none; }

@@ -7,10 +7,15 @@
   const tokenNames=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
   const loading=$('tasks-loading'), commands=document.querySelectorAll('[data-task-command]');
   const sections=[['board','panel','Канбан'],['timeline','calendar','Лента дня'],['calendar','calendar','Календарь'],['map','route','Карта зависимостей'],['people','users','Люди и поручения'],['statistics','params','Статистика']];
-  sections.unshift(['editor','panel','Создание и редактирование задач']);
   const byId=new Map(sections.map(([key,icon,title])=>[key,{icon,title}]));
+  byId.set('editor',{title:'Создание и редактирование задач'});
   byId.set('settings',{title:'Настройки задач'});
   const settingsButton=document.querySelector('[data-open-task-settings]');
+  const resumeDraft=document.createElement('button');
+  resumeDraft.id='task-resume-draft';resumeDraft.type='button';resumeDraft.className='control';
+  resumeDraft.textContent='Продолжить черновик';resumeDraft.hidden=true;
+  settingsButton.before(resumeDraft);
+  resumeDraft.addEventListener('click',()=>choose('tasks','editor'));
   const mode=new URLSearchParams(location.search).get('mode');
   const previewFilters=mode==='demo'&&new URLSearchParams(location.search).get('preview')==='filters';
   const demo=mode==='demo'||['#demo','#demo-statistics','#demo-calendar','#demo-editor','#demo-timeline','#demo-notes'].includes(location.hash);
@@ -69,7 +74,7 @@
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=74'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=76'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   const quickButton=$('workspace-quick'),quickDialog=$('workspace-quick-dialog'),quickForm=$('workspace-quick-form');
@@ -164,6 +169,7 @@
     document.body.dataset.area=area;
     const taskMode=area==='tasks';
     settingsButton.setAttribute('aria-pressed',String(taskMode&&view==='settings'));
+    resumeDraft.hidden=!taskMode||!editorDraft||view==='editor';
     const knowledgeMode=area==='knowledge';
     frame.hidden=!taskMode||!ready;
     loading.hidden=!taskMode||ready;
@@ -200,10 +206,7 @@
     if(e.source!==frame.contentWindow||e.data?.channel!==channel) return;
     if(typeof e.data.editorDraft==='boolean') {
       editorDraft=e.data.editorDraft;
-      const editor=$('task-sections').querySelector('[data-task-view=editor]');
-      editor.toggleAttribute('data-has-draft',editorDraft);
-      editor.querySelector('.choice-name').textContent=byId.get('editor').title+(editorDraft?' · Черновик':'');
-      editor.setAttribute('aria-label',byId.get('editor').title);
+      resumeDraft.hidden=area!=='tasks'||!editorDraft||view==='editor';
     }
     if(typeof e.data.boardFiltersOpen==='boolean') document.body.toggleAttribute('data-board-filters-open',area==='tasks'&&view==='board'&&e.data.boardFiltersOpen);
     if(quickPending&&e.data.quickReply===quickRequest){

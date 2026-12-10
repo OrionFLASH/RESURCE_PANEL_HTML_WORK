@@ -57,6 +57,8 @@
   "tasks/timeline.css",
   "tasks/timeline.js",
   "tasks/views.js",
+  "tasks/voice-dictation.js",
+  "tasks/voice-pcm.js",
   "tasks/work-model.js",
   "tasks/work-stages.css",
   "tasks/work-views.js",
