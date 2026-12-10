@@ -1,7 +1,7 @@
 /* Compact Kanban overview. Filter state is UI-only, never part of a task snapshot. */
 (function () {
   'use strict';
-  const {stages,channels,DAY,day,assignments,senders}=TaskModel;
+  const {stages,DAY,day,assignments,senders}=TaskModel;
   const {esc}=TaskViews;
   const quickOptions=[['due','late','Просрочено'],['due','next',''],['priority','high','Высокий'],['due','today','Сегодня'],['files','yes','С вложениями'],['triage','new','Неразобранные']];
   const triageHelp='Входящие задачи без категории, срока, плана, участников и записей о работе. Можно добавить быстрым вводом.';
@@ -18,7 +18,7 @@
       &&!['type','project','due','follow','depends','done','next','expect','notes'].some(key=>t[key]?.trim())
       &&!t.events.some(event=>event.kind==='move');
   }
-  function catalog(tasks,people,today,f,types,projects,priorities) {
+  function catalog(tasks,people,today,f,types,projects,priorities,channels) {
     const edge=day(Date.parse(today)+f.next*DAY), oldest=day(Date.parse(today)-(f.age-1)*DAY);
     const created=t=>{const date=new Date(t.created);return day(t.created-date.getTimezoneOffset()*60000);};
     const project=[...new Set([...projects,...tasks.map(t=>t.project)])].filter(Boolean).sort(compare).map(p=>[p,p]);
@@ -29,7 +29,7 @@
       ['due','◷','Срок выполнения',[['late','Просрочено'],['today','Сегодня'],['next',`Следующие ${f.next} дн.`],['none','Без срока']],t=>{const due=TaskModel.taskDue(t);return [!due?'none':['done','cancelled'].includes(t.stage)?'':due<today?'late':due===today?'today':due<=edge?'next':''];}],
       ['age','≡','Создано',[['recent',`За ${f.age} дн.`],['older',`Раньше этого периода`]],t=>[created(t)>=oldest?'recent':'older']],
       ['priority','↑','Приоритет',priorities,t=>[t.priority]],
-      ['source','↳','Источник',pairs(channels),t=>[t.source]],
+      ['source','↳','Источник',channels,t=>[t.source]],
       ['person','◎','Ответственный',[...owner,['','Не назначен']],t=>{const ids=assignments(t).filter(a=>a.kind==='sent'&&a.status==='open').map(a=>a.person);return ids.length?ids:[''];}],
       ['plan','▤','Даты начала',[['timed','Запланированы этапы'],['date','Назначена дата начала задачи'],['none','Без даты начала']],t=>{
         const planned=TaskModel.work.items(t).some(s=>s.status!=='cancelled'&&s.plan!==undefined);
@@ -54,7 +54,7 @@
     const quick=panel.querySelector('.facet-quick');
     quick.innerHTML=quickOptions.map(([key,value])=>`<label><span></span><b aria-hidden="true"></b><input type="checkbox" role="switch" data-facet-value="${value}" data-key="${key}"></label>`).join('');
     const current=()=>draft||applied;
-    const allGroups=f=>{const {all,people,today,types,projects,priorities}=getData();return catalog(all,people,today,f,types,projects,priorities);};
+    const allGroups=f=>{const {all,people,today,types,projects,priorities,channels}=getData();return catalog(all,people,today,f,types,projects,priorities,channels);};
     function update(base,rows) {
       const f=current(), groups=allGroups(f), {all}=getData();
       trigger.querySelector('b').textContent=activeCount(f)||'';

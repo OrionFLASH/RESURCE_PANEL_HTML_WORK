@@ -3,6 +3,11 @@
   const work=typeof module!=='undefined'&&module.exports?require('./work-model.js'):root.ReliefWorkModel;
   const stages = { inbox: 'Входящие', ready: 'На сегодня', active: 'В работе', waiting: 'Ожидание', done: 'Готово', cancelled: 'Отменено/Удалено' };
   const channels = { manual: 'Вручную', mail: 'Почта', chat: 'Чат', meeting: 'Встреча', knowledge: 'Памятка' };
+  const channelIcons={manual:'·',mail:'✉',chat:'≡',meeting:'◇',knowledge:'▤'};
+  const channelEntries=state=>state?.taskChannels??Object.entries(channels).map(([id,name])=>({id,name,icon:channelIcons[id],color:''}));
+  const channelChoices=state=>channelEntries(state).map(({id,name})=>[id,name]);
+  const automaticChannel=(state,id)=>channelEntries(state).some(row=>row.id===id)?id:'manual';
+  const validChannelLook=({icon,color})=>typeof icon==='string'&&icon.length>0&&icon.length<=16&&!/[\p{Cc}\p{Bidi_Control}]/u.test(icon)&&typeof color==='string'&&(color===''||/^#[\da-f]{6}$/i.test(color));
   const types = { analysis:'Бизнес-анализ', dev:'Разработка', qa:'Тестирование', ops:'Операции', incident:'Инцидент', defect:'Дефект / ошибка', support:'Поддержка', access:'Доступы и роли', review:'Проверка / ревью', approval:'Согласование', reporting:'Отчётность', research:'Исследование', docs:'Документация', release:'Внедрение / релиз', meeting:'Встреча', coordination:'Координация', training:'Обучение', improvement:'Улучшение процесса', tournament_update:'Обновление турнирв', tournament_setup:'Настройка турниров' };
   const cleanName = text => text.trim().replace(/\s+/gu,' ');
   const maxLinks=30;
@@ -15,9 +20,9 @@
   }
   const validLinks=links=>links===undefined||(Array.isArray(links)&&links.length<=maxLinks&&links.every(link=>link&&typeof link.label==='string'&&link.label.length<=160&&linkUrl(link.url)));
   const nameKey = text => cleanName(text).normalize('NFC').toLocaleLowerCase('ru').replaceAll('ё','е');
-  const typeChoices = state => [...Object.entries(types),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
+  const typeChoices = state => [...Object.entries(types).map(([id,name])=>[id,state.taskTypeNames?.[id]??name]),...(state.taskTypes||[]).map(({id,name})=>[id,name])];
   const priorities={normal:'Обычный',high:'Высокий',low:'Низкий'};
-  const priorityChoices=state=>[...Object.entries(priorities),...(state.taskPriorities||[]).map(({id,name})=>[id,name])];
+  const priorityChoices=state=>[...Object.entries(priorities).map(([id,name])=>[id,state.taskPriorityNames?.[id]??name]),...(state.taskPriorities||[]).map(({id,name})=>[id,name])];
   const knowledgeOriginValid=o=>Boolean(o&&typeof o.noteId==='string'&&o.noteId.length>0&&o.noteId.length<=80&&typeof o.noteTitle==='string'&&o.noteTitle.length<=160&&((o.stepId===undefined&&o.stepTitle===undefined)||(typeof o.stepId==='string'&&/^[\w-]{1,80}$/.test(o.stepId)&&typeof o.stepTitle==='string'&&o.stepTitle.length<=160)));
   const DAY = 86400000;
   const uid = () => globalThis.crypto.randomUUID();
@@ -88,7 +93,8 @@
     const changed=action==='delete-stage'?work.remove(copy,id):work.action([copy],copy,id,action,now);
     return changed&&work.lanes(copy,work.dateKey(new Date(now)),now)[0]==='done';
   }
-  function saveMeetingProtocol({tasks,contacts},meeting,rows,removed,now=Date.now()){
+  function saveMeetingProtocol(state,meeting,rows,removed,now=Date.now()){
+    const {tasks,contacts}=state;
     if(meeting.type!=='meeting'||meeting.deleted||!tasks.includes(meeting))return false;
     const children=new Map(meetingAgreements(tasks,meeting.id).map(row=>[row.id,row]));
     const drop=new Set(removed), people=new Set(contacts.map(p=>p.id));
@@ -108,7 +114,7 @@
       if(row.stage)work.remove(row.task,row.stage.id);else discard(row.task);
     }
     if(rows.length&&!follow){
-      follow=task({title:`По итогам встречи: ${meeting.title}`.slice(0,180).trimEnd(),project:meeting.project,source:'meeting',stageWorkflow:true,
+      follow=task({title:`По итогам встречи: ${meeting.title}`.slice(0,180).trimEnd(),project:meeting.project,source:automaticChannel(state,'meeting'),stageWorkflow:true,
         meetingOrigin:{taskId:meeting.id,agreements:[]}},now);
       tasks.unshift(follow);
     }
@@ -219,9 +225,24 @@
     const fail = () => { throw Error('Снимок повреждён или использует неподдерживаемую схему.'); };
     if (!s || s.version !== 1 || typeof s.sample !== 'boolean' || !array(s.tasks, 5000) || !array(s.contacts, 5000)) fail();
     const named = value => str(value,150) && !!cleanName(value) && cleanName(value)===value;
+    for(const [field,builtins] of [['taskTypeNames',types],['taskPriorityNames',priorities]])if(Object.hasOwn(s,field)){
+      const map=s[field];
+      if(!map||typeof map!=='object'||Array.isArray(map)||Object.entries(map).some(([key,value])=>!Object.hasOwn(builtins,key)||!named(value)))fail();
+    }
+    const channelIds=new Set(),channelNames=new Set();
+    if(Object.hasOwn(s,'taskChannels')&&!array(s.taskChannels,100))fail();
+    for(const row of channelEntries(s)){
+      if(!row||!id(row.id)||channelIds.has(row.id)||!named(row.name)||channelNames.has(nameKey(row.name))||!validChannelLook(row))fail();
+      channelIds.add(row.id);channelNames.add(nameKey(row.name));
+    }
+    if(!channelIds.has('manual'))fail();
     // Keep custom IDs readable when a matching label is added to the built-in directory.
     const addedTypes=new Set(['meeting','tournament_update','tournament_setup']);
-    const typeIds=new Set(Object.keys(types)), typeNames=new Set(Object.entries(types).filter(([id])=>!addedTypes.has(id)).map(([,name])=>nameKey(name)));
+    const typeIds=new Set(Object.keys(types)), typeNames=new Set();
+    for(const [id,name] of typeChoices({...s,taskTypes:[]}))if(!addedTypes.has(id)||Object.hasOwn(s.taskTypeNames||{},id)){
+      if(typeNames.has(nameKey(name)))fail();
+      typeNames.add(nameKey(name));
+    }
     if(Object.hasOwn(s,'taskTypes')){
       if(!array(s.taskTypes,500))fail();
       for(const entry of s.taskTypes){
@@ -229,7 +250,8 @@
         typeIds.add(entry.id);typeNames.add(nameKey(entry.name));
       }
     }
-    const priorityIds=new Set(Object.keys(priorities)), priorityNames=new Set(Object.values(priorities).map(nameKey));
+    const priorityIds=new Set(Object.keys(priorities)), priorityNames=new Set(priorityChoices({...s,taskPriorities:[]}).map(([,name])=>nameKey(name)));
+    if(priorityNames.size!==priorityIds.size)fail();
     if(Object.hasOwn(s,'taskPriorities')){
       if(!array(s.taskPriorities,100))fail();
       for(const entry of s.taskPriorities){
@@ -255,7 +277,7 @@
     }
     if(typeof window!=='undefined'&&window.ReliefContacts)s.contacts=s.contacts.map(window.ReliefContacts.migrateMail);
     for (const t of s.tasks) {
-      if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !priorityIds.has(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
+      if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !channelIds.has(t.source) || !priorityIds.has(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       if(t.knowledgeOrigin!==undefined&&!knowledgeOriginValid(t.knowledgeOrigin))fail();
       const origin=t.meetingOrigin;
       if(origin!==undefined){
@@ -329,7 +351,7 @@
     return { transitions, completed, series, median };
   }
   const api = { stages, channels, types, typeChoices, priorities, priorityChoices, knowledgeOriginValid, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon,
-    meetingAgreements,followupAgreements,syncFollowupTeam,manualAssignments,meetingFinishes,saveMeetingProtocol,purgeArchive,maxAgreementText,maxAgreements };
+    channelEntries,channelChoices,automaticChannel,validChannelLook,meetingAgreements,followupAgreements,syncFollowupTeam,manualAssignments,meetingFinishes,saveMeetingProtocol,purgeArchive,maxAgreementText,maxAgreements };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

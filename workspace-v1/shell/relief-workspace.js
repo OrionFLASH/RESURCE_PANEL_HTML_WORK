@@ -74,7 +74,7 @@
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=76'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=77'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   const quickButton=$('workspace-quick'),quickDialog=$('workspace-quick-dialog'),quickForm=$('workspace-quick-form');
@@ -136,6 +136,11 @@
   function post(msg={}) {
     if(frame.hasAttribute('src')) frame.contentWindow.postMessage({channel,...msg},'*');
   }
+  async function sendTopicUsage(){
+    try {const notes=await ReliefKnowledge.directoryNotes();post({topicUsage:[...new Set(notes.map(note=>note.topic).filter(Boolean))]});}
+    catch { /* Leave deletion disabled if the notes cannot be read. */ }
+  }
+  document.addEventListener('relief-backup-change',e=>{if(e.detail?.dataset==='notes')void sendTopicUsage();});
   function sync() {
     if(area!=='tasks') return;
     const style=getComputedStyle(document.body);
@@ -220,7 +225,11 @@
       quickButton.focus({preventScroll:true});
       if(e.data.routeView===view&&location.hash.endsWith('/quick'))writeRoute(baseRoute());
     }
-    if(demo&&Array.isArray(e.data.noteTopics))document.dispatchEvent(new CustomEvent('relief-note-topics',{detail:e.data.noteTopics}));
+    if(demo&&Array.isArray(e.data.noteTopics)){
+      if(e.data.topicRename)document.dispatchEvent(new CustomEvent('relief-demo-topic-rename',{detail:e.data.topicRename}));
+      document.dispatchEvent(new CustomEvent('relief-note-topics',{detail:e.data.noteTopics}));
+      void sendTopicUsage();
+    }
     if(typeof e.data.status==='string') $('task-mode-status').textContent=e.data.status.slice(0,100);
     if(typeof e.data.status==='string') backup.taskStatus(e.data.status);
     if(['tasks','contacts'].includes(e.data.backupChanged))backup.changed(e.data.backupChanged);
@@ -229,6 +238,7 @@
     const reply=replies.get(e.data.backupReply);
     if(reply){clearTimeout(reply.timer);replies.delete(e.data.backupReply);if(e.data.error)reply.reject(Error(e.data.error));else reply.resolve(e.data.result);}
     if(e.data.ready) {
+      void sendTopicUsage();
       frameReady=true;quickButton.disabled=false;for(const entry of replies.values())post(entry.message);if(noteTask)post(noteTask);
       if(area==='knowledge')post({command:'knowledge-links'});
       if(pendingLinkedTask){sync();post({command:'preview-linked-task',id:pendingLinkedTask});pendingLinkedTask='';}

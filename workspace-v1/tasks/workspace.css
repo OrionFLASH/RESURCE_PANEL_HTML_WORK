@@ -33,6 +33,8 @@ main{position:relative;max-width:none;padding:7px 10px 18px;margin:0}
 .task-settings li small{display:block;color:var(--muted)}
 .task-settings-actions,.task-settings form{display:flex;flex-wrap:wrap;align-items:end;gap:5px;min-width:0}
 .task-settings form label{flex:1 1 180px;min-width:0;max-width:460px}
+.task-settings form label.channel-appearance{flex:0 1 140px}
+.task-settings .task-source{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:640px){.task-settings{grid-template-columns:minmax(0,1fr)}.task-settings nav{display:flex;flex-wrap:wrap}}
 .task-reminder-fields{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0}
 .task-reminder-fields>label{display:inline-flex;align-items:center;gap:5px}

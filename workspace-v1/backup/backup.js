@@ -115,6 +115,11 @@
         for(const [key,label] of [['tasks','Задачи'],['contacts','Контакты']])if(summary.before[key])groups.push(D.section(label+suffix,summary.before[key],summary.after[key]));
         if(summary.before.taskTypes?.length||summary.after.taskTypes?.length)groups.push(D.section('Пользовательские типы задач'+suffix,summary.before.taskTypes||[],summary.after.taskTypes||[]));
         if(summary.before.taskPriorities?.length||summary.after.taskPriorities?.length)groups.push(D.section('Пользовательские приоритеты'+suffix,summary.before.taskPriorities||[],summary.after.taskPriorities||[]));
+        if(summary.before.taskChannels||summary.after.taskChannels)groups.push(D.section('Каналы задач'+suffix,summary.before.taskChannels||[],summary.after.taskChannels||[]));
+        for(const [field,label] of [['taskTypeNames','Названия встроенных типов'],['taskPriorityNames','Названия встроенных приоритетов']]){
+          const names=data=>Object.entries(data[field]||{}).map(([id,name])=>({id,name}));
+          if(summary.before[field]||summary.after[field])groups.push(D.section(label+suffix,names(summary.before),names(summary.after)));
+        }
         for(const [field,label] of [['hiddenTaskTypes','Скрытые типы задач'],['hiddenTaskPriorities','Скрытые приоритеты'],['noteTopics','Темы памяток']]){
           if(summary.before[field]||summary.after[field]){
             const rows=data=>(data[field]??(field==='noteTopics'?['Герои продаж']:[])).map(name=>({id:name,name}));

@@ -18,6 +18,7 @@
   },1000);
   const Settings=TaskSettings;
   let settingsSection='people', editingSetting=null;
+  let topicUsage, settingsSaving=false;
   const definitions = [...V.definitions,['settings','⚙','Настройки задач','Справочники для задач и памяток.'],['statistics','▥','Статистика','Движение задач, проекты, сроки, зависимости и люди — в одном месте.']];
   const $ = s => document.querySelector(s);
   const memoryKey = 'routes.workspace-v1.snapshot', channel = 'routes-relief-v2';
@@ -54,9 +55,9 @@
   }
   const contactsJSON=rows=>JSON.stringify(People.archive(rows));
   // Compare exported datasets, not object insertion order or optional empty directories.
-  const taskJSON=s=>JSON.stringify({tasks:s.tasks,taskTypes:s.taskTypes||[],projects:s.projects||[],taskPriorities:s.taskPriorities||[],hiddenTaskTypes:s.hiddenTaskTypes||[],hiddenTaskPriorities:s.hiddenTaskPriorities||[],noteTopics:s.noteTopics??null},(_,v)=>
+  const taskJSON=s=>JSON.stringify({tasks:s.tasks,taskTypes:s.taskTypes||[],projects:s.projects||[],taskPriorities:s.taskPriorities||[],hiddenTaskTypes:s.hiddenTaskTypes||[],hiddenTaskPriorities:s.hiddenTaskPriorities||[],noteTopics:s.noteTopics??null,taskChannels:s.taskChannels??null,taskTypeNames:s.taskTypeNames||{},taskPriorityNames:s.taskPriorityNames||{}},(_,v)=>
     v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
-  const hasTaskData=s=>Boolean(s.tasks.length||s.taskTypes?.length||s.projects?.length||s.taskPriorities?.length||s.hiddenTaskTypes?.length||s.hiddenTaskPriorities?.length||s.noteTopics);
+  const hasTaskData=s=>Boolean(s.tasks.length||s.taskTypes?.length||s.projects?.length||s.taskPriorities?.length||s.hiddenTaskTypes?.length||s.hiddenTaskPriorities?.length||s.noteTopics||s.taskChannels||Object.keys(s.taskTypeNames||{}).length||Object.keys(s.taskPriorityNames||{}).length);
   try {
     const raw = !sandbox && !server && localStorage.getItem(memoryKey);
     if (raw) { state = M.decode(raw); localRaw = raw; }
@@ -119,19 +120,19 @@
     if(server)journalEditor();
     if(unsaved || pendingWrites || (server?.status().atRisk) || (!confirmed && dirtyEditor())) { e.preventDefault(); e.returnValue=''; }
   });
-  function commit(next,deriveStages=true) {
+  function commit(next,deriveStages=true,directoryWrite=null) {
     if(invalidServerTasks){alert('Снимок задач на сервере не читается. Восстановите его из резервной копии.');return false;}
-    const priorFollowups=new Map(state.tasks.filter(t=>t.meetingOrigin?.agreements).map(t=>[t.id,t]));
-    for(const t of next.tasks)if(t.meetingOrigin?.agreements&&!t.deleted){
+    const priorFollowups=directoryWrite?null:new Map(state.tasks.filter(t=>t.meetingOrigin?.agreements).map(t=>[t.id,t]));
+    if(priorFollowups)for(const t of next.tasks)if(t.meetingOrigin?.agreements&&!t.deleted){
       const prior=priorFollowups.get(t.id);
       M.syncFollowupTeam(t,prior?M.followupAgreements(prior):[]);
     }
     if(deriveStages)syncStages(next);
     let raw;
     try { raw = M.encode(next); M.decode(raw); } catch (e) { alert(e.message); return false; }
-    if(server&&!persist(raw)){alert('Сохранение недоступно до завершения переноса. Ваши изменения не приняты.');return false;}
-    const peopleChanged=contactsJSON(next.contacts)!==contactsJSON(state.contacts);
-    const tasksChanged=taskJSON(next)!==taskJSON(state);
+    if(server&&!(directoryWrite??persist)(raw)){alert('Сохранение недоступно до завершения переноса. Ваши изменения не приняты.');return false;}
+    const peopleChanged=next.contacts!==state.contacts&&contactsJSON(next.contacts)!==contactsJSON(state.contacts);
+    const tasksChanged=Boolean(directoryWrite)||taskJSON(next)!==taskJSON(state);
     state = next;
     if(peopleChanged&&!server&&!sandbox&&!contactRecovery)try{localStorage.setItem(contactsKey,contactsJSON(state.contacts));}catch{}
     if(initialized&&peopleChanged)send({backupChanged:'contacts'});
@@ -184,14 +185,14 @@
   document.addEventListener('visibilitychange',refreshStages);
   addEventListener('focus',refreshStages);
   const boardFilters=WorkspaceBoardFilters.mount({panel:$('#task-filters'),trigger:$('#board-filter-button'),chips:$('#board-filter-chips'),
-    getData:()=>({all:state.tasks,people:state.contacts,types:M.typeChoices(state),priorities:M.priorityChoices(state),projects:state.projects||[],today:localDay(new Date())}),render,onToggle:boardFiltersOpen=>send({boardFiltersOpen})});
+    getData:()=>({all:state.tasks,people:state.contacts,types:M.typeChoices(state),priorities:M.priorityChoices(state),channels:M.channelChoices(state),projects:state.projects||[],today:localDay(new Date())}),render,onToggle:boardFiltersOpen=>send({boardFiltersOpen})});
   function visible() {
     const base=searchVisible();
     return view==='board'?boardFilters.filter(base):base;
   }
   function makeContext(tasks=visible()) {
     const date=new Date();
-    return {tasks,filterCancelled:view==='board'&&boardFilters.showsCancelled(),all:state.tasks,ui,people:state.contacts,priorities:M.priorityChoices(state),today:localDay(date),now:date.getTime()};
+    return {tasks,filterCancelled:view==='board'&&boardFilters.showsCancelled(),all:state.tasks,ui,people:state.contacts,priorities:M.priorityChoices(state),priorityNames:state.taskPriorityNames,channelMap:Object.fromEntries(M.channelEntries(state).map(row=>[row.id,row])),today:localDay(date),now:date.getTime()};
   }
   function dashboardContext(context=makeContext()) {
     if(dashboardProject && !context.all.some(t=>(t.project||'Без проекта')===dashboardProject)) dashboardProject='';
@@ -199,7 +200,7 @@
   }
   const hideHover=WorkspaceHover.mount(target=>{
     const data=target.dataset, date=new Date();
-    const ctx={today:localDay(date),now:date.getTime(),ui,people:state.contacts};
+    const ctx={today:localDay(date),now:date.getTime(),ui,people:state.contacts,priorityNames:state.taskPriorityNames};
     if(data.calendarDay) return WorkspaceHover.date(data.calendarDay,ctx);
     if(data.hoverAssignment) {
       const t=get(data.task||target.closest('[data-task-key]')?.dataset.taskKey);
@@ -262,7 +263,8 @@
     }
     if(view==='settings'){
       $('#quick').hidden=true; $('.workspace-controls').hidden=true;
-      $('#surface').innerHTML=(window.LocalVoice?.settings()||'')+Settings.render(state,settingsSection,editingSetting);
+      $('#surface').innerHTML=(window.LocalVoice?.settings()||'')+Settings.render(state,settingsSection,editingSetting,topicUsage);
+      $('#surface .task-settings-panel').inert=settingsSaving;
       return;
     }
     const def = definitions.find(([id])=>id===view), base=searchVisible(), tasks=board?boardFilters.filter(base):base;
@@ -329,7 +331,7 @@
     const drill=root.querySelector('[data-stat-drill]'), title=drill.querySelector('[data-stat-title]');
     statTriggers.set(root,trigger);
     title.textContent=selection.title;
-    drill.querySelector('[data-stat-list]').innerHTML=V.list(selection.items,t=>`<p>${M.taskDue(t) ? `${V.short(M.taskDue(t))} · ` : ''}${esc(t.next || t.project)}</p>`);
+    drill.querySelector('[data-stat-list]').innerHTML=V.list(selection.items,t=>`<p>${M.taskDue(t) ? `${V.short(M.taskDue(t))} · ` : ''}${esc(t.next || t.project)}</p>`,makeContext(selection.items));
     drill.hidden=false;
     title.focus();
   }
@@ -394,6 +396,14 @@
   }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent || e.data?.channel!==channel) return;
+    if(Array.isArray(e.data.topicUsage)){
+      topicUsage=e.data.topicUsage;
+      if(initialized&&view==='settings'&&settingsSection==='topics'&&!settingsSaving){
+        // Do not replace an in-progress settings form on an unrelated note refresh.
+        const form=$('[data-settings-name]');
+        if(!editingSetting&&!form?.elements.name.value)render();
+      }
+    }
     const {theme,palette,glass,view:next,command}=e.data;
     if(initialized && command) {
       if(command==='backup') {
@@ -481,8 +491,8 @@
         if(dirtyEditor()||typeof title!=='string'||typeof context!=='string'||!M.knowledgeOriginValid(noteOrigin)){send({noteTask:'blocked'});return;}
         openTask(undefined,false);
         draft.knowledgeOrigin=noteOrigin;
-        draft.source='knowledge';
-        $('#task-form [name=source]').value='knowledge';
+        draft.source=M.automaticChannel(state,'knowledge');
+        $('#task-form [name=source]').value=draft.source;
         $('#task-form [name=source]').disabled=true;
         $('#task-form [name=title]').value=title.slice(0,180);
         $('#task-form [name=context]').value=context.slice(0,100000);
@@ -843,7 +853,7 @@
       <section class="form-block" id="editor-basics"><h3>Основное и сроки</h3>
         ${id?`<small>Создана: ${createdTime(draft.created)}</small>`:''}
         ${input('title','Название','required maxlength="180"')}
-        <div class="fields">${stageField}${select('source','Канал',Object.entries(M.channels))}${select('priority','Приоритет',Settings.choices(state,'priorities',draft.priority))}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}</div>
+        <div class="fields">${stageField}${select('source','Канал',M.channelChoices(state))}${select('priority','Приоритет',Settings.choices(state,'priorities',draft.priority))}${typeField}${projectField}${input('startDate','Дата начала','type="date"')}${input('due','Срок','type="date"')}</div>
         ${reminderFields(draft)}
       </section>
       <div class="editor-column">
@@ -1004,7 +1014,7 @@
     delete values.stage;
     if(!M.validLinks(values.links)) { alert('Укажите полный адрес каждой ссылки: https:// или http://.'); return; }
     const item={...draft,...values,title};
-    if(item.knowledgeOrigin)item.source='knowledge';
+    if(item.knowledgeOrigin)item.source=M.automaticChannel(state,'knowledge');
     const enabled=$('#task-form [name=reminderEnabled]').checked;
     if(enabled&&!item.reminder){alert('Выберите, когда напомнить о задаче.');return;}
     if(enabled&&!M.taskDue(item)){alert('Для напоминания укажите срок или дату начала.');return;}
@@ -1103,7 +1113,7 @@
           if(token!==generation) return;
           if(imported) {
             item.mail=imported.mail;
-            const source=$('#task-form [name="source"]'); source.value='mail';
+            const source=$('#task-form [name="source"]'); source.value=M.automaticChannel(state,'mail');
             const title=$('#task-form [name="title"]');
             if(!title.value) title.value=item.mail.subject || (quickImport?f.name.replace(/\.(?:msg|eml)$/i,'').slice(0,180):'');
             importTeam(imported.people);
@@ -1139,14 +1149,52 @@
     $('#utility-footer').hidden=!footer;
     if(!$('#utility').open) $('#utility').showModal();
   }
-  function saveSetting(command,id,text){
+  async function saveSetting(command,id,text,look){
+    if(settingsSaving)return;
     if(command==='delete'&&!window.confirm('Удалить запись из справочника?'))return;
-    const next=structuredClone(state);
-    const error=Settings.change(next,settingsSection,command,id,text);
-    if(error){alert(error);return;}
-    const previous=editingSetting;editingSetting=null;
-    if(commit(next)){if(settingsSection==='topics'&&sandbox)send({noteTopics:state.noteTopics});alert('Справочник обновлён.');$('[data-settings-name] input')?.focus();}
-    else editingSetting=previous;
+    const section=settingsSection, before=state, next={...before};
+    const knowledge=server&&section==='topics'?window.parent.ReliefKnowledge:null;
+    settingsSaving=true;
+    const panel=$('#surface .task-settings-panel');if(panel)panel.inert=true;
+    const progress=(count,total)=>{clearTimeout(toastTimer);$('#notice').textContent=`Применение изменений: ${count} из ${total}`;};
+    try{
+      const notes=knowledge?await knowledge.directoryNotes():null;
+      const topics=notes?notes.map(n=>n.topic):topicUsage;
+      if(section==='topics'&&!topics)throw Error('Темы памяток ещё не загружены. Повторите после загрузки.');
+      const error=Settings.change(next,section,command,id,text,look,topics);
+      if(error)throw Error(error);
+      const name=text===undefined?'':M.cleanName(text);
+      let updatedNotes, count=0;
+      if(command==='rename'&&section==='projects'){
+        const result=await Settings.renameReferences(before.tasks,'project',id,name,progress);
+        next.tasks=result.rows;count=result.count;
+      }else if(command==='rename'&&notes){
+        const result=await Settings.renameReferences(notes,'topic',id,name,progress);
+        if(result.count)updatedNotes=result.rows;
+        count=result.count;
+      }
+      if(before!==state||view!=='settings'||settingsSection!==section)throw Error('Данные или раздел изменились. Повторите операцию.');
+      if(count>=200)progress(count,count);
+      const previous=editingSetting;editingSetting=null;
+      const write=updatedNotes?raw=>knowledge.applyDirectoryNotes(notes,updatedNotes,value=>server.saveMany({tasks:JSON.parse(raw),notes:value})):persist;
+      try{if(!commit(next,false,write)){editingSetting=previous;return;}}
+      catch(error){editingSetting=previous;throw error;}
+      if(updatedNotes){topicUsage=[...new Set(updatedNotes.map(n=>n.topic).filter(Boolean))];render();}
+      if(section==='topics'&&sandbox)send({noteTopics:next.noteTopics,topicRename:command==='rename'?{from:id,to:name}:null});
+      if(command==='rename'&&section==='projects'&&dashboardProject&&M.nameKey(dashboardProject)===M.nameKey(id))dashboardProject=name;
+      taskRoute('section',section);
+      if(server){
+        const prefix=count?`Применено: ${count} из ${count}. `:'';
+        clearTimeout(toastTimer);$('#notice').textContent=`${prefix}Сохранение на локальном сервере…`;
+        const saved=await server.flush();
+        alert(saved.pending?`${prefix}Сервер пока не подтвердил сохранение. Проверьте состояние хранилища.`:`${prefix}Справочник сохранён.`);
+      }else alert(count?`Применено: ${count} из ${count}. Справочник обновлён.`:'Справочник обновлён.');
+    }catch(error){alert(error.message);}
+    finally{
+      settingsSaving=false;
+      const current=$('#surface .task-settings-panel');if(current)current.inert=false;
+      if(current&&!editingSetting)current.querySelector('[data-settings-name] input')?.focus();
+    }
   }
   function openTaskDirectory(kind){
     const project=kind==='project', field=$(`#task-form [name=${project?'project':'type'}]`);
@@ -1180,7 +1228,7 @@
     const [, , title, hint]=definitions.find(([id])=>id===view)||['editor','','Создание и редактирование задач','После сохранения вы вернётесь в исходный раздел.'];
     const example=sandbox&&state.sample&&!['statistics','editor'].includes(view)?`<aside class="example">${V.example(view,sandbox,state.tasks)}</aside>`:'';
     const timelineHelp=view==='timeline'?'<p>Слева выбранный день, справа следующий. Прокрутка общая. Перетаскивайте карточки между днями или меняйте время за края; сохраняйте черновики кнопкой над лентой.</p>':'';
-    openUtility(`Подсказки · ${title}`,`<div id="task-help"><p>${esc(hint)}</p>${timelineHelp}${sandbox?'<p class="empty">Деморежим: правки не затрагивают рабочие данные и сбрасываются при обновлении.</p>':''}${example}${V.legend()}</div>`);
+    openUtility(`Подсказки · ${title}`,`<div id="task-help"><p>${esc(hint)}</p>${timelineHelp}${sandbox?'<p class="empty">Деморежим: правки не затрагивают рабочие данные и сбрасываются при обновлении.</p>':''}${example}${V.legend(makeContext())}</div>`);
   }
   function cardLegend() {
     utilityRoute=true;taskRoute('legend');
@@ -1214,7 +1262,7 @@
     const protocol=(parent?V.open(parent,'Открыть исходную встречу'):'')+((agreements.length||t.type==='meeting'&&t.stage==='done')?WV.protocol(agreements,state.contacts)+(t.type==='meeting'&&!t.deleted?`<button type="button" data-edit-protocol="${esc(id)}">Изменить протокол</button>`:''):'');
     const purge=W.lanes(t,W.dateKey(new Date())).includes('cancelled')?`<button class="task-delete-button" type="button" data-purge-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу окончательно</button>`:'';
     const footer=t.deleted?purge:`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div><button class="task-delete-button" type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button>${purge}`;
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${protocol}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div></section>`,footer);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} ${V.source(t,makeContext())}</div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${protocol}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div></section>`,footer);
   }
   function purgeArchived(id,stageId){
     const t=get(id), stage=stageId&&t&&W.items(t).find(s=>s.id===stageId);
@@ -1331,10 +1379,10 @@
     if(local) {
       statTriggers.set(trigger.closest('[data-stat-view]'),trigger);
       local.querySelector('[data-stat-title]').textContent='Связанные задачи';
-      local.querySelector('[data-stat-list]').innerHTML=V.list(subset,t=>`<p>${esc(t.next || t.project)}</p>`);
+      local.querySelector('[data-stat-list]').innerHTML=V.list(subset,t=>`<p>${esc(t.next || t.project)}</p>`,makeContext(subset));
       local.hidden=false; local.querySelector('[data-stat-title]').focus(); return;
     }
-    $('#drill-title').textContent='Связанные задачи'; $('#drill-list').innerHTML=V.list(subset,t=>`<p>${esc(t.next || t.project)}</p>`); $('#drill').hidden=false;
+    $('#drill-title').textContent='Связанные задачи'; $('#drill-list').innerHTML=V.list(subset,t=>`<p>${esc(t.next || t.project)}</p>`,makeContext(subset)); $('#drill').hidden=false;
     $('#drill').scrollIntoView({block:'nearest'});
   }
   const workDialog=$('#work-dialog');
@@ -1729,7 +1777,8 @@
   document.addEventListener('submit',e=>{
     if(e.target.matches('[data-settings-name]')&&view==='settings'){
       e.preventDefault();
-      saveSetting(e.target.dataset.entry?'rename':'add',e.target.dataset.entry,e.target.elements.name.value);
+      const fields=e.target.elements;
+      saveSetting(e.target.dataset.entry?'rename':'add',e.target.dataset.entry,fields.name.value,{icon:fields.icon?.value,color:fields.color?.value});
     } else if(e.target.id==='contact-form') {
       e.preventDefault(); const values=Object.fromEntries(new FormData(e.target)), id=e.target.dataset.edit || M.uid();
       for(const key of Object.keys(values))values[key]=values[key].trim();

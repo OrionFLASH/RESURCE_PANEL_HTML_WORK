@@ -73,7 +73,7 @@
   function task(t,ctx) {
     const {badge,dueMark,signals}=TaskViews, rows=TaskModel.assignments(t);
     const next=excerpt(t.next||'');
-    return detail(t.title,`<div class="hover-meta">${badge(t.stage)} ${dueMark(t,signals(t,ctx))}${t.priority==='high'?'<span class="task-urgent">↑ Срочная</span>':''}</div>${t.project?`<p>Проект: ${esc(t.project)}</p>`:''}${next?`<p><strong>Следующий шаг:</strong> ${esc(next)}</p>`:''}${rows.length?`<p>Открытых поручений: ${rows.filter(a=>a.status==='open').length} из ${rows.length}</p>`:''}<small>Нажмите, чтобы открыть задачу</small>`);
+    return detail(t.title,`<div class="hover-meta">${badge(t.stage)} ${dueMark(t,signals(t,ctx))}${TaskViews.high(t,ctx)}</div>${t.project?`<p>Проект: ${esc(t.project)}</p>`:''}${next?`<p><strong>Следующий шаг:</strong> ${esc(next)}</p>`:''}${rows.length?`<p>Открытых поручений: ${rows.filter(a=>a.status==='open').length} из ${rows.length}</p>`:''}<small>Нажмите, чтобы открыть задачу</small>`);
   }
   function assignment(a,t,ctx) {
     const {assignmentLabel,assignmentFacts}=TaskViews;

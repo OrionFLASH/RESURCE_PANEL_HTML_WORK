@@ -23,7 +23,7 @@
   const strip=(...items)=>`<div class="analysis-strip">${items.join('')}</div>`;
   const split=(...items)=>`<div class="analysis-split">${items.join('')}</div>`;
   const bar=(button,title,items,max,tone='')=>button(title,items,items.length,{className:`analysis-bar ${tone}`,html:`<span>${esc(title)}</span><span class="track"><i style="--w:${items.length/Math.max(1,max)*100}%"></i></span><b>${items.length}</b>`});
-  const queue=(items,line)=>V.list(items.slice(0,5),line);
+  const queue=(items,line,ctx)=>V.list(items.slice(0,5),line,ctx);
   const openTask=t=>!['done','cancelled'].includes(t.stage);
   const overdue=(t,today)=>openTask(t)&&TaskModel.taskDue(t)&&TaskModel.taskDue(t)<today;
   function stageTotals(tasks,since,now) {
@@ -133,7 +133,8 @@
       const risk=panel('project-risk','Риски по проектам','Просроченные и срочные открытые задачи',`<div class="report-scroll" tabindex="0" role="region" aria-label="Риски по проектам"><table class="mini-stat-table"><thead><tr><th scope="col">Проект</th><th scope="col">Просрочено</th><th scope="col">Высокий приоритет</th></tr></thead><tbody>${projectRows.map(([name,items])=>`<tr><th scope="row">${esc(name)}</th>${[['Просрочено',items.filter(t=>overdue(t,today))],['Высокий приоритет',items.filter(t=>openTask(t)&&t.priority==='high')]].map(([label,set])=>`<td>${button(`${name} · ${label}`,set,set.length,{className:'table-number',html:String(set.length)})}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="3">Нет задач в выборке.</td></tr>'}</tbody></table></div>`);
       return settings+totals+composition+split(progress,risk);
     },
-    calendar({tasks,filter,ui,today,button}) {
+    calendar(ctx) {
+      const {tasks,filter,ui,today,button}=ctx;
       const scope=filter.scope || 'open', basis=filter.basis || 'due', shape=filter.shape || 'heat';
       const settings=controls(select('basis','Считать по',[['due','Сроку задачи'],['follow','Дате напоминания']],basis)+select('scope','Какие задачи',[['open','Только открытые'],['all','Все стадии']],scope)+select('shape','Недельный график',[['heat','Тепловая карта'],['columns','Столбцы']],shape));
       const days=weekDays(today,ui.week);
@@ -150,7 +151,7 @@
       const horizons=[['Даты сегодня',dated.filter(t=>t[basis]===today)],['Следующие 7 дней',dated.filter(t=>t[basis]>today&&t[basis]<=nextWeek)],['Через 8 дней и позже',dated.filter(t=>t[basis]>nextWeek)]];
       const ceiling=Math.max(1,...horizons.map(([,items])=>items.length));
       const horizon=panel('calendar-horizon','Горизонт от сегодня','Не зависит от выбранной недели',horizontal(horizons.map(([label,items])=>bar(button,label,items,ceiling,'active'))));
-      const agenda=panel('calendar-agenda','Ближайшие даты недели','До 5 задач выбранной недели',queue(inWeek,t=>`<p>${short(t[basis])} · ${esc(t.next||t.project)}</p>`));
+      const agenda=panel('calendar-agenda','Ближайшие даты недели','До 5 задач выбранной недели',queue(inWeek,t=>`<p>${short(t[basis])} · ${esc(t.next||t.project)}</p>`,ctx));
       return settings+mark+week+split(horizon,agenda);
     },
     map({tasks,all,filter,today,button}) {
@@ -185,10 +186,12 @@
       const atRisk=selected.filter(([p,t])=>p.stage!=='done'&&overdue(t,today)).map(([,t])=>t);
       return settings+strip(metric(button,'Зависимые задачи в выборке',selected.map(([,t])=>t)),metric(button,'Есть цепочка из 2 и более',chained.filter(([,d])=>d>=2).map(([t])=>t),'Не только прямая зависимость'),metric(button,'Просрочены и заблокированы',atRisk,'Прямой предшественник не готов','warn'))+graph+split(ranking,distribution)+split(byStage,pairs);
     },
-    people({tasks,people,filter,today,button}) {
+    people(ctx) {
+      const {tasks,people,filter,today,button,channelMap}=ctx;
       const team=filter.team || '', scope=filter.scope || 'all', channel=filter.channel || '';
       const teams=[...new Set(people.map(p=>p.team).filter(Boolean))].sort();
-      const settings=controls(select('team','Команда',[['','Все команды'],...teams.map(t=>[t,t])],team)+select('scope','Карточки',[['all','Все стадии'],['open','Только открытые']],scope)+select('channel','Источник задачи',[['','Все источники'],...Object.entries(M.channels)],channel));
+      const options=channelMap?Object.values(channelMap):M.channelEntries();
+      const settings=controls(select('team','Команда',[['','Все команды'],...teams.map(t=>[t,t])],team)+select('scope','Карточки',[['all','Все стадии'],['open','Только открытые']],scope)+select('channel','Источник задачи',[['','Все источники'],...options.map(({id,name})=>[id,name])],channel));
       const roles=[['from','Поставил'],['sent','Отправлено'],['wait','Ждём ответа']];
       const listed=people.filter(p=>!team||p.team===team), names=new Map(listed.map(p=>[p.id,p.name]));
       const byRole=new Map(roles.map(([key])=>[key,new Map()])), currentWait=[], dueWaits=new Map();
@@ -216,10 +219,10 @@
 
       const reminders=[...dueWaits.keys()].sort((a,b)=>dueWaits.get(a)[0].due.localeCompare(dueWaits.get(b)[0].due));
       const matrix=panel('people-roles','Роли по контактам','Число карточек в каждой роли',`<div class="report-scroll" tabindex="0" role="region" aria-label="Матрица ролей"><table class="people-stat-table"><thead><tr><th scope="col">Контакт</th>${roles.map(([,label])=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows || '<tr><td colspan="4">Нет контактов в выборке.</td></tr>'}</tbody></table></div>${caption('Одна карточка может быть в нескольких ячейках, но в каждой — только один раз. Сводка ожиданий учитывает только открытые поручения, по которым ждут ответа.')}`);
-      const channels=Object.entries(M.channels).map(([id,label])=>[label,set.filter(t=>t.source===id),id]);
+      const channels=options.map(({id,name:label})=>[label,set.filter(t=>t.source===id),id]);
       const max=Math.max(1,...channels.map(([,items])=>items.length));
       const sources=panel('people-channels','Из каких каналов пришли задачи','Уникальные карточки, связанные с выбранными контактами',horizontal(channels.map(([label,items,id])=>bar(button,`${label} · связанные задачи`,items,max,({mail:'inbox',chat:'ready',meeting:'waiting',manual:'done'})[id]))));
-      const next=panel('people-followup','Кому пора напомнить','До 5 задач · сегодня и раньше',queue(reminders,t=>dueWaits.get(t).map(a=>`<p>${esc(names.get(a.person))} · ${short(a.due)} · ${esc(V.assignmentLabel(a))}</p>`).join('')));
+      const next=panel('people-followup','Кому пора напомнить','До 5 задач · сегодня и раньше',queue(reminders,t=>dueWaits.get(t).map(a=>`<p>${esc(names.get(a.person))} · ${short(a.due)} · ${esc(V.assignmentLabel(a))}</p>`).join(''),ctx));
       return settings+strip(metric(button,'Связанные задачи',set,'Без повторов'),metric(button,'Ждём ответа сейчас',currentWait),metric(button,'Напомнить по контактам',reminders,'Сегодня и раньше','warn'))+matrix+split(sources,next);
     }
   };

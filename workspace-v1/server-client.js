@@ -187,13 +187,15 @@
     for(const [key,value] of Object.entries(changes))if(keys.has(key)&&value!==undefined)seedData[key]=clone(value);
     return true;
   }
-  function save(key,value){
-    if(!active||migrationCommit||!keys.has(key)||value===undefined)return false;
+  function saveMany(changes){
+    if(!active||migrationCommit||Object.entries(changes).some(([key,value])=>!keys.has(key)||value===undefined))return false;
+    const values=clone(changes);
     if(pristine(ack)&&!pending())queue={...seedData};
-    queue[key]=clone(value);journal();emit();
+    Object.assign(queue,values);journal();emit();
     if(!conflict&&(!offline||timer===null))schedule(150);
     return true;
   }
+  const save=(key,value)=>saveMany({[key]:value});
   function setDraft(key,value){
     if(!active||!['tasks','notes'].includes(key)||value==null&&!Object.hasOwn(drafts,key))return false;
     if(value==null)delete drafts[key];else drafts[key]=clone(value);
@@ -225,7 +227,7 @@
       return {applied:true,datasets:Object.keys(changes),state:clone(ack)};
     }finally{migrationCommit=false;migrating=false;emit();}
   }
-  root.NavigatorStore={active,get state(){return clone(ack);},snapshot,get,save,seed,flush,status,request,label,
+  root.NavigatorStore={active,get state(){return clone(ack);},snapshot,get,save,saveMany,seed,flush,status,request,label,
     acknowledged:key=>!Object.hasOwn(queue,key)&&Object.hasOwn(ack?.data??{},key),
     setDraft,draft:key=>Object.hasOwn(drafts,key)?clone(drafts[key]):null,recovery,legacy,migrate,
     get canMigrate(){return active&&pristine(ack)&&!pending()&&!running&&!migrating;},event};

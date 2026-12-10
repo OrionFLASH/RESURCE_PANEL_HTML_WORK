@@ -1,7 +1,7 @@
 /* Workspace views over the same records. All dynamic text goes through esc. */
 (function () {
   'use strict';
-  const { stages, channels, DAY, day, assignments, senders } = TaskModel;
+  const { stages, DAY, day, assignments, senders } = TaskModel;
   const entries = Object.entries(stages);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -22,8 +22,10 @@
   const empty = text => `<p class="empty">${text || 'Нет задач в этой выборке.'}</p>`;
   const heading = (title, text = '') => `<div class="section-head"><h2>${title}</h2>${text ? `<span>${text}</span>` : ''}</div>`;
   const dateContext=()=>{const now=Date.now();return {now,today:day(now-new Date(now).getTimezoneOffset()*60000)};};
-  const sourceMarks={manual:'·',mail:'✉',chat:'≡',meeting:'◇',knowledge:'▤'};
-  const source=t=>`<span class="task-source" data-source="${t.source}"><span aria-hidden="true">${sourceMarks[t.source]}</span> ${channels[t.source]}</span>`;
+  const defaultChannels=Object.fromEntries(TaskModel.channelEntries().map(row=>[row.id,row]));
+  const channel=(t,ctx)=>Object.hasOwn(ctx?.channelMap??defaultChannels,t.source)?(ctx?.channelMap??defaultChannels)[t.source]:{name:'—',icon:'·'};
+  const tint=row=>/^#[\da-f]{6}$/i.test(row.color)?` style="--source-color:${row.color}"`:'';
+  const source=(t,ctx)=>{const row=channel(t,ctx);return `<span class="task-source" data-source="${esc(t.source)}"${tint(row)}><span aria-hidden="true">${esc(row.icon)}</span> ${esc(row.name)}</span>`;};
   function signals(t,{today,now}=dateContext()) {
     const closed=['done','cancelled'].includes(t.stage);
     const due=TaskModel.taskDue(t), delta=due?(Date.parse(due)-Date.parse(today))/DAY:null;
@@ -34,7 +36,7 @@
   }
   const dueMark=(t,s)=>`<span class="task-deadline" data-deadline="${s.deadline}" title="${s.due?'Срок: '+short(s.due):'Срок не назначен'}">${s.deadline==='overdue'?`! Просрочено · ${s.late} дн.`:s.deadline==='today'?'◷ Сегодня':s.due?`◷ ${short(s.due)}`:'Без срока'}</span>`;
   const ageMark=s=>`<span class="task-age" data-age="${s.band}" title="${s.closed?'От создания до последнего закрытия':'С момента создания'}: ${s.age} дн."><span class="age-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${s.age===0?'&lt;1':s.age} дн.</span>`;
-  const high=t=>t.priority==='high'?'<span class="task-urgent"><span aria-hidden="true">↑</span> <span>Срочная</span></span>':'';
+  const high=(t,ctx)=>t.priority==='high'?`<span class="task-urgent"><span aria-hidden="true">↑</span> <span>${esc(ctx?.priorityNames?.high??'Срочная')}</span></span>`:'';
   const assignmentKinds={sent:'Кому отправлено',wait:'От кого ждём'};
   const assignmentLabel=a=>a.text.trim()||assignmentKinds[a.kind];
   const assignmentFacts=(a,today,name='')=>`<span class="assignment-facts" data-status="${a.status}">${name?`<span>${esc(name)}</span> · `:''}<span>${a.status==='done'?'Выполнено':'Открыто'}</span> · ${a.due?`<time datetime="${a.due}">${short(a.due)}</time>`:'Без срока'}${a.status==='open'&&a.due&&a.due<today?' · <strong>Просрочено</strong>':''}</span>`;
@@ -53,14 +55,14 @@
   const card=(t,ctx,actions='')=>{
     const s=signals(t,ctx);
     const delay=ctx.startDelay||0, reminder=TaskModel.reminderDate(t);
-    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"${delay?` data-start-overdue="${delay}"`:''}><div class="ticket-meta"><span>${esc(t.project || 'Без проекта')}</span>${source(t)}${reminder&&!s.closed?`<span class="ticket-reminder" role="img" aria-label="Напоминание: ${short(reminder)}" title="Напоминание: ${short(reminder)}">${TaskModel.reminderIcon}</span>`:''}</div>${open(t)}${delay?`<div class="task-start-delay" title="Дата начала: ${short(t.startDate)}. Ни один этап не запущен.">Начало просрочено · ${delay} дн.</div>`:''}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t)}${!Object.hasOwn(TaskModel.priorities,t.priority)?`<span class="task-priority-label">${esc(ctx.priorities?.find(([id])=>id===t.priority)?.[1]||'')}</span>`:''}${dueMark(t,s)}${ageMark(s)}</div>${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}${actions}</article>`;
+    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"${delay?` data-start-overdue="${delay}"`:''}><div class="ticket-meta"><span>${esc(t.project || 'Без проекта')}</span>${source(t,ctx)}${reminder&&!s.closed?`<span class="ticket-reminder" role="img" aria-label="Напоминание: ${short(reminder)}" title="Напоминание: ${short(reminder)}">${TaskModel.reminderIcon}</span>`:''}</div>${open(t)}${delay?`<div class="task-start-delay" title="Дата начала: ${short(t.startDate)}. Ни один этап не запущен.">Начало просрочено · ${delay} дн.</div>`:''}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t,ctx)}${t.priority!=='high'&&(ctx.priorityNames?.[t.priority]||!Object.hasOwn(TaskModel.priorities,t.priority))?`<span class="task-priority-label">${esc(ctx.priorities?.find(([id])=>id===t.priority)?.[1]||'')}</span>`:''}${dueMark(t,s)}${ageMark(s)}</div>${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}${actions}</article>`;
   };
   const compact=(t,ctx)=>{
-    const s=signals(t,ctx), labels=[channels[t.source],t.priority==='high'?'срочная':'',s.deadline==='overdue'?`просрочено ${s.late} дн.`:'',`возраст ${s.age} дн.`].filter(Boolean).join(' · ');
-    return `<div class="calendar-task" data-source="${t.source}" data-risk="${s.deadline}"><button type="button" data-task="${esc(t.id)}"><span class="sr">${esc(labels)}. </span><span aria-hidden="true" class="calendar-task-code">${sourceMarks[t.source]}</span><span class="calendar-task-title">${esc(t.title)}</span>${s.deadline==='overdue'?'<b aria-hidden="true">!</b>':t.priority==='high'?'<b aria-hidden="true">↑</b>':''}</button></div>`;
+    const row=channel(t,ctx), s=signals(t,ctx), labels=[row.name,t.priority==='high'?(ctx?.priorities?.find(([id])=>id==='high')?.[1]||'срочная'):'',s.deadline==='overdue'?`просрочено ${s.late} дн.`:'',`возраст ${s.age} дн.`].filter(Boolean).join(' · ');
+    return `<div class="calendar-task" data-source="${esc(t.source)}" data-risk="${s.deadline}"${tint(row)}><button type="button" data-task="${esc(t.id)}"><span class="sr">${esc(labels)}. </span><span aria-hidden="true" class="calendar-task-code">${esc(row.icon)}</span><span class="calendar-task-title">${esc(t.title)}</span>${s.deadline==='overdue'?'<b aria-hidden="true">!</b>':t.priority==='high'?'<b aria-hidden="true">↑</b>':''}</button></div>`;
   };
-  const taskFacts=(t,ctx)=>{const s=signals(t,ctx);return `<span class="task-facts">${source(t)}${high(t)}${dueMark(t,s)}${ageMark(s)}</span>`;};
-  const legend=()=>`<div class="task-legend"><span>Источник</span>${Object.keys(channels).map(key=>source({source:key})).join('')}<span class="task-urgent">↑ Срочная</span><span class="task-deadline" data-deadline="overdue">! Просрочена</span><span class="task-legend-age">Возраст: 0–2 / 3–6 / 7–13 / 14+ дн.</span></div>`;
+  const taskFacts=(t,ctx)=>{const s=signals(t,ctx);return `<span class="task-facts">${source(t,ctx)}${high(t,ctx)}${dueMark(t,s)}${ageMark(s)}</span>`;};
+  const legend=ctx=>`<div class="task-legend"><span>Источник</span>${Object.keys(ctx?.channelMap??defaultChannels).map(key=>source({source:key},ctx)).join('')}${high({priority:'high'},ctx)}<span class="task-deadline" data-deadline="overdue">! Просрочена</span><span class="task-legend-age">Возраст: 0–2 / 3–6 / 7–13 / 14+ дн.</span></div>`;
   const stagesStrip = (className = '') => `<div class="stage-strip ${className}">${entries.map(([id,label]) => `<button type="button" class="${id}" data-stage="${id}" data-filter-stage="${id}"><i></i>${label}</button>`).join('')}</div>`;
   const list = (tasks, line = () => '', ctx=dateContext()) => tasks.length ? tasks.map(t => `<article class="line"><div>${open(t)}${taskFacts(t,ctx)}${line(t)}</div>${badge(t.stage)}</article>`).join('') : empty();
   const assignmentList=(rows,{today},peopleNames)=>rows.length?`<ul class="assignment-list" role="list">${rows.map(([t,a])=>{
@@ -137,5 +139,5 @@
     const known = data === 'task' ? tasks.some(t=>t.id===target) : view !== 'map' || target.split('|').slice(1).every(id=>tasks.some(t=>t.id===id));
     return `<div><span class="kicker">${sandbox ? 'ДЕМОПРОГОН · ТОЛЬКО В ЭТОЙ ВКЛАДКЕ' : 'ДЕМОНСТРАЦИОННЫЙ СЦЕНАРИЙ'}</span><strong>${title}</strong><p>${text}</p></div>${known ? `<button data-${data}="${value}">${label} →</button>` : ''}`;
   }
-  window.TaskViews = { definitions, esc, opt, badge, dueMark, signals, open, card, compact, stagesStrip, list, empty, short, example, legend, weekDays, assignmentLabel, assignmentFacts, assignmentList, render: (id, context) => `<div class="layout" data-layout="${id}">${states[id](context)}${['map','people'].includes(id) ? stagesStrip('footer-stages') : ''}</div>` };
+  window.TaskViews = { definitions, esc, opt, badge, dueMark, signals, open, high, source, card, compact, stagesStrip, list, empty, short, example, legend, weekDays, assignmentLabel, assignmentFacts, assignmentList, render: (id, context) => `<div class="layout" data-layout="${id}">${states[id](context)}${['map','people'].includes(id) ? stagesStrip('footer-stages') : ''}</div>` };
 })();

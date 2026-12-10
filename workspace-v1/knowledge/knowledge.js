@@ -8,6 +8,7 @@
   const $=id=>document.getElementById(id), form=dialog.querySelector('form');
   const esc=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
   const match=s=>s.trim().toLocaleLowerCase('ru').replaceAll('ё','е');
+  const topicKey=s=>match(s.replace(/\s+/gu,' ').normalize('NFC'));
   const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium'});
   const sample=[
     ['guide','Где проверить результат в «Героях продаж»','Герои продаж','Проверка перед отправкой итоговой сводки.'],
@@ -21,13 +22,21 @@
     const {revision}=server.status();
     if(revision!==topicsRevision){
       topicsRevision=revision;
-      const snapshot=server.state?.data.tasks;
+      const snapshot=server.get('tasks');
       savedTopics=snapshot?.noteTopics;
       savedKnowledgeTasks=(snapshot?.tasks||[]).filter(t=>t.knowledgeOrigin);
     }
     return Array.isArray(savedTopics)?savedTopics:['Герои продаж'];
   }
   document.addEventListener('relief-note-topics',e=>{demoTopics=e.detail;if(initialized)render();});
+  document.addEventListener('relief-demo-topic-rename',e=>{
+    if(!demo)return;
+    const {from,to}=e.detail;
+    const key=topicKey(from);
+    if(draft&&topicKey(form.elements.topic.value)===key)form.elements.topic.value=to;
+    notes=notes.map(n=>topicKey(n.topic)===key?{...n,topic:to}:n);
+    if(initialized)render();
+  });
   let notes=[], picked='', kind='', draft=null, pending=0, saving=false, initialized=false, loadOK=true;
   let fileStatus='missing', fileRaw='', recovery=null;
   const search=$('knowledge-search'), topic=$('knowledge-topic'), feedback=$('knowledge-status');
@@ -249,6 +258,20 @@
     document.dispatchEvent(new CustomEvent('relief-notes-source',{detail:!!recovery}));
   })();
   window.ReliefKnowledge={open:async()=>{await open();render();},
+    async directoryNotes(){
+      await open();
+      if(!loadOK)throw Error('Не удалось прочитать памятки.');
+      return notes;
+    },
+    applyDirectoryNotes(before,next,save){
+      if(!server||!loadOK||draft||pending||saving||before!==notes)throw Error('Памятки изменились или открыт черновик. Сохраните или отмените его и повторите.');
+      const raw=S.encode(next);
+      if(raw.length>S.backupLimit)throw Error('Общий объём памяток превышает лимит резервной копии.');
+      if(!save(JSON.parse(raw)))return false;
+      notes=next;render();serverStatus();
+      document.dispatchEvent(new CustomEvent('relief-backup-change',{detail:{dataset:'notes',local:false}}));
+      return true;
+    },
     async restoreRoute([where,id,step,stepId]){
       await open();
       if(pane.hidden||draft)return;
