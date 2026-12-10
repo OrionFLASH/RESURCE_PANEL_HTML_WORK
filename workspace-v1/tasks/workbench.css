@@ -21,7 +21,12 @@ main{padding:26px clamp(16px,2.5vw,37px) 35px;min-width:0;max-width:1680px;width
 }
 [data-view=board] .ticket[data-card-selection]{outline:2px dashed var(--accent);outline-offset:-3px}
 [data-view=board] .ticket[data-card-selection=active]{outline:3px solid var(--accent);outline-offset:-3px;background:color-mix(in srgb,var(--sheet) 88%,var(--accent))}
-[data-view=board] .selection-preview{min-height:24px;padding:1px 5px;margin-inline-start:5px;font-size:.73rem}
+[data-view=board] .selection-actions{display:inline-flex;gap:4px;margin-inline-start:5px;vertical-align:middle}
+[data-view=board] .selection-actions button{display:inline-grid;place-items:center;min-width:28px;min-height:28px;padding:3px;border:1px solid currentColor;border-radius:6px;color:#17416e;background:#dbeeff}
+[data-view=board] .selection-actions [data-selection-action=edit]{color:#684209;background:#ffe9ba}
+[data-view=board] .selection-actions [data-selection-action=delete]{color:#8f2335;background:#ffe1e6}
+[data-view=board] .selection-actions button:hover{filter:brightness(.92)}
+[data-view=board] .selection-actions svg{color:inherit;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 [data-view=board] .lane-title h2{min-width:0;overflow-wrap:anywhere}
 [data-view=board] .lane :is(.lane-sort,.ticket,.work-stage){min-width:0;max-width:100%}
 [data-view=board] .ticket-meta{flex-wrap:wrap}

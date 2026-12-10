@@ -42,7 +42,20 @@
     return { id: uid(), title: '', stage: 'inbox', source: 'manual', project: '', priority: 'normal', context: '', done: '', next: '', from: '', sent: '', waitFor: '', expect: '', due: '', follow: '', depends: '', notes: '', files: [], created: at, events: [{ at, kind: 'create', to: 'inbox' }], ...fields };
   }
   const maxAgreementText=1000, maxAgreements=100;
-  const meetingAgreements=(tasks,id)=>tasks.filter(t=>!t.deleted&&t.meetingOrigin?.taskId===id).sort((a,b)=>a.created-b.created);
+  function followupAgreements(t){
+    if(t.deleted||!t.meetingOrigin?.agreements)return [];
+    const stages=new Map(work.items(t).map(s=>[s.id,s]));
+    return t.meetingOrigin.agreements.flatMap(row=>{
+      const stage=stages.get(row.stageId);
+      return stage&&stage.status!=='deleted'?[{...row,id:stage.id,task:t,stage}]:[];
+    });
+  }
+  const meetingAgreements=(tasks,id)=>tasks.filter(t=>!t.deleted&&t.meetingOrigin?.taskId===id).sort((a,b)=>a.created-b.created).flatMap(t=>
+    t.meetingOrigin.agreements?followupAgreements(t):[{id:t.id,task:t,text:t.meetingOrigin.text,people:t.meetingOrigin.people}]);
+  function syncFollowupTeam(t,previous=[]){
+    const former=new Set(previous.flatMap(row=>row.people));
+    t.teamMembers=[...new Set([...teamMembers(t).filter(id=>!former.has(id)),...followupAgreements(t).flatMap(row=>row.people)])];
+  }
   function meetingFinishes(t,id,action='finish',now=Date.now()){
     if(t.type!=='meeting'||t.deleted||t.stage==='done')return false;
     const copy=structuredClone(t);
@@ -51,22 +64,38 @@
   }
   function saveMeetingProtocol({tasks,contacts},meeting,rows,removed,now=Date.now()){
     if(meeting.type!=='meeting'||meeting.deleted||!tasks.includes(meeting))return false;
-    const children=new Map(meetingAgreements(tasks,meeting.id).map(t=>[t.id,t]));
+    const children=new Map(meetingAgreements(tasks,meeting.id).map(row=>[row.id,row]));
     const drop=new Set(removed), people=new Set(contacts.map(p=>p.id));
+    let follow=tasks.find(t=>!t.deleted&&t.meetingOrigin?.taskId===meeting.id&&t.meetingOrigin.agreements);
     if([...drop].some(id=>!children.has(id))||children.size-drop.size+rows.length>maxAgreements||rows.some(row=>
-      typeof row.text!=='string'||!row.text.trim()||row.text.length>maxAgreementText||!row.people.length||row.people.some(id=>!people.has(id))))return false;
-    for(const id of drop){
-      const child=children.get(id), from=child.stage;
+      typeof row.text!=='string'||!row.text.trim()||row.text.length>maxAgreementText||!row.people.length||row.people.some(id=>!people.has(id)))||
+      (follow?work.items(follow).length:0)+rows.length>maxAgreements)return false;
+    function discard(child){
+      const from=child.stage;
       work.deleteTask(child);
       if(from!==child.stage)child.events.push({at:now,kind:'move',from,to:child.stage});
       child.events.push({at:now,kind:'edit',text:'Удалено из протокола встречи'});
     }
-    tasks.unshift(...rows.map(row=>{
-      const text=row.text.trim(), ids=[...new Set(row.people)];
-      return task({title:meeting.title,project:meeting.project,source:'meeting',context:text,stageWorkflow:true,
-        teamMembers:ids,assignments:ids.map(person=>({person,kind:'sent',text,due:'',status:'open'})),
-        meetingOrigin:{taskId:meeting.id,text,people:ids}},now);
-    }));
+    const previous=follow?followupAgreements(follow):[];
+    for(const id of drop){
+      const row=children.get(id);
+      if(row.stage)work.remove(row.task,row.stage.id);else discard(row.task);
+    }
+    if(rows.length&&!follow){
+      follow=task({title:`По итогам встречи: ${meeting.title}`.slice(0,180).trimEnd(),project:meeting.project,source:'meeting',stageWorkflow:true,
+        meetingOrigin:{taskId:meeting.id,agreements:[]}},now);
+      tasks.unshift(follow);
+    }
+    if(follow&&(rows.length||drop.size)){
+      const links=follow.meetingOrigin.agreements;
+      for(const row of rows){
+        const text=row.text.trim(), stage=work.add(follow,text.slice(0,150).trimEnd(),undefined,text);
+        links.push({stageId:stage.id,text,people:[...new Set(row.people)]});
+      }
+      const remaining=followupAgreements(follow);
+      syncFollowupTeam(follow,previous);
+      if(!remaining.length&&work.items(follow).every(s=>s.status==='deleted'))discard(follow);
+    }
     return true;
   }
   // Explicit arrays (even empty ones) override legacy fields; reading never rewrites the snapshot.
@@ -74,13 +103,17 @@
     return Object.hasOwn(t, 'senders') ? t.senders : t.from ? [t.from] : [];
   }
   const teamMembers = t => t.teamMembers ?? [];
-  function assignments(t) {
+  function manualAssignments(t) {
     if (Object.hasOwn(t, 'assignments')) return t.assignments;
     const status = t.stage === 'done' ? 'done' : 'open';
     const rows = [];
     if (t.sent) rows.push({ person: t.sent, kind: 'sent', text: t.next, due: t.due, status });
     if (t.waitFor) rows.push({ person: t.waitFor, kind: 'wait', text: t.expect, due: t.follow || t.due, status });
     return rows;
+  }
+  function assignments(t){
+    const rows=followupAgreements(t).filter(a=>a.stage.status!=='cancelled').flatMap(a=>a.people.map(person=>({person,kind:'sent',text:a.text,due:'',status:a.stage.status==='done'?'done':'open',stageId:a.id})));
+    return rows.length?[...manualAssignments(t),...rows]:manualAssignments(t);
   }
   function move(item, to, at = Date.now()) {
     if (!Object.hasOwn(stages, to) || item.stage === to) return false;
@@ -199,8 +232,14 @@
       if (!t || !id(t.id) || taskIds.has(t.id) || !str(t.title, 180) || !t.title.trim() || !Object.hasOwn(stages, t.stage) || !Object.hasOwn(channels, t.source) || !priorityIds.has(t.priority) || !timestamp(t.created) || !date(t.due) || !date(t.follow) || !str(t.depends, 80) || !['project','context','done','next','notes'].every(k => str(t[k])) || !array(t.files, 120) || !array(t.events, 10000) || !t.events.length) fail();
       if(t.knowledgeOrigin!==undefined&&!knowledgeOriginValid(t.knowledgeOrigin))fail();
       const origin=t.meetingOrigin;
-      if(origin!==undefined&&(!origin||!id(origin.taskId)||origin.taskId===t.id||!str(origin.text,maxAgreementText)||!origin.text.trim()||
-        !array(origin.people,contactIds.size)||!origin.people.length||!origin.people.every(id=>contactIds.has(id))||new Set(origin.people).size!==origin.people.length))fail();
+      if(origin!==undefined){
+        const rowValid=row=>row&&str(row.text,maxAgreementText)&&row.text.trim()&&array(row.people,contactIds.size)&&row.people.length&&row.people.every(id=>contactIds.has(id))&&new Set(row.people).size===row.people.length;
+        if(!origin||!id(origin.taskId)||origin.taskId===t.id)fail();
+        if(Object.hasOwn(origin,'agreements')){
+          const stages=Array.isArray(t.workStages)?new Set(t.workStages.map(s=>s?.id)):new Set();
+          if(!array(origin.agreements,maxAgreements)||!origin.agreements.length||!origin.agreements.every(a=>rowValid(a)&&stages.has(a.stageId))||new Set(origin.agreements.map(a=>a.stageId)).size!==origin.agreements.length)fail();
+        }else if(!rowValid(origin))fail();
+      }
       delete t.plan;
       if(!validLinks(t.links)||(Array.isArray(t.workStages)&&t.workStages.some(stage=>!validLinks(stage?.links))))fail();
       withoutStageDeadlines(t);
@@ -264,7 +303,7 @@
     return { transitions, completed, series, median };
   }
   const api = { stages, channels, types, typeChoices, priorities, priorityChoices, knowledgeOriginValid, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon,
-    meetingAgreements,meetingFinishes,saveMeetingProtocol,maxAgreementText,maxAgreements };
+    meetingAgreements,followupAgreements,syncFollowupTeam,manualAssignments,meetingFinishes,saveMeetingProtocol,maxAgreementText,maxAgreements };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);

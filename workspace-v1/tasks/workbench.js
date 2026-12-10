@@ -121,6 +121,11 @@
   });
   function commit(next,deriveStages=true) {
     if(invalidServerTasks){alert('Снимок задач на сервере не читается. Восстановите его из резервной копии.');return false;}
+    const priorFollowups=new Map(state.tasks.filter(t=>t.meetingOrigin?.agreements).map(t=>[t.id,t]));
+    for(const t of next.tasks)if(t.meetingOrigin?.agreements&&!t.deleted){
+      const prior=priorFollowups.get(t.id);
+      M.syncFollowupTeam(t,prior?M.followupAgreements(prior):[]);
+    }
     if(deriveStages)syncStages(next);
     let raw;
     try { raw = M.encode(next); M.decode(raw); } catch (e) { alert(e.message); return false; }
@@ -531,12 +536,17 @@
         if(item.top<box.top||item.bottom>box.bottom)list.scrollTop+=item.top-box.top-Math.max(2,(box.height-item.height)/2);
       }
     }
-    if(active&&!active.querySelector('.selection-preview'))active.querySelector('.task-title').insertAdjacentHTML('afterend','<button type="button" class="selection-preview">Просмотр</button>');
+    if(!active.querySelector('.selection-actions')){
+      const t=get(selected.id), id=esc(t.id);
+      const actions=[['view','Просмотр','data-selection-preview','<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>']];
+      if(!t.deleted)actions.push(['edit','Редактировать задачу',`data-edit-task="${id}"`,WV.controlIcon('edit')],['delete','Удалить задачу',`data-delete-task="${id}"`,WV.controlIcon('delete-stage')]);
+      active.querySelector('.task-title').insertAdjacentHTML('afterend',`<span class="selection-actions" role="group" aria-label="Действия с задачей">${actions.map(([key,label,attr,icon])=>`<button type="button" data-selection-action="${key}" ${attr} aria-label="${label}" title="${label}">${icon}</button>`).join('')}</span>`);
+    }
   }
   function clearBoardSelection(keepId){
     if(!ui.boardSelection)return;
     delete ui.boardSelection;
-    $('#surface').querySelectorAll('[data-card-selection]').forEach(card=>{delete card.dataset.cardSelection;card.querySelector('.selection-preview')?.remove();});
+    $('#surface').querySelectorAll('[data-card-selection]').forEach(card=>{delete card.dataset.cardSelection;card.querySelector('.selection-actions')?.remove();});
     $('#surface').querySelectorAll('[data-selection-extra]').forEach(extra=>{if(extra.firstElementChild.dataset.taskKey!==keepId)extra.remove();});
   }
   function selectBoardCard(card){
@@ -624,24 +634,25 @@
   function editorIcon(action,label,icon,attrs=''){
     return `<button type="button" class="editor-icon" ${action} aria-label="${label}" title="${label}" ${attrs}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${editorIcons[icon]}"/></svg></button>`;
   }
-  const pendingTeamContacts=new Map(), importedTeamIds=new Map();
-  function contactOptions(selected,team=false) {
-    const people=team?[...state.contacts,...pendingTeamContacts.values()]:state.contacts;
+  const pendingTeamContacts=new Map(), pendingAgreementContacts=new Map(), importedTeamIds=new Map();
+  const stagedContacts=field=>field?.closest('#work-dialog')?pendingAgreementContacts:pendingTeamContacts;
+  function contactOptions(selected,team=false,pending=pendingTeamContacts) {
+    const people=team?[...state.contacts,...pending.values()]:state.contacts;
     return opt('','Не выбрано',selected)+people.map(p=>{
       const label=team?[p.name,...People.addresses(p)].join(' · '):p.name;
       return opt(p.id,label,selected);
     }).join('');
   }
-  const teamFields=()=>[...document.querySelectorAll('[data-team-picker]')];
-  function teamRow(person=''){
-    return `<div class="sender-row" data-team-row><select data-contact-picker data-team-picker aria-label="Участник">${contactOptions(person,true)}</select>
+  const teamFields=()=>[...document.querySelectorAll('#task-form [data-team-picker]')];
+  function teamRow(person='',pending=pendingTeamContacts){
+    return `<div class="sender-row" data-team-row><select data-contact-picker data-team-picker aria-label="Участник">${contactOptions(person,true,pending)}</select>
       <div class="editor-row-actions">${editorIcon('data-person-create','Новый контакт','personAdd')}${editorIcon('data-team-contact','Проверить контакт','contact',person?'':'disabled')}${editorIcon('data-remove-team','Убрать из команды','remove')}</div>
-      <small data-team-new-label${pendingTeamContacts.has(person)?'':' hidden'}>Новый контакт · сохранится вместе с задачей</small></div>`;
+      <small data-team-new-label${pending.has(person)?'':' hidden'}>Новый контакт · сохранится вместе с ${pending===pendingAgreementContacts?'протоколом':'задачей'}</small></div>`;
   }
   function updateTeamRow(field){
     const row=field.closest('[data-team-row]');
     row.querySelector('[data-team-contact]').disabled=!field.value;
-    row.querySelector('[data-team-new-label]').hidden=!pendingTeamContacts.has(field.value);
+    row.querySelector('[data-team-new-label]').hidden=!stagedContacts(field).has(field.value);
   }
   function addTeamMember(person=''){
     const fields=teamFields();
@@ -773,7 +784,7 @@
     const select=(key,label,choices)=>`<label>${label}<select name="${key}">${choices.map(([a,b])=>opt(a,b,draft[key])).join('')}</select></label>`;
     const input=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(draft[key])}" ${attrs}></label>`;
     const area=(key,label,attrs='')=>`<label>${label}<textarea name="${key}" aria-label="${label}" maxlength="100000" ${attrs}>\n${esc(draft[key])}</textarea></label>`;
-    const rows=M.assignments(draft);
+    const rows=M.manualAssignments(draft);
     const directoryButton=(key,label)=>`<button type="button" class="directory-add" data-directory="${key}" aria-label="${label}" title="${label}"><span aria-hidden="true">+</span></button>`;
     const projectField=`<div class="directory-field project-field"><div class="directory-caption"><label for="task-project">Проект</label>${directoryButton('project','Добавить проект')}</div><input id="task-project" name="project" maxlength="150" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-project-list" value="${esc(draft.project)}"><ul id="task-project-list" role="listbox" aria-label="Проекты из справочника и задач" hidden></ul></div>`;
     const typeField=`<div class="directory-field"><div class="directory-caption"><label for="task-type">Тип задачи</label>${directoryButton('type','Добавить тип')}</div><select id="task-type" name="type">${[['','Не указан'],...Settings.choices(state,'types',draft.type)].map(([value,label])=>opt(value,label,draft.type)).join('')}</select></div>`;
@@ -1175,7 +1186,7 @@
   function removeContact(id){
     const person=state.contacts.find(p=>p.id===id);
     if(!person)return;
-    const used=t=>M.senders(t).includes(id)||M.teamMembers(t).includes(id)||t.meetingOrigin?.people.includes(id)||M.assignments(t).some(row=>row.person===id)||W.items(t).some(s=>s.request?.person===id)||[t.from,t.sent,t.waitFor].includes(id);
+    const used=t=>M.senders(t).includes(id)||M.teamMembers(t).includes(id)||t.meetingOrigin?.people?.includes(id)||t.meetingOrigin?.agreements?.some(a=>a.people.includes(id))||M.assignments(t).some(row=>row.person===id)||W.items(t).some(s=>s.request?.person===id)||[t.from,t.sent,t.waitFor].includes(id);
     if(state.tasks.some(used)||[...document.querySelectorAll('#task-form [data-contact-picker]')].some(field=>field.value===id)){
       alert('Сотрудник используется в задачах или черновике. Сначала измените связанные задачи.');return;
     }
@@ -1186,9 +1197,9 @@
     }
   }
   function refreshContactPickers(){
-    for(const field of document.querySelectorAll('#task-form [data-contact-picker]')){
+    for(const field of document.querySelectorAll('#task-form [data-contact-picker],#work-dialog [data-team-picker]')){
       const team=field.hasAttribute('data-team-picker');
-      field.innerHTML=contactOptions(field.value,team);
+      field.innerHTML=contactOptions(field.value,team,stagedContacts(field));
       if(team) updateTeamRow(field);
     }
   }
@@ -1200,8 +1211,9 @@
     $('#utility').close();picker.focus();
   }
   function contacts(edit='',direct=false) {
-    const p=People.normalize(pendingTeamContacts.get(edit)||state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
-    const staged=newPersonPicker?.hasAttribute('data-team-picker')&&(!edit||pendingTeamContacts.has(edit));
+    const pending=stagedContacts(newPersonPicker);
+    const p=People.normalize(pending.get(edit)||state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
+    const staged=newPersonPicker?.hasAttribute('data-team-picker')&&(!edit||pending.has(edit));
     const field=(key,label,attrs='')=>`<label>${label}<input name="${key}" value="${esc(key==='personnelNumber'?People.displayPersonnelNumber(p[key]):p[key])}" ${attrs}></label>`;
     const mail=[['Сигма',p.sigma],['Альфа',p.alpha],['Прежний адрес',p.email]].flatMap(([label,address])=>[address].filter(People.isEmail).map(a=>`<a href="${esc(People.mailto(a,'',''))}">${label}: ${esc(a)}</a>`)).join(' · ');
     openUtility('Справочник людей',`${!newPersonPicker?`<div class="contact-list">${state.contacts.map(row=>`<button data-contact-edit="${esc(row.id)}"><strong>${esc(row.name)}</strong><small>${esc([row.position||row.team,People.displayPersonnelNumber(row.personnelNumber)].filter(Boolean).join(' · ')||'Без должности')}</small></button>`).join('')||'<p>Контактов пока нет.</p>'}</div>`:''}<form id="contact-form" data-edit="${esc(p.id)}"><h3>${p.id?'Редактирование':'Новый сотрудник'}</h3><div class="fields two">${field('firstName','Имя','required maxlength="150"')}${field('lastName','Фамилия','maxlength="150"')}${field('personnelNumber','Табельный номер','inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" aria-describedby="personnel-help"')}${field('position','Должность','maxlength="150"')}${field('team','Команда','maxlength="150"')}${field('sigma','Сигма-адрес','type="email" maxlength="254"')}${field('alpha','Альфа-адрес','type="email" maxlength="254"')}${field('mobile','Мобильный телефон','type="tel" maxlength="80"')}${field('sberChat','СберЧат','maxlength="500"')}</div><small id="personnel-help">До 20 цифр. Необязательно, но номер не может повторяться.</small><p id="personnel-error" role="alert" hidden></p><label>По каким вопросам обращаться<textarea name="comment" maxlength="2000">\n${esc(p.comment)}</textarea></label>${mail?`<p>${mail}</p>`:''}<div class="pills"><button class="primary">${staged?'Сохранить в черновике':'Сохранить контакт'}</button>${p.id?'<button data-action="contacts" type="button">Новый контакт</button>':''}</div></form>`);
@@ -1264,6 +1276,12 @@
   }
   const workDialog=$('#work-dialog');
   let pendingWork;
+  workDialog.addEventListener('close',()=>{
+    if(workDialog.open)return;
+    const restore=pendingWork?.restorePreview;
+    pendingWork=null;pendingAgreementContacts.clear();
+    if(restore)previewTask(restore);
+  });
   const editorStartField=id=>draft?.id===id?$('#task-form').elements.startDate:null;
   function syncEditorStart(id,date,saved=false){
     const field=editorStartField(id);
@@ -1352,10 +1370,15 @@
     const add=protocol.querySelector('[data-agreement-add]');
     if(button.hasAttribute('data-agreement-add')){
       if(protocol.querySelectorAll('[data-agreement-new],[data-agreement-saved]:not([hidden])').length>=M.maxAgreements){alert(`Не более ${M.maxAgreements} договорённостей.`);return;}
-      const rows=protocol.querySelector('[data-agreement-rows]');rows.insertAdjacentHTML('beforeend',WV.agreementRow(state.contacts));rows.lastElementChild.querySelector('textarea').focus();
+      const rows=protocol.querySelector('[data-agreement-rows]');rows.insertAdjacentHTML('beforeend',WV.agreementRow(teamRow('',pendingAgreementContacts)));rows.lastElementChild.querySelector('textarea').focus();
+    }else if(button.hasAttribute('data-agreement-person')){
+      const list=button.closest('[data-agreement-new]').querySelector('.agreement-people');
+      const empty=[...list.querySelectorAll('select')].find(field=>!field.value);
+      if(empty){empty.focus();return;}
+      list.insertAdjacentHTML('beforeend',teamRow('',pendingAgreementContacts));list.lastElementChild.querySelector('select').focus();
     }else if(button.hasAttribute('data-agreement-remove')){
       const saved=button.closest('[data-agreement-saved]');
-      if(saved){if(!confirm('Удалить договорённость и связанную задачу при сохранении протокола?'))return;saved.hidden=true;}
+      if(saved){if(!confirm(`Удалить договорённость и ${saved.hasAttribute('data-agreement-stage')?'связанный этап':'связанную задачу'} при сохранении протокола?`))return;saved.hidden=true;}
       else button.closest('[data-agreement-new]').remove();
       add.focus();
     }
@@ -1365,14 +1388,21 @@
     e.preventDefault();
     const {id,key,index,op,clicked,meeting,editorSave}=pendingWork, values=new FormData(e.target);
     if(meeting){
-      const rows=[...e.target.querySelectorAll('[data-agreement-new]')].map(row=>({text:row.querySelector('textarea').value.trim(),people:[...row.querySelectorAll('input:checked')].map(x=>x.value)}));
+      const rows=[...e.target.querySelectorAll('[data-agreement-new]')].map(row=>({text:row.querySelector('textarea').value.trim(),people:[...row.querySelectorAll('[data-team-picker]')].map(x=>x.value).filter(Boolean)}));
       const removed=[...e.target.querySelectorAll('[data-agreement-saved][hidden]')].map(row=>row.dataset.agreementSaved);
       const error=$('#work-error');
       if(rows.some(row=>!row.text||!row.people.length)){error.textContent='Укажите текст и хотя бы одного исполнителя для каждого пункта.';error.hidden=false;return;}
       const outcome=(values.get('outcome')||'').trim();
       if(editorSave&&editorSave.base!==state){error.textContent='Данные изменились. Закройте протокол и снова сохраните задачу.';error.hidden=false;return;}
       const edited=editorSave&&structuredClone(editorSave.next);
-      const ok=edited?M.saveMeetingProtocol(edited,get(id,edited),rows,removed)&&commit(edited):applyWork(id,(tasks,t,next)=>{
+      const saveProtocol=(next,task,now)=>{
+        for(const person of new Set(rows.flatMap(row=>row.people))){
+          const entry=pendingAgreementContacts.get(person);
+          if(entry&&!next.contacts.some(p=>p.id===person))next.contacts.push(entry);
+        }
+        return M.saveMeetingProtocol(next,task,rows,removed,now);
+      };
+      const ok=edited?saveProtocol(edited,get(id,edited))&&commit(edited):applyWork(id,(tasks,t,next)=>{
         const now=Date.now();
         if(op==='finish-meeting'){
           if(W.managed(t)||outcome.length>W.maxOutcome||!M.move(t,'done',now))return false;
@@ -1381,11 +1411,12 @@
           if(!M.meetingFinishes(t,key,op,now))return false;
           if(!(op==='delete-stage'?W.remove(t,key):W.action(tasks,t,key,op,now,outcome)))return false;
         }
-        return M.saveMeetingProtocol(next,t,rows,removed,now);
+        return saveProtocol(next,t,now);
       });
       if(!ok){error.textContent='Не удалось сохранить протокол. Проверьте состояние встречи и исполнителей.';error.hidden=false;return;}
-      workDialog.close();pendingWork=null;
-      if(editorSave)editorSave.saved();else refreshWorkDetail(id);
+      const restore=pendingWork.restorePreview;
+      workDialog.close();pendingWork=null;pendingAgreementContacts.clear();
+      if(editorSave)editorSave.saved();else if(restore)previewTask(restore);else refreshWorkDetail(id);
       return;
     }
     if(op==='comment'){
@@ -1469,7 +1500,7 @@
       const root=b.closest('[data-stat-view]'); delete statisticFilters[root.dataset.statView];
       renderStatistics(root); root.querySelector('[data-stat-reset]').focus({preventScroll:true});
     }
-    else if(b.classList.contains('selection-preview'))previewTask(b.closest('.ticket').dataset.taskKey);
+    else if(d.selectionPreview!==undefined)previewTask(b.closest('.ticket').dataset.taskKey);
     else if(d.task) {
       const card=boardCardAt(b);
       if(card&&e.detail>0)return;
@@ -1530,9 +1561,13 @@
     else if(d.addSender!==undefined){addSender()?.focus();}
     else if(d.removeSender!==undefined){b.closest('.sender-row').remove();$('[data-add-sender]').focus();}
     else if(d.addTeam!==undefined){addTeamMember()?.focus();}
-    else if(d.removeTeam!==undefined){b.closest('[data-team-row]').remove();$('[data-add-team]').focus();}
+    else if(d.removeTeam!==undefined){const add=b.closest('[data-agreement-new]')?.querySelector('[data-agreement-person]')||$('[data-add-team]');b.closest('[data-team-row]').remove();add?.focus();}
     else if(d.personCreate!==undefined||d.teamContact!==undefined) {
       newPersonPicker=b.closest('.assignment-editor,.sender-row').querySelector('[data-contact-picker]');
+      if(b.closest('#work-dialog')&&$('#utility').open){
+        pendingWork.restorePreview=$('#utility .work-panel')?.dataset.workTask||pendingWork.id;
+        $('#utility').close();
+      }
       contacts(d.teamContact!==undefined?newPersonPicker.value:''); $('#contact-form [name=firstName]').focus();
     }
     else if(b.id==='review-team'){
@@ -1630,21 +1665,22 @@
       values.name=[values.firstName,values.middleName,values.lastName].filter(Boolean).join(' ');
       if(!values.firstName||values.name.length>150) { alert('Введите имя. Имя, отчество и фамилия вместе — до 150 символов.'); return; }
       const next=structuredClone(state), p=next.contacts.find(p=>p.id===id);
+      const pending=stagedContacts(newPersonPicker);
       const staged=!p&&newPersonPicker?.hasAttribute('data-team-picker');
       const number=People.personnelNumber(values.personnelNumber);
-      const duplicate=number&&[...next.contacts,...pendingTeamContacts.values()].some(row=>row.id!==id&&row.personnelNumber===number);
+      const duplicate=number&&[...next.contacts,...pendingTeamContacts.values(),...pendingAgreementContacts.values()].some(row=>row.id!==id&&row.personnelNumber===number);
       if(number===null||duplicate) {
         const error=$('#personnel-error');error.hidden=false;
         error.textContent=number===null?'Введите от 1 до 20 цифр.':'Этот табельный номер уже используется.';
         e.target.elements.personnelNumber.focus();return;
       }
       delete values.personnelNumber;
-      const previous=p||pendingTeamContacts.get(id)||{id};
+      const previous=p||pending.get(id)||{id};
       const entry=People.migrateMail({...previous,...values});
       if(!entry.middleName)delete entry.middleName;
       if(number)entry.personnelNumber=number;else delete entry.personnelNumber;
       if(staged){
-        pendingTeamContacts.set(id,entry);
+        pending.set(id,entry);
         refreshContactPickers();
         selectSavedContact(id);
         return;

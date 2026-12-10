@@ -64,7 +64,7 @@
   const stagesStrip = (className = '') => `<div class="stage-strip ${className}">${entries.map(([id,label]) => `<button type="button" class="${id}" data-stage="${id}" data-filter-stage="${id}"><i></i>${label}</button>`).join('')}</div>`;
   const list = (tasks, line = () => '', ctx=dateContext()) => tasks.length ? tasks.map(t => `<article class="line"><div>${open(t)}${taskFacts(t,ctx)}${line(t)}</div>${badge(t.stage)}</article>`).join('') : empty();
   const assignmentList=(rows,{today},peopleNames)=>rows.length?`<ul class="assignment-list" role="list">${rows.map(([t,a])=>{
-    const i=assignments(t).findIndex(row=>row===a||(!Object.hasOwn(t,'assignments')&&row.kind===a.kind));
+    const i=assignments(t).findIndex(row=>row===a||(a.stageId?row.stageId===a.stageId&&row.person===a.person:!row.stageId&&!Object.hasOwn(t,'assignments')&&row.kind===a.kind));
     return `<li data-task-key="${esc(t.id)}" data-hover-assignment="${i+1}"><strong>${esc(assignmentLabel(a))}</strong>${assignmentFacts(a,today,peopleNames?.get(a.person))}<div class="assignment-parent">Задача: ${open(t)}</div></li>`;
   }).join('')}</ul>`:empty('Нет поручений в этой выборке.');
 
@@ -99,7 +99,16 @@
       const node=t=>`<div class="map-node">${badge(t.stage)}${open(t)}${taskFacts(t,ctx)}${assignmentSummary(t)}</div>`;
       const byId=new Map(all.map(t=>[t.id,t]));
       const meetingLinks=tasks.filter(t=>!t.deleted&&t.meetingOrigin&&byId.has(t.meetingOrigin.taskId)).map(t=>[byId.get(t.meetingOrigin.taskId),t]);
-      const protocols=meetingLinks.length?`<section class="panel map-paper" aria-label="Поручения по протоколам встреч">${heading('Поручения по протоколам встреч','Связь с исходной встречей не блокирует работу')}${meetingLinks.map(([p,t])=>`<div class="map-row" data-meeting-link="${esc(t.id)}">${node(p)}<span class="map-edge">→<small>Из протокола</small></span><div class="map-node">${badge(t.stage)}${open(t)}<p>${esc(t.meetingOrigin.text)}</p>${assignmentSummary(t)}</div></div>`).join('')}</section>`:'';
+      const names=new Map(ctx.people.map(p=>[p.id,p.name])), W=TaskModel.work;
+      const stageList=(t,label)=>{
+        const agreements=new Map(TaskModel.followupAgreements(t).map(a=>[a.id,a]));
+        const items=W.items(t).filter(s=>s.status!=='deleted');
+        return items.length?`<p><strong>${label}</strong></p><ol class="meeting-agreements">${items.map(s=>{
+          const a=agreements.get(s.id);
+          return `<li><span>${esc(s.title)}</span> ${badge(W.stageLane(t,s,ctx.today))}${a?` <small>${esc(a.people.map(id=>names.get(id)||id).join(', '))}</small>`:''}</li>`;
+        }).join('')}</ol>`:'';
+      };
+      const protocols=meetingLinks.length?`<section class="panel map-paper" aria-label="Поручения по протоколам встреч">${heading('Поручения по протоколам встреч','Связь с исходной встречей не блокирует работу')}${meetingLinks.map(([p,t])=>`<div class="map-row" data-meeting-link="${esc(t.id)}"><div class="map-node">${badge(p.stage)}${open(p)}${stageList(p,'Этапы встречи')}</div><span class="map-edge">→<small>Договорённости из протокола</small></span><div class="map-node">${badge(t.stage)}${open(t)}${stageList(t,'Этапы по итогам встречи')}${t.meetingOrigin.text?`<p>${esc(t.meetingOrigin.text)}</p>${assignmentSummary(t)}`:''}</div></div>`).join('')}</section>`:'';
       return `${TaskStageMap.render(ctx)}${protocols}<section class="panel map-paper">${heading('Зависимости задач','Клик по узлу открывает карточку')}<div class="map-labels"><span>СНАЧАЛА</span><span>ПОСЛЕ ЭТОГО</span></div>${edges.map(([p,t])=>`<div class="map-row">${node(p)}<button class="map-edge" data-drill="${esc(`edge|${p.id}|${t.id}`)}" aria-label="Разобрать зависимость"><svg viewBox="0 0 90 24" aria-hidden="true"><path d="M2 12H82 M74 4L82 12L74 20" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>${p.stage === 'done' ? 'разблокировано' : 'зависит'}</span></button>${node(t)}</div>`).join('') || empty('Добавьте зависимость в карточке задачи.')}</section><section class="panel">${heading('Без указанной зависимости')}${list(tasks.filter(t=>!t.depends&&!(t.deleted&&t.meetingOrigin)).slice(0,8),assignmentSummary,ctx)}</section>`;
     },
 
