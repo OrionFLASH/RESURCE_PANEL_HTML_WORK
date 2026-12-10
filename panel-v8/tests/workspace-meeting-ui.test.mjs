@@ -39,7 +39,7 @@ test('Meeting protocol survives reopening and removes the linked task from work 
   const detail=frame.locator('#utility');
   const dialog=frame.locator('#work-dialog');
   const closeStage=stage=>detail.locator(`[data-work-stage="${stage}"] [data-work-op=finish]`).click();
-  const openMeeting=()=>frame.locator('#surface .task-title[data-task="meeting-test"]').first().click();
+  const openMeeting=()=>frame.locator('#surface .task-title[data-task="meeting-test"]').first().press('Enter');
   await openMeeting();
   await closeStage(first.id);
   assert.equal(await dialog.locator('.meeting-protocol').count(),0);

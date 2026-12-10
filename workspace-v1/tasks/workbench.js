@@ -292,7 +292,12 @@
       const surface=$('#surface'), scroll=view==='timeline'?T.captureScroll(surface):null;
       const backlog=surface.querySelector('[data-timeline-backlog]')?.open;
       const weekStep=document.activeElement?.closest('.calendar-week-pager [data-calendar-step]')?.dataset.calendarStep;
+      const laneScroll=board?new Map([...surface.querySelectorAll('.lane-cards')].map(list=>[list.closest('.lane').dataset.stage,list.scrollTop])):null;
       surface.innerHTML=V.render(view,context);
+      if(board){
+        for(const list of surface.querySelectorAll('.lane-cards'))list.scrollTop=laneScroll.get(list.closest('.lane').dataset.stage)||0;
+        paintBoardSelection();
+      }else delete ui.boardSelection;
       if(view==='calendar') {
         K.mountMonth(surface);
         if(weekStep!==undefined) surface.querySelector(`.calendar-week-pager [data-calendar-step="${weekStep}"]`)?.focus({preventScroll:true});
@@ -441,6 +446,7 @@
         previewTask(e.data.id);
       }
       else if(command==='hide-hover') { hideHover(); boardFilters.close(false,{focus:false}); }
+      else if(command==='clear-card-selection') clearBoardSelection();
       else if(command==='close-board-filters') boardFilters.close(false,{focus:false});
       else if(command==='open-board-filters'&&view==='board'&&!$('#task-filters').open) boardFilters.open();
       else if(command==='leave'&&view==='editor') leaveEditor(e.data.destination,e.data.section,false,true);
@@ -511,7 +517,46 @@
     return moved;
   }
   const boardSurface=$('#surface');
-  let boardDrag, blockBoardClick=false, boardPreviewTimer;
+  let boardDrag, blockBoardClick=false;
+  function paintBoardSelection(reveal=false){
+    const selected=ui.boardSelection;
+    if(!selected)return;
+    const copies=[...$('#surface').querySelectorAll('.board .ticket')].filter(card=>card.dataset.taskKey===selected?.id);
+    if(!copies.length){clearBoardSelection();return;}
+    const active=copies.find(card=>card.closest('.lane').dataset.stage===selected.stage)||copies[0];
+    for(const card of copies){
+      card.dataset.cardSelection=card===active?'active':'related';
+      if(reveal&&card!==active){
+        const list=card.closest('.lane-cards'), box=list.getBoundingClientRect(), item=card.getBoundingClientRect();
+        if(item.top<box.top||item.bottom>box.bottom)list.scrollTop+=item.top-box.top-Math.max(2,(box.height-item.height)/2);
+      }
+    }
+    if(active&&!active.querySelector('.selection-preview'))active.querySelector('.task-title').insertAdjacentHTML('afterend','<button type="button" class="selection-preview">Просмотр</button>');
+  }
+  function clearBoardSelection(keepId){
+    if(!ui.boardSelection)return;
+    delete ui.boardSelection;
+    $('#surface').querySelectorAll('[data-card-selection]').forEach(card=>{delete card.dataset.cardSelection;card.querySelector('.selection-preview')?.remove();});
+    $('#surface').querySelectorAll('[data-selection-extra]').forEach(extra=>{if(extra.firstElementChild.dataset.taskKey!==keepId)extra.remove();});
+  }
+  function selectBoardCard(card){
+    const id=card.dataset.taskKey, stage=card.closest('.lane').dataset.stage;
+    if(ui.boardSelection?.id===id&&ui.boardSelection.stage===stage)return;
+    clearBoardSelection(id);
+    ui.boardSelection={id,stage};
+    const lanes=W.lanes(get(id),W.dateKey(new Date()));
+    const missing=[...$('#surface').querySelectorAll('.board .lane')].filter(lane=>lanes.includes(lane.dataset.stage)&&![...lane.querySelectorAll('.ticket')].some(card=>card.dataset.taskKey===id));
+    if(missing.length){
+      // Only append the missing copies: replacing the clicked card would break double-click editing.
+      const template=document.createElement('template');
+      template.innerHTML=V.render('board',makeContext(boardFilters.filter(searchVisible())));
+      for(const lane of missing){
+        const extra=template.content.querySelector(`.lane[data-stage="${lane.dataset.stage}"] [data-selection-extra]`);
+        if(extra)lane.querySelector('.lane-cards').append(extra);
+      }
+    }
+    hideHover();paintBoardSelection(true);
+  }
   const boardCardAt=node=>{
     if(view!=='board'||node.closest('a,select,input,textarea,summary,label,button:not(.task-title)'))return null;
     return node.closest('.board .ticket');
@@ -522,7 +567,6 @@
   boardSurface.addEventListener('dblclick',e=>{
     const card=boardCardAt(e.target);
     if(e.button!==0||blockBoardClick||!card)return;
-    clearTimeout(boardPreviewTimer);
     e.preventDefault();
     openTask(card.dataset.taskKey);
   });
@@ -538,7 +582,7 @@
     if(view!=='board'||!d.card.isConnected){endBoardDrag();return;}
     if(!d.ghost){
       if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<6)return;
-      clearTimeout(boardPreviewTimer);hideHover();boardSurface.setPointerCapture(e.pointerId);
+      hideHover();boardSurface.setPointerCapture(e.pointerId);
       d.card.classList.add('ticket-dragging');
       d.ghost=document.createElement('div');d.ghost.className='ticket-drag-ghost';
       d.ghost.textContent=d.card.querySelector('.task-title').textContent;document.body.append(d.ghost);
@@ -562,8 +606,14 @@
   document.addEventListener('pointercancel',endBoardDrag);
   boardSurface.addEventListener('lostpointercapture',endBoardDrag);
   window.addEventListener('blur',endBoardDrag);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape')endBoardDrag();});
-  document.addEventListener('click',e=>{if(blockBoardClick){e.preventDefault();e.stopImmediatePropagation();}},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){endBoardDrag();clearBoardSelection();}});
+  document.addEventListener('click',e=>{
+    if(blockBoardClick){e.preventDefault();e.stopImmediatePropagation();return;}
+    if(view!=='board'||e.detail===0)return;
+    const card=boardCardAt(e.target);
+    if(card){selectBoardCard(card);return;}
+    if(!e.target.closest('.board .ticket'))clearBoardSelection();
+  },true);
   const editorIcons={
     add:'M12 5v14M5 12h14',
     personAdd:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M20 8v6m-3-3h6M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
@@ -1419,16 +1469,10 @@
       const root=b.closest('[data-stat-view]'); delete statisticFilters[root.dataset.statView];
       renderStatistics(root); root.querySelector('[data-stat-reset]').focus({preventScroll:true});
     }
+    else if(b.classList.contains('selection-preview'))previewTask(b.closest('.ticket').dataset.taskKey);
     else if(d.task) {
       const card=boardCardAt(b);
-      if(card&&e.detail>0) {
-        clearTimeout(boardPreviewTimer);
-        // Give the second click time to arrive before the modal intercepts it.
-        if(e.detail===1)boardPreviewTimer=setTimeout(()=>{
-          if(view==='board'&&card.isConnected&&!document.querySelector('dialog[open]'))previewTask(d.task);
-        },750);
-        return;
-      }
+      if(card&&e.detail>0)return;
       if(b.closest('#calendar-day-tasks')) $('#utility').close();
       previewTask(d.task);
     }

@@ -144,7 +144,8 @@
     if(changed) requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
   }
   frame.addEventListener('load',sync);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&area==='tasks') post({command:'hide-hover'});},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&area==='tasks'){post({command:'hide-hover'});post({command:'clear-card-selection'});}},true);
+  document.addEventListener('click',()=>{if(area==='tasks')post({command:'clear-card-selection'});},true);
   window.addEventListener('message',e=>{
     if(e.source!==frame.contentWindow||e.data?.channel!==channel) return;
     if(typeof e.data.editorDraft==='boolean') {

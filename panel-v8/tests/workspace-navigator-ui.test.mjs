@@ -254,7 +254,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await task.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
   await page.waitForFunction(title=>NavigatorStore.state.data.tasks.tasks.find(t=>t.title===title)?.workStages?.some(s=>s.description?.includes('Отметить расхождения')),reminderTitle);
   await page.reload();
-  await task.getByRole('button',{name:reminderTitle,exact:true}).click();
+  await task.getByRole('button',{name:reminderTitle,exact:true}).press('Enter');
   const detail=task.locator('#utility');
   await detail.getByText('Отметить расхождения.',{exact:false}).waitFor();
   assert.ok(await detail.evaluate(node=>node.getBoundingClientRect().width>800));
@@ -433,8 +433,10 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await linksPage.unroute('**/__navigator/state');
   assert.deepEqual(await linksPage.evaluate(()=>NavigatorStore.get('link-clicks')),{frequent:8,occasional:2});
   await linksPage.locator('#navigator-server-toggle').click();
+  const linksImport=linksDialog.locator('#navigator-server-import:enabled');
+  await linksImport.waitFor();
   linksPage.once('dialog',d=>d.accept());
-  await Promise.all([linksPage.waitForEvent('load'),linksDialog.locator('#navigator-server-import').setInputFiles({
+  await Promise.all([linksPage.waitForEvent('load'),linksImport.setInputFiles({
     name:'emergency.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(linksEmergency))
   })]);
   assert.deepEqual(await linksPage.evaluate(()=>NavigatorStore.get('link-clicks')),{frequent:9,occasional:2});

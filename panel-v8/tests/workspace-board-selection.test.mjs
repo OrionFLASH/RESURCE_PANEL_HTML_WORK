@@ -1,0 +1,72 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
+import {chromium,webkit} from 'playwright';
+import M from '../../workspace-v1/tasks/model.js';
+
+test('Kanban selects matching cards and scrolls the other columns independently', {timeout:30000}, async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'navigator-board-selection-'));
+  const server=spawn(process.execPath,[fileURLToPath(new URL('../../workspace-v1/server.cjs',import.meta.url)),'0'],{env:{...process.env,NAVIGATOR_DATA_DIR:dir},stdio:['ignore','pipe','inherit']});
+  const closed=once(server,'close');
+  t.after(async()=>{server.kill();await closed;await rm(dir,{recursive:true,force:true});});
+  const lines=createInterface({input:server.stdout});
+  const [line]=await Promise.race([once(lines,'line'),closed.then(()=>{throw Error('Server exited before OPEN');})]);
+  const origin=line.match(/^OPEN (http:\/\/127\.0\.0\.1:\d+\/)$/)[1];
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch(process.env.PLAYWRIGHT_BROWSERS_PATH?{}:{channel:'chrome'});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1440,height:950}});
+  page.setDefaultTimeout(4500);
+  await page.route(/^https?:\/\//,route=>route.request().url().startsWith(origin)?route.continue():route.abort());
+  const now=Date.now()-10000;
+  const filler=(lane,count)=>Array.from({length:count},(_,i)=>M.task({id:`${lane}-${i}`,title:`Task ${lane} ${i}`,stage:lane},now));
+  const shared=M.task({id:'selected-card',title:'Shared task'},now);
+  for(const [i,lane] of ['active','waiting','inbox'].entries()){
+    const stage=M.work.add(shared,`Step ${lane}`,lane==='inbox'?now+86400000:undefined);
+    if(lane!=='inbox'){M.work.action([shared],shared,stage.id,'start',now+i*1000);if(lane==='waiting')M.work.action([shared],shared,stage.id,'pause',now+2000);}
+  }
+  const state={version:1,sample:false,contacts:[],tasks:[...filler('waiting',16),...filler('inbox',7),shared,...filler('active',10)]};
+  await page.goto(origin);
+  await page.evaluate(async state=>{NavigatorStore.save('tasks',state);await NavigatorStore.flush();},state);
+  await page.goto(origin+'?qa=selection#tasks');
+  const frame=page.frameLocator('#tasks-pane');
+  const card=lane=>frame.locator(`.lane[data-stage=${lane}] [data-task-key=selected-card]`);
+  const selection=frame.locator('[data-card-selection]');
+  const title=card('active').locator('.task-title');
+  await title.click();
+  assert.equal(await card('active').getAttribute('data-card-selection'),'active');
+  assert.equal(await card('waiting').getAttribute('data-card-selection'),'related');
+  assert.equal(await card('inbox').getAttribute('data-card-selection'),'related');
+  for(const lane of ['waiting','inbox']){
+    await card(lane).evaluate(el=>{
+      const list=el.closest('.lane-cards'), box=list.getBoundingClientRect(), card=el.getBoundingClientRect();
+      if(!(list.scrollTop>0&&card.top>=box.top-2&&card.top<box.bottom-20))throw Error(`Card is clipped: ${JSON.stringify({top:card.top,boxTop:box.top,bottom:box.bottom,scroll:list.scrollTop})}`);
+    });
+  }
+  await card('waiting').locator('.task-title').click();
+  assert.equal(await card('waiting').getAttribute('data-card-selection'),'active');
+  await page.keyboard.press('Escape');
+  assert.equal(await selection.count(),0);
+  await card('active').locator('.ticket-meta').click();
+  assert.equal(await card('active').getAttribute('data-card-selection'),'active');
+  await frame.locator('.lane[data-stage=active] h2').click();
+  assert.equal(await selection.count(),0);
+  await title.click();
+  await page.locator('#tasks-nav > summary').click();
+  await selection.first().waitFor({state:'detached'});
+  await title.click();
+  await card('active').getByRole('button',{name:'Просмотр',exact:true}).click();
+  await frame.locator('#utility[open]').waitFor();
+  await page.keyboard.press('Escape');
+  await title.press('Enter');
+  await frame.locator('#utility[open]').waitFor();
+  await page.keyboard.press('Escape');
+  await title.dblclick();
+  await frame.locator('#task-form [name=title]').waitFor();
+  assert.equal(await frame.locator('#task-form [name=title]').inputValue(),'Shared task');
+});

@@ -84,7 +84,9 @@
         const set=tasks.filter(t=>TaskModel.work.lanes(t,ctx.today).includes(id)), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||(id==='inbox'?'new':'manual');
         if(orders[order]) set.sort(orders[order]);
         const chunk=set.slice(0,limit);
-        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span>${id==='inbox'?'<button type="button" data-add-stage="inbox" aria-label="Создать задачу во входящих">+</button>':''}</div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select>${chunk.map(t=>card(t,id==='ready'?{...cardContext,startDelay:TaskModel.work.startDelay(t,ctx.today)}:cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id),id,ctx.people))).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}</section>`;
+        const selected=set.slice(limit).find(t=>t.id===ui.boardSelection?.id);
+        const ticket=t=>card(t,id==='ready'?{...cardContext,startDelay:TaskModel.work.startDelay(t,ctx.today)}:cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id),id,ctx.people));
+        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span>${id==='inbox'?'<button type="button" data-add-stage="inbox" aria-label="Создать задачу во входящих">+</button>':''}</div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select><div class="lane-cards">${chunk.map(ticket).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}${selected?`<div data-selection-extra>${ticket(selected)}</div>`:''}</div></section>`;
       }).join('')}</div>`;
     },
 
