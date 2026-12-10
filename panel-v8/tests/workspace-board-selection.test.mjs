@@ -35,6 +35,17 @@ test('Kanban selects matching cards and scrolls the other columns independently'
   await page.evaluate(async state=>{NavigatorStore.save('tasks',state);await NavigatorStore.flush();},state);
   await page.goto(origin+'?qa=selection#tasks');
   const frame=page.frameLocator('#tasks-pane');
+  for(const height of [950,710]){
+    await page.setViewportSize({width:1440,height});
+    await frame.locator('.board').evaluate(board=>{
+      const gap=document.documentElement.clientHeight-board.getBoundingClientRect().bottom;
+      if(gap<0||gap>8)throw Error(`Kanban bottom gap: ${gap}px; ${[board,board.parentElement,board.closest('main')].map(el=>`${el.clientWidth}×${el.clientHeight}/${getComputedStyle(el).display}`).join(', ')}; viewport ${innerWidth}×${innerHeight}`);
+      for(const lane of board.children){
+        if(Math.abs(lane.getBoundingClientRect().bottom-board.getBoundingClientRect().bottom)>1)throw Error('Lane does not reach the bottom');
+      }
+    });
+  }
+  await page.setViewportSize({width:1440,height:950});
   const card=lane=>frame.locator(`.lane[data-stage=${lane}] [data-task-key=selected-card]`);
   const selection=frame.locator('[data-card-selection]');
   const title=card('active').locator('.task-title');
