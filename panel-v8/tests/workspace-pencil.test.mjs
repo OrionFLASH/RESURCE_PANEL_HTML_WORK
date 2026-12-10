@@ -1,11 +1,57 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {execFileSync} from 'node:child_process';
-const {chromium,webkit}=createRequire(import.meta.url)('../../node_modules/playwright');
+import {execFileSync,spawn} from 'node:child_process';
+import {cp,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
+const {chromium,webkit}=createRequire(import.meta.url)('playwright');
+const launch=()=>process.env.WORKSPACE_WEBKIT?webkit.launch():chromium.launch(process.env.PLAYWRIGHT_BROWSERS_PATH?{}:{channel:'chrome'});
 
-test('Pencil collects an annotated local screenshot from a task dialog and exports ZIP',async()=>{
-  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+test('Pencil stays at the bottom of the left rail outside the workspace',async()=>{
+  const browser=await launch();
+  try{
+    const page=await browser.newPage({viewport:{width:1280,height:900}});
+    await page.addInitScript(()=>Object.defineProperty(navigator,'mediaDevices',{value:undefined}));
+    page.setDefaultTimeout(5000);
+    await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href,{waitUntil:'commit'});
+    for(const viewport of [{width:1280,height:900},{width:460,height:650}]){
+      await page.setViewportSize(viewport);
+      await page.locator('#bug-pencil').evaluate(button=>{
+        const rail=button.closest('#section-rail');
+        assertGeometry(rail,button);
+        function assertGeometry(rail,button){
+          if(!rail)throw Error('Pencil is outside the left rail');
+          const box=rail.getBoundingClientRect(), panel=button.parentElement.getBoundingClientRect();
+          if(panel.width===0||panel.right>box.right||panel.bottom>box.bottom||box.bottom-panel.bottom>12)throw Error('Pencil is not docked at the rail bottom');
+        }
+      });
+    }
+    await page.locator('#bug-pencil').click();
+    await page.locator('#bug-editor').waitFor();
+    await page.locator('#bug-minimize').click();
+    await page.locator('#section-rail #bug-pencil').click();
+    await page.locator('#bug-editor').waitFor();
+    await page.locator('#bug-cancel').click();
+    await page.locator('#section-rail #bug-open').click();
+    await page.locator('#bug-list').waitFor();
+  }finally{await browser.close();}
+});
+
+test('Pencil collects an annotated local screenshot from a task dialog and exports ZIP',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'navigator-pencil-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await cp(fileURLToPath(new URL('../../workspace-v1/',import.meta.url)),dir,{recursive:true,filter:source=>!['navigator-data','.navigator-data'].includes(source.split(/[/\\]/).at(-1))});
+  const server=spawn(process.execPath,[join(dir,'server.cjs'),'0'],{stdio:['ignore','pipe','inherit']});
+  const closed=once(server,'close');
+  t.after(async()=>{server.kill();await closed;});
+  const lines=createInterface({input:server.stdout});
+  const [line]=await Promise.race([once(lines,'line'),closed.then(()=>{throw Error('Server exited before OPEN');})]);
+  const origin=line.match(/^OPEN (http:\/\/127\.0\.0\.1:\d+\/)$/)[1];
+  const browser=await launch();
   try {
     const page=await browser.newPage({acceptDownloads:true,viewport:{width:1280,height:900}});
     page.setDefaultTimeout(5000);
@@ -13,13 +59,14 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
     page.on('pageerror',e=>errors.push(e.message));
     // Force the manual fallback; no OS picker or capture of personal windows in tests.
     await page.addInitScript(()=>Object.defineProperty(navigator,'mediaDevices',{value:undefined}));
-    await page.goto(new URL('../../workspace-v1/index.html',import.meta.url).href);
+    await page.route(/^https?:\/\//,route=>route.request().url().startsWith(origin)?route.continue():route.abort());
+    await page.goto(origin);
     await page.locator('#bug-pencil').click();
     await page.locator('#bug-editor').waitFor();
     assert.match(await page.locator('#bug-context').textContent(),/Ссылки/);
     await page.locator('#bug-cancel').click();
     await page.getByRole('button',{name:'Оформление',exact:true}).click();
-    await page.locator('#bug-pencil').click();
+    await page.keyboard.press('Alt+Shift+KeyB');
     await page.locator('#bug-editor').waitFor();
     assert.match(await page.locator('#bug-context').textContent(),/Ссылки.*Меню «Рельефа»/);
     await page.locator('#bug-cancel').click();
@@ -41,6 +88,7 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
     await app.getByRole('heading',{name:'Новая задача',exact:true}).waitFor();
     page.once('dialog',d=>d.accept());
     await app.getByRole('button',{name:'Назад без сохранения'}).click();
+    await page.evaluate(()=>NavigatorStore.flush());
     await page.reload();
     await page.locator('#bug-open').click();
     await page.getByText('1. Проверить выделенную область',{exact:true}).waitFor();
@@ -52,7 +100,7 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
     assert.equal(result.window.title,'Новая задача');
     assert.equal(result.marks[0].comment,'Проверить выделенную область');
     assert.equal(result.png,'89504e470d0a1a0a');
-    const metadata=execFileSync('/usr/bin/unzip',['-p',await download.path(),'reports/001/metadata.json'],{encoding:'utf8'});
+    const metadata=execFileSync('python3',['-c',"import sys,zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read('reports/001/metadata.json'))",await download.path()],{encoding:'utf8'});
     assert.doesNotMatch(metadata,/PRIVATE_QA_TASK/);
     assert.ok(result.names.includes('session.json'));
     assert.match(download.suggestedFilename(),/^Relief-bug-reports-.*\.zip$/);

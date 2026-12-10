@@ -31,82 +31,19 @@ document.body.append(host);
 const toolbar=document.createElement('div');
 toolbar.id='bug-float';
 toolbar.dataset.bugUi='true';
-toolbar.setAttribute('popover','manual');
+
 toolbar.setAttribute('role','group');
 toolbar.setAttribute('aria-label','Замечания и захват экрана');
 toolbar.innerHTML=`
-<button id="bug-grip" type="button" aria-label="Переместить панель замечаний" title="Перетащите панель или используйте стрелки"><span aria-hidden="true">⠿</span></button>
+
 <button id="bug-pencil" type="button" aria-keyshortcuts="Alt+Shift+B" aria-label="Добавить замечание для ИИ" title="Карандаш: добавить замечание (Alt+Shift+B)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/></svg></button>
 <button id="bug-shot" type="button" aria-label="Снять и добавить скриншот" title="Снять и добавить скриншот" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
 <button id="bug-open" type="button" aria-label="Открыть замечания для ИИ" title="Замечания и выгрузка пакета"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2-3h9v16H3zM3 7V4h7l2 3"/></svg><span id="bug-count">0</span></button>
 <button id="bug-float-stop" type="button" aria-label="Остановить захват" title="Остановить захват" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>`;
-host.append(toolbar);
-const modalStack=[];
-let captureHidden=false,position=null,drag=null,layerQueued=false,raiseLayer=false;
-function placeToolbar(){
- if(!position)return;
- const {offsetWidth,offsetHeight}=toolbar;
- if(!offsetWidth||!offsetHeight)return;
- toolbar.style.left=Math.max(6,Math.min(innerWidth-offsetWidth-6,position.x))+'px';
- toolbar.style.top=Math.max(6,Math.min(innerHeight-offsetHeight-6,position.y))+'px';
- toolbar.style.right=toolbar.style.bottom='auto';
-}
-function syncLayer(){
- const target=modalStack.filter(el=>el.isConnected&&el.matches(':modal')).at(-1)||
-  [...document.querySelectorAll('dialog:modal')].at(-1)||host;
- if(toolbar.parentElement!==target){
-  if(toolbar.matches(':popover-open'))toolbar.hidePopover();
-  target.append(toolbar);
- }
- if(captureHidden||raiseLayer){
-  if(toolbar.matches(':popover-open'))toolbar.hidePopover();
- }
- raiseLayer=false;
- if(!captureHidden&&!toolbar.matches(':popover-open'))toolbar.showPopover();
- placeToolbar();
-}
-function scheduleLayer(){
- if(layerQueued)return;
- layerQueued=true;queueMicrotask(()=>{layerQueued=false;syncLayer();});
-}
-document.addEventListener('beforetoggle',event=>{
- if(!(event.target instanceof HTMLDialogElement))return;
- const index=modalStack.indexOf(event.target);
- if(index>=0)modalStack.splice(index,1);
- if(event.newState==='open')modalStack.push(event.target);
- scheduleLayer();
-},true);
-document.addEventListener('toggle',event=>{
- if(event.target===toolbar||event.newState!=='open'||!event.target.matches?.(':popover-open'))return;
- raiseLayer=true;scheduleLayer();
-},true);
-new MutationObserver(records=>{
- if(records.some(r=>r.target instanceof HTMLDialogElement||
-  [...r.removedNodes].some(node=>node===toolbar.parentElement||node.contains?.(toolbar))))scheduleLayer();
-}).observe(document.body,{attributes:true,attributeFilter:['open'],childList:true,subtree:true});
-const grip=$('bug-grip');
-grip.addEventListener('pointerdown',event=>{
- if(event.button!==0||drag)return;
- const rect=toolbar.getBoundingClientRect();
- drag={id:event.pointerId,x:event.clientX-rect.x,y:event.clientY-rect.y};
- grip.setPointerCapture(event.pointerId);
-});
-grip.addEventListener('pointermove',event=>{
- if(drag?.id!==event.pointerId)return;
- position={x:event.clientX-drag.x,y:event.clientY-drag.y};
- placeToolbar();
-});
-for(const event of ['pointerup','pointercancel','lostpointercapture'])grip.addEventListener(event,()=>{drag=null;});
-grip.addEventListener('keydown',event=>{
- const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
- if(!delta)return;
- event.preventDefault();
- const rect=toolbar.getBoundingClientRect();
- position={x:rect.x+delta[0]*16,y:rect.y+delta[1]*16};
- placeToolbar();
-});
-root.addEventListener('resize',placeToolbar);
-syncLayer();
+const rail=$('section-rail');
+const links=document.createElement('div');links.className='section-rail-scroll';
+links.append(...rail.children);
+rail.append(links,toolbar);
 let reports=[],draft=null,activeShot=0,awaitingShot=false,storageOk=false,serverUnreadable=false,loaded=false,persistQueue=Promise.resolve(),stream=null,video=null,busy=false,imageBusy=false,imageRevision=0,statusTimer=null,previewRevision=0,replaceDecision=null;
 const now=()=>new Date().toISOString(),id=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
 function notify(text){$('bug-status').textContent=text;$('bug-status').hidden=false;clearTimeout(statusTimer);statusTimer=setTimeout(()=>$('bug-status').hidden=true,6000);}
@@ -115,7 +52,7 @@ function storageLabel(){
  if(server)return serverUnreadable?'Не удалось прочитать замечания на локальном сервере.':!storageOk?'Замечания только в памяти. Скачайте ZIP до закрытия вкладки.':server.label('reports');
  return storageOk?'Черновики сохранены в браузере.':'Хранилище недоступно или заполнено: замечания только в памяти. Скачайте ZIP до закрытия вкладки.';
 }
-function update(){ $('bug-count').textContent=String(reports.length);$('bug-open').setAttribute('aria-label','Замечания для ИИ: '+reports.length);$('bug-storage').textContent=storageLabel();$('bug-download').disabled=!reports.length||busy;$('bug-clear').disabled=!reports.length||busy;$('bug-stop').hidden=$('bug-float-stop').hidden=!stream;$('bug-shot').hidden=!awaitingShot;toolbar.toggleAttribute('data-draft',!!draft);$('bug-pencil').setAttribute('aria-label',draft?'Вернуться к замечанию':'Добавить замечание для ИИ');placeToolbar();document.querySelectorAll('#bug-items button').forEach(button=>button.disabled=busy||(!!draft&&button.hasAttribute('data-bug-edit'))); }
+function update(){ $('bug-count').textContent=String(reports.length);$('bug-open').setAttribute('aria-label','Замечания для ИИ: '+reports.length);$('bug-storage').textContent=storageLabel();$('bug-download').disabled=!reports.length||busy;$('bug-clear').disabled=!reports.length||busy;$('bug-stop').hidden=$('bug-float-stop').hidden=!stream;$('bug-shot').hidden=!awaitingShot;toolbar.toggleAttribute('data-draft',!!draft);$('bug-pencil').setAttribute('aria-label',draft?'Вернуться к замечанию':'Добавить замечание для ИИ');document.querySelectorAll('#bug-items button').forEach(button=>button.disabled=busy||(!!draft&&button.hasAttribute('data-bug-edit'))); }
 function dataURL(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});}
 const shotOf=()=>draft?.screenshots[activeShot];
 function decodeStoredShot(shot){
@@ -285,12 +222,12 @@ function minimize(add=false){
  rememberText();awaitingShot=add;
  $('bug-editor').close();
  if($('bug-list').open)$('bug-list').close();
- syncLayer();update();
+ update();
  $(add?'bug-shot':'bug-pencil').focus({preventScroll:true});
 }
 function discard(){
  ++imageRevision;draft=null;activeShot=0;awaitingShot=false;releasePreview();
- $('bug-editor').close();syncLayer();update();
+ $('bug-editor').close();update();
  if(reportOpener?.isConnected&&!reportOpener.matches('iframe'))reportOpener.focus({preventScroll:true});
  reportOpener=null;
 }
@@ -322,14 +259,14 @@ async function takeShot({append=false,replace=false}={}){
   else draft.screenshots[activeShot]=next;
  }
  const shot=shotOf();
- busy=true;awaitingShot=false;captureHidden=true;
- $('bug-editor').close();$('bug-list').close();syncLayer();update();
+ busy=true;awaitingShot=false;toolbar.style.visibility='hidden';
+ $('bug-editor').close();$('bug-list').close();update();
  try{
   const image=await capture();
   Object.assign(shot,{image,context,annotations:[],region:null,captureSource:stream?.getVideoTracks()[0]?.getSettings?.().displaySurface||'display',screenshotAt:now(),attachedAt:null,
    captureNote:'Снимок готов. Добавьте области, стрелки или номера и заполните комментарии к ним.'});
  }catch(error){shot.captureNote=captureError(error);}
- finally{busy=false;captureHidden=false;editor();syncLayer();}
+ finally{busy=false;toolbar.style.visibility='';editor();}
 }
 function confirmReplacement(remove=false){
  if(!(remove?shotOf().image:shotOf().annotations.length))return Promise.resolve(true);

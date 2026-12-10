@@ -3,16 +3,14 @@
 [data-bug-ui]{--line:var(--stroke,#8796a7);--ink:var(--type,#17243a);--mut:var(--sub,#59697e);--soft:var(--wash,#edf1f8);--bg:var(--paper,#fff);--g-t:var(--wash,#edf0fc);--g-ink:var(--accent,#435fc2);--red-ink:var(--bad,#a92336)}
 .bug-modal-pencil{display:inline-grid;place-items:center;margin-inline-start:auto;flex:none;min-width:32px}
 .bug-modal-pencil svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#bug-float{position:fixed;inset:auto max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) auto;margin:0;padding:2px;max-width:calc(100vw - 12px);border:1px solid var(--line,#b8c3d0);border-radius:24px;background:var(--surface,#fff);color:var(--ink,#17243a);box-shadow:0 4px 20px #102b5030;overflow:visible;z-index:2147483647}
-#bug-float:popover-open{display:flex;align-items:center;gap:2px}
-body[data-board-filters-open] #bug-float:not(#bug-editor #bug-float){visibility:hidden}
-#bug-editor>#bug-float{top:auto;bottom:max(14px,env(safe-area-inset-bottom))}
+#section-rail .section-rail-scroll{flex:1;min-height:0;min-width:0;overflow:auto;display:flex;flex-direction:column;gap:inherit}
+#section-rail .section-rail-scroll > *{flex-shrink:0}
+#bug-float{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:2px;margin:0;padding:2px;border-top:1px solid var(--line,#b8c3d0);color:var(--ink,#17243a)}
 #bug-float button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:30px;min-height:30px;padding:3px 4px;border:0;border-radius:19px;background:transparent;color:inherit}
 #bug-float button[hidden]{display:none}
 #bug-float button:hover,#bug-float button:focus-visible{background:var(--soft,#edf1f8)}
 #bug-float svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#bug-float #bug-grip{min-width:20px;color:var(--mut,#59697e);cursor:grab;touch-action:none;font-size:16px}
-#bug-grip:active{cursor:grabbing}
+
 #bug-float[data-draft] #bug-pencil{color:var(--g-ink,#435fc2);background:var(--g-t,#edf0fc)}
 #bug-float #bug-shot{background:var(--accent,#435fc2);color:#fff}
 #bug-count{font-size:11px;font-variant-numeric:tabular-nums}
