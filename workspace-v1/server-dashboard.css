@@ -7,7 +7,7 @@
 #navigator-storage-files { list-style:none; padding:0; display:grid; gap:4px; }
 #navigator-storage-files li { padding:4px 6px; border:1px solid var(--stroke); border-radius:5px; overflow-wrap:anywhere; }
 #navigator-storage-files small { display:block; color:var(--sub); }
-#navigator-server-dialog { box-sizing: border-box; width: min(1240px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid var(--stroke); border-radius: 12px; background: var(--paper); color: var(--type); padding: 16px; }
+#navigator-server-dialog { box-sizing: border-box; width: min(1580px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid var(--stroke); border-radius: 12px; background: var(--paper); color: var(--type); padding: 16px; }
 #navigator-server-dialog :is(h2,h3,p,pre,ul) { margin: 0; }
 #navigator-server-dialog h2 { margin-bottom: 12px; }
 .navigator-storage-layout { display: grid; gap: 12px; align-items: start; }
@@ -17,9 +17,14 @@
 .navigator-storage-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .navigator-storage-footer button { flex: none; }
 #navigator-server-import { max-width: 100%; }
+#navigator-server-dialog .navigator-storage-backups button.control { min-height: 32px; padding: 4px 8px; font-size: .83rem; }
 @media (min-width: 980px) {
   .navigator-storage-layout { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) minmax(0,1.12fr); }
   .navigator-storage-layout > section + section { border-inline-start: 1px solid var(--stroke); padding-inline-start: 12px; }
+}
+@media (min-width: 1360px) {
+  .navigator-storage-layout { grid-template-columns: minmax(0,1fr) minmax(0,1.35fr) minmax(0,2.25fr); }
+  #navigator-server-dialog .navigator-storage-backups button.control { white-space: nowrap; }
 }
 #navigator-server-dialog::backdrop { background: rgb(0 0 0 / .4); }
 #navigator-server-detail { white-space: pre-wrap; overflow-wrap: anywhere; }

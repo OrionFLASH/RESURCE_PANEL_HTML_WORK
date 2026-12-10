@@ -147,6 +147,13 @@ test('Navigator persists work, reports outage and exports pending edits without 
         fits:el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1,
         columns:new Set(Array.from(el.querySelectorAll('.navigator-storage-layout > section'),s=>s.getBoundingClientRect().left)).size})),
       {wide:true,fits:true,columns:3});
+      const actions=await dialog.locator('.navigator-storage-backups > .backup-actions').evaluate(bar=>{
+        const bounds=bar.getBoundingClientRect();
+        const buttons=[...bar.querySelectorAll('button')].map(button=>button.getBoundingClientRect());
+        return {count:buttons.length,rows:new Set(buttons.map(b=>Math.round(b.top))).size,
+          fits:buttons.every(b=>b.left>=bounds.left-1&&b.right<=bounds.right+1)};
+      });
+      assert.deepEqual(actions,{count:3,rows:1,fits:true},`${viewport.width}×${viewport.height}`);
     }
   }finally{release();await page.unroute('**/__navigator/state',intercept);}
   await dialog.locator('[data-storage-dataset=tasks][data-write-state=saved]').waitFor();
