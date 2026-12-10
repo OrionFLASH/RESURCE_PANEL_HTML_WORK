@@ -4,7 +4,7 @@
   const root=window, boot=root.NavigatorServerBoot, loc=root.location;
   const params=new URLSearchParams(loc.search);
   const demo=params.get('mode')==='demo'||params.get('demo')==='1'||/^#demo(?:-|$)/.test(loc.hash);
-  const keys=new Set(['tasks','notes','links','settings','reports','preferences']);
+  const keys=new Set(['tasks','notes','links','settings','reports','preferences','link-clicks']);
   const object=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
   const clone=value=>structuredClone(value);
   const stateOf=value=>{

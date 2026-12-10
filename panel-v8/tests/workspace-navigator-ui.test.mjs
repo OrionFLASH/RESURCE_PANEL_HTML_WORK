@@ -27,7 +27,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
     assert.ok(origin);return {child,closed,origin};
   }
   const first=await start();
-  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch({channel:'chrome'});
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch(process.env.PLAYWRIGHT_BROWSERS_PATH?{}:{channel:'chrome'});
   t.after(()=>browser.close());
   const page=await browser.newPage({acceptDownloads:true});
   page.setDefaultTimeout(7000);
@@ -393,4 +393,53 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await offline.goto(pathToFileURL(join(root,'index.html')).href+'?mode=demo#demo');
   assert.equal(await offline.evaluate(()=>NavigatorStore.active),false);
   assert.equal(await offline.locator('#navigator-server-toggle').isVisible(),false);
+  const linksPage=await browser.newPage({acceptDownloads:true});
+  linksPage.setDefaultTimeout(7000);
+  await linksPage.route(/^https?:\/\//,r=>new URL(r.request().url()).origin===first.origin?r.continue():r.abort());
+  await linksPage.goto(first.origin);
+  await linksPage.evaluate(async()=>{
+    localStorage.setItem('workspace-v1.catalog.rp_clicks',JSON.stringify({frequent:7,occasional:2,bad:-1}));
+    NavigatorStore.save('links',{sections:[{id:'prod',name:'PROM'}],links:[
+      {id:'occasional',section:'prod',title:'Occasional',url:'https://example.invalid/b',check:false},
+      {id:'frequent',section:'prod',title:'Frequent',url:'https://example.invalid/a',check:false}
+    ]});
+    await NavigatorStore.flush();
+  });
+  await linksPage.reload();
+  await linksPage.waitForFunction(()=>NavigatorStore.acknowledged('link-clicks')&&NavigatorStore.get('link-clicks')?.frequent===7);
+  const favorite=linksPage.locator('#dock [data-link-id="frequent"]');
+  assert.equal(await linksPage.locator('#dock [data-link-id]').first().getAttribute('data-link-id'),'frequent');
+  assert.deepEqual(await linksPage.evaluate(()=>NavigatorStore.get('link-clicks')),{frequent:7,occasional:2});
+  await favorite.evaluate(node=>node.click());
+  await linksPage.waitForFunction(()=>NavigatorStore.acknowledged('link-clicks')&&NavigatorStore.get('link-clicks').frequent===8);
+  const linksDialog=linksPage.locator('#navigator-server-dialog');
+  await linksPage.locator('#navigator-server-toggle').click();
+  await linksDialog.getByRole('button',{name:'Создать резервную копию',exact:true}).click();
+  await linksDialog.getByText('Снимок создан.',{exact:true}).waitFor();
+  const backupDownload=linksPage.waitForEvent('download');
+  await linksDialog.getByRole('button',{name:'Скачать',exact:true}).first().click();
+  assert.deepEqual(JSON.parse(await readFile(await (await backupDownload).path(),'utf8')).data['link-clicks'],{frequent:8,occasional:2});
+  await linksPage.keyboard.press('Escape');
+  await linksDialog.waitFor({state:'hidden'});
+  await linksPage.route('**/__navigator/state',route=>route.request().method()==='PUT'?route.abort():route.continue());
+  await favorite.evaluate(node=>node.click());
+  await linksPage.waitForFunction(()=>NavigatorStore.status().offline&&NavigatorStore.get('link-clicks').frequent===9);
+  await linksPage.locator('#navigator-server-toggle').click();
+  const emergencyDownload=linksPage.waitForEvent('download');
+  await linksDialog.getByRole('button',{name:'Скачать аварийный JSON',exact:true}).click();
+  const linksEmergency=JSON.parse(await readFile(await (await emergencyDownload).path(),'utf8'));
+  assert.deepEqual(linksEmergency.data['link-clicks'],{frequent:9,occasional:2});
+  await linksPage.reload();
+  await linksPage.unroute('**/__navigator/state');
+  assert.deepEqual(await linksPage.evaluate(()=>NavigatorStore.get('link-clicks')),{frequent:8,occasional:2});
+  await linksPage.locator('#navigator-server-toggle').click();
+  linksPage.once('dialog',d=>d.accept());
+  await Promise.all([linksPage.waitForEvent('load'),linksDialog.locator('#navigator-server-import').setInputFiles({
+    name:'emergency.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(linksEmergency))
+  })]);
+  assert.deepEqual(await linksPage.evaluate(()=>NavigatorStore.get('link-clicks')),{frequent:9,occasional:2});
+  await linksPage.locator('#resetUses').evaluate(node=>{node.click();node.click();});
+  await linksPage.waitForFunction(()=>NavigatorStore.acknowledged('link-clicks')&&Object.keys(NavigatorStore.get('link-clicks')).length===0);
+  await linksPage.reload();
+  assert.deepEqual(await linksPage.evaluate(()=>NavigatorStore.get('link-clicks')),{});
 });

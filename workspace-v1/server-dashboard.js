@@ -6,7 +6,7 @@
   const status=$('navigator-server-detail'), notice=$('navigator-server-notice');
   const versions=$('navigator-server-versions'), input=$('navigator-server-import');
   const store=window.NavigatorStore, active=Boolean(store?.active);
-  const fields={tasks:'Задачи и контакты',notes:'Памятки',links:'Каталог ссылок',settings:'Оформление',reports:'Замечания',preferences:'Настройки'};
+  const fields={tasks:'Задачи и контакты',notes:'Памятки',links:'Каталог ссылок',settings:'Оформление',reports:'Замечания',preferences:'Настройки','link-clicks':'Счётчики открытий ссылок'};
   const storageFiles=$('navigator-storage-files'), saveSummary=$('navigator-save-summary');
   const taskParts=['tasks-meta','contacts','tasks-active','tasks-closed','task-order'];
   const writeLabels={saved:'Сохранено',queued:'Ожидает записи',writing:'Записывается',error:'Не сохранено',empty:'Нет данных'};

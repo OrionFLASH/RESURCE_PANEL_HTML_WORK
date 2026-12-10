@@ -882,6 +882,31 @@
     }
   };
 
+  // The old sources are read only if the independent server record is absent.
+  // An empty server record is intentional (e.g. after reset), not a migration trigger.
+  var clicksDataset = "link-clicks";
+  function readClicks() {
+    if (!catalogServer) return cleanClicks(RP.store.get("rp_clicks", {}));
+    var counts = catalogServer.get(clicksDataset);
+    if (counts !== undefined) return counts;
+    var previous = catalogServer.get("preferences")?.rp_clicks;
+    if (previous == null) try {
+      previous = JSON.parse(window.localStorage.getItem("workspace-v1.catalog.rp_clicks"));
+    } catch (_) {}
+    counts = cleanClicks(previous);
+    if (previous && typeof previous === "object" && !Array.isArray(previous)) catalogServer.save(clicksDataset, counts);
+    return counts;
+  }
+  function cleanClicks(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter(function (entry) {
+      return Number.isSafeInteger(entry[1]) && entry[1] >= 0;
+    }));
+  }
+  function writeClicks(counts) {
+    return catalogServer ? catalogServer.save(clicksDataset, counts) : RP.store.set("rp_clicks", counts);
+  }
+
   // ---------- Проверка доступности (из mockups/_shared/probe.js) ----------
   // fetch(url, {mode:"no-cors"}): любой ответ = хост доступен; сетевая ошибка / таймаут = недоступен. Работает из file://.
   //   RP.probe.run(links, { onStart(id), onResult(id, res), onProgress(done, total), onDone(summary) })
@@ -1147,7 +1172,7 @@
     D.links.forEach(function (l) { S.byId[l.id] = l; if (!S.st[l.id] || S.st[l.id] === "local" || S.st[l.id] === "skip") S.st[l.id] = initialSt(l); });
     $("#subt").textContent = D.links.length + " рабочих ссылок · " + D.sections.length + " разделов";
     $("#cnt").textContent = D.links.length + " ссылок";
-    if (!S.clicks) { S.clicks = RP.store.get("rp_clicks", {}); if (!S.clicks || typeof S.clicks !== "object" || Array.isArray(S.clicks)) S.clicks = {}; }
+    if (!S.clicks) S.clicks = readClicks();
     if (!S.uses) S.uses = Object.assign({}, S.clicks);   // счётчики на экране растут сразу, порядок избранного — нет
     S.pick = null;
     buildMeets(); renderSum();
@@ -1357,12 +1382,11 @@
 
   // ---------- Клики по ссылкам ----------
   function bump(id) {
-    var c = RP.store.get("rp_clicks", {});
-    if (!c || typeof c !== "object" || Array.isArray(c)) c = {};
-    c[id] = (+c[id] || 0) + 1;
-    RP.store.set("rp_clicks", c);   // избранное пересчитается при следующем открытии
+    var c = readClicks();
+    var count = Math.min(Number.MAX_SAFE_INTEGER, (Object.hasOwn(c, id) ? c[id] : 0) + 1);
+    if (!writeClicks({...c, [id]:count})) return;
     // Счётчик на экране — сразу (вставляется перед кружком/кнопкой или в конец)
-    S.uses[id] = Math.max(+S.uses[id] || 0, c[id]);
+    S.uses[id] = count;
     $$('[data-link-id="' + id + '"]').forEach(function (e) {
       var u = $(".uc", e);
       if (u) { u.textContent = S.uses[id]; u.title = "Открывали: " + S.uses[id]; return; }
@@ -2430,7 +2454,10 @@
         t = setTimeout(disarm, 3000); return;
       }
       disarm();
-      RP.store.set("rp_clicks", {}); S.clicks = {}; S.uses = {};
+      if (!writeClicks({})) {
+        RP.toast("Не удалось сбросить счётчики", "alert"); return;
+      }
+      S.clicks = {}; S.uses = {};
       $$(".uc").forEach(function (u) { u.remove(); });
       S.pick = null; syncFav();
       RP.toast("Счётчики открытий сброшены", "check");

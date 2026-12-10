@@ -20,7 +20,7 @@ const installationPath = path.join(dataDir, 'installation.json');
 const runtimePath = path.join(dataDir, 'runtime.json');
 const staticFiles = new Set(require('./server-support/static.json'));
 const mime = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'};
-const keys = new Set(['tasks', 'notes', 'links', 'settings', 'reports', 'preferences']);
+const keys = new Set(['tasks', 'notes', 'links', 'settings', 'reports', 'preferences', 'link-clicks']);
 const taskParts = ['tasks-active', 'tasks-closed', 'task-order'];
 const partKeys = new Set([...keys].filter(key => key !== 'tasks').concat('tasks-meta', 'contacts', taskParts));
 const backupId = /^\d{4}(?:-\d{2}){2}T\d{9}Z-[a-f0-9]{16}$/;
@@ -50,7 +50,8 @@ const now = () => new Date().toISOString();
 
 function validData(data) {
   if (!object(data) || !Object.entries(data).every(([key, value]) => keys.has(key) &&
-    (key === 'reports' ? Array.isArray(value) : object(value)))) return false;
+    (key === 'reports' ? Array.isArray(value) : object(value)) &&
+    (key !== 'link-clicks' || Object.values(value).every(revision)))) return false;
   return validValue(data, 0);
 }
 

@@ -36,7 +36,7 @@ INSTALLATION_PATH = DATA_DIR / 'installation.json'
 RUNTIME_PATH = DATA_DIR / 'runtime.json'
 STATIC = frozenset(json.loads((ROOT / 'server-support' / 'static.json').read_text('utf-8')))
 MIME = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
-DATASETS = frozenset(('tasks', 'notes', 'links', 'settings', 'reports', 'preferences'))
+DATASETS = frozenset(('tasks', 'notes', 'links', 'settings', 'reports', 'preferences', 'link-clicks'))
 BASIC_PARTS = DATASETS - {'tasks'}
 TASK_PARTS = frozenset(('tasks-active', 'tasks-closed', 'task-order'))
 PART_KEYS = BASIC_PARTS | TASK_PARTS | {'tasks-meta', 'contacts'}
@@ -67,6 +67,7 @@ def revision(value):
 def valid_data(data):
     if not isinstance(data, dict) or not all(
         key in DATASETS and isinstance(value, list if key == 'reports' else dict)
+        and (key != 'link-clicks' or all(revision(count) for count in value.values()))
         for key, value in data.items()
     ):
         return False
