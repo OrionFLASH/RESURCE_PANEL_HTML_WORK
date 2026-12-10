@@ -133,8 +133,7 @@
       ${editable?'<p class="work-hint">План начала определяет готовность этапа. Таймер запускается кнопкой «В работу».</p>':''}
       <div class="work-stage-list">${all.map(stageRow).join('')}</div>
       ${t.deleted||archiveOnly?'':`<div class="work-actions">${begin?'':control('add',compact)}${saved&&W.canResetTask(t)?control('reset-task',compact):''}</div>`}</div>`;
-    const membership=folders.length>1?`<div class="work-lanes" aria-label="Колонки задачи">${folders.map(key=>`<span data-work-lane="${key}"${key===lane?' aria-current="true"':''}>${TaskViews.badge(key)}</span>`).join('')}</div>`:'';
-    return deletedTask+membership+begin+(compact?`<details class="work-disclosure"${expanded||running||folders.length>1||(all.length>0&&(lane==='ready'||lane==='active'||projected&&lane!=='inbox'))?' open':''}><summary><span>Этапы работ</span> <small>· ${all.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
+    return deletedTask+begin+(compact?`<details class="work-disclosure"${expanded||running||folders.length>1||(all.length>0&&(lane==='ready'||lane==='active'||projected&&lane!=='inbox'))?' open':''}><summary><span>Этапы работ</span> <small>· ${all.length}${running&&lane!=='waiting'?' · идёт работа':''}</small></summary>${content}</details>`:content);
   }
   function active(tasks){
     const now=Date.now();

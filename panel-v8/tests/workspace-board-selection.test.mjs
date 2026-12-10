@@ -47,6 +47,45 @@ test('Kanban selects matching cards and scrolls the other columns independently'
   }
   await page.setViewportSize({width:1440,height:950});
   const card=lane=>frame.locator(`.lane[data-stage=${lane}] [data-task-key=selected-card]`);
+  await card('active').waitFor();
+  const stages=card('active').locator('.ticket-meta [data-work-lane]');
+  assert.deepEqual(await stages.evaluateAll(nodes=>nodes.map(el=>el.dataset.workLane)),['active','waiting','inbox']);
+  assert.equal(await card('active').locator('.work-lanes').count(),0);
+  const appearance=async()=>card('active').evaluate(ticket=>{
+    const meta=ticket.querySelector('.ticket-meta'), source=meta.querySelector('.task-source');
+    const tags=[...meta.querySelectorAll('[data-work-lane]')];
+    const root=ticket.closest('.board');
+    const lanes=[...root.querySelectorAll('.lane')];
+    return {
+      compact:tags.every(tag=>tag.getBoundingClientRect().right<=source.getBoundingClientRect().left&&tag.getBoundingClientRect().height<=source.getBoundingClientRect().height+1),
+      matches:tags.every(tag=>tag.querySelector('svg')?.innerHTML===root.querySelector(`.lane[data-stage=${tag.dataset.workLane}] .lane-title svg`)?.innerHTML),
+      shapes:lanes.map(lane=>lane.querySelector('.lane-title svg')?.innerHTML),
+      colors:lanes.map(lane=>getComputedStyle(lane).backgroundColor),
+      sheet:getComputedStyle(ticket).backgroundColor
+    };
+  });
+  const light=await appearance();
+  assert.ok(light.compact&&light.matches);
+  assert.equal(new Set(light.shapes).size,4);
+  assert.equal(new Set(light.colors).size,4);
+  assert.ok(!light.colors.includes(light.sheet));
+  const iframe=await page.locator('#tasks-pane').elementHandle();
+  const taskDocument=await iframe.contentFrame();
+  await taskDocument.evaluate(()=>document.documentElement.dataset.theme='dark');
+  const dark=await appearance();
+  assert.equal(new Set(dark.colors).size,4);
+  assert.notDeepEqual(dark.colors,light.colors);
+  await taskDocument.evaluate(()=>document.documentElement.dataset.theme='light');
+  for(const id of ['done','cancelled'])await frame.locator(`[data-board-lane=${id}]`).click();
+  const all=await appearance();
+  assert.equal(new Set(all.shapes).size,6);
+  assert.equal(new Set(all.colors).size,6);
+  for(const id of ['done','cancelled'])await frame.locator(`[data-board-lane=${id}]`).click();
+  await page.setViewportSize({width:460,height:700});
+  await card('active').locator('.ticket-meta').evaluate(meta=>{
+    if(meta.scrollWidth>meta.clientWidth+1)throw Error('Stage metadata overflows the card on a narrow board');
+  });
+  await page.setViewportSize({width:1440,height:950});
   const selection=frame.locator('[data-card-selection]');
   const title=card('active').locator('.task-title');
   await title.click();

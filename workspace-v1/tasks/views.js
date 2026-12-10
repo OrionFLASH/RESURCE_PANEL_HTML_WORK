@@ -17,6 +17,16 @@
     ['people','♙','Люди и поручения','Выберите человека и посмотрите, что он поручил, что ему отправлено и чего от него ждут.']
   ];
   const badge = stage => `<span class="badge ${stage}"><i></i>${stages[stage]}</span>`;
+  const stagePaths={
+    inbox:'M2 7l2-4h8l2 4v6H2z M2 8h4l1 2h2l1-2h4',
+    ready:'M3 4h10v10H3z M5 2v3m6-3v3M3 7h10 M7 10h2',
+    active:'M5 3l8 5-8 5z',
+    waiting:'M6 4v8m4-8v8',
+    done:'M3 8l3 3 7-7',
+    cancelled:'M4 4l8 8m0-8-8 8'
+  };
+  const stageIcon=id=>`<svg class="stage-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="${stagePaths[id]}"/></svg>`;
+  const ticketStages=(ids,current)=>ids.map(id=>`<span class="ticket-stage ${id}" data-work-lane="${id}"${id===current?' aria-current="true"':''}>${stageIcon(id)}${stages[id]}</span>`).join('');
   const open = (t, text = t.title) => `<button class="task-title" type="button" data-task="${esc(t.id)}">${esc(text)}</button>`;
 
   const empty = text => `<p class="empty">${text || 'Нет задач в этой выборке.'}</p>`;
@@ -25,7 +35,7 @@
   const defaultChannels=Object.fromEntries(TaskModel.channelEntries().map(row=>[row.id,row]));
   const channel=(t,ctx)=>Object.hasOwn(ctx?.channelMap??defaultChannels,t.source)?(ctx?.channelMap??defaultChannels)[t.source]:{name:'—',icon:'·'};
   const tint=row=>/^#[\da-f]{6}$/i.test(row.color)?` style="--source-color:${row.color}"`:'';
-  const source=(t,ctx)=>{const row=channel(t,ctx);return `<span class="task-source" data-source="${esc(t.source)}"${tint(row)}><span aria-hidden="true">${esc(row.icon)}</span> ${esc(row.name)}</span>`;};
+  const source=(t,ctx)=>{const row=channel(t,ctx);return `<span class="task-source" data-source="${esc(t.source)}" title="${esc(row.name)}"${tint(row)}><span aria-hidden="true">${esc(row.icon)}</span> ${esc(row.name)}</span>`;};
   function signals(t,{today,now}=dateContext()) {
     const closed=['done','cancelled'].includes(t.stage);
     const due=TaskModel.taskDue(t), delta=due?(Date.parse(due)-Date.parse(today))/DAY:null;
@@ -52,10 +62,14 @@
     const rest=rows.slice(3);
     return `<div class="ticket-assignments"><strong aria-label="Поручения: ${assignmentCount(rows)}">${assignmentCount(rows)}</strong>${list(rows.slice(0,3))}${rest.length?`<details><summary>Ещё поручений: ${rest.length}</summary>${list(rest)}</details>`:''}</div>`;
   }
-  const card=(t,ctx,actions='')=>{
+  const card=(t,ctx,actions='',lane='',folders=[])=>{
     const s=signals(t,ctx);
     const delay=ctx.startDelay||0, reminder=TaskModel.reminderDate(t);
-    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"${delay?` data-start-overdue="${delay}"`:''}><div class="ticket-meta"><span>${esc(t.project || 'Без проекта')}</span>${source(t,ctx)}${reminder&&!s.closed?`<span class="ticket-reminder" role="img" aria-label="Напоминание: ${short(reminder)}" title="Напоминание: ${short(reminder)}">${TaskModel.reminderIcon}</span>`:''}</div>${open(t)}${delay?`<div class="task-start-delay" title="Дата начала: ${short(t.startDate)}. Ни один этап не запущен.">Начало просрочено · ${delay} дн.</div>`:''}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t,ctx)}${t.priority!=='high'&&(ctx.priorityNames?.[t.priority]||!Object.hasOwn(TaskModel.priorities,t.priority))?`<span class="task-priority-label">${esc(ctx.priorities?.find(([id])=>id===t.priority)?.[1]||'')}</span>`:''}${dueMark(t,s)}${ageMark(s)}</div>${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}${actions}</article>`;
+    const project=esc(t.project||'Без проекта');
+    const reminderMark=reminder&&!s.closed?`<span class="ticket-reminder" role="img" aria-label="Напоминание: ${short(reminder)}" title="Напоминание: ${short(reminder)}">${TaskModel.reminderIcon}</span>`:'';
+    const channelMark=source(t,ctx);
+    const meta=lane?`<span class="ticket-project" title="${project}">${project}</span><div class="ticket-meta-end"><div class="ticket-stages" aria-label="Колонки задачи" role="group">${ticketStages(folders,lane)}</div><div class="ticket-origin">${channelMark}${reminderMark}</div></div>`:`<span>${project}</span>${channelMark}${reminderMark}`;
+    return `<article class="ticket" data-task-key="${esc(t.id)}" data-source="${t.source}" data-risk="${s.deadline}"${delay?` data-start-overdue="${delay}"`:''}><div class="ticket-meta">${meta}</div>${open(t)}${delay?`<div class="task-start-delay" title="Дата начала: ${short(t.startDate)}. Ни один этап не запущен.">Начало просрочено · ${delay} дн.</div>`:''}${t.next ? `<p>${esc(t.next)}</p>` : ''}<div class="ticket-signals">${high(t,ctx)}${t.priority!=='high'&&(ctx.priorityNames?.[t.priority]||!Object.hasOwn(TaskModel.priorities,t.priority))?`<span class="task-priority-label">${esc(ctx.priorities?.find(([id])=>id===t.priority)?.[1]||'')}</span>`:''}${dueMark(t,s)}${ageMark(s)}</div>${ctx.peopleNames?ticketAssignments(t,ctx):''}${t.files.length?`<footer><span>Вложений: ${t.files.length}</span></footer>`:''}${actions}</article>`;
   };
   const compact=(t,ctx)=>{
     const row=channel(t,ctx), s=signals(t,ctx), labels=[row.name,t.priority==='high'?(ctx?.priorities?.find(([id])=>id==='high')?.[1]||'срочная'):'',s.deadline==='overdue'?`просрочено ${s.late} дн.`:'',`возраст ${s.age} дн.`].filter(Boolean).join(' · ');
@@ -81,14 +95,15 @@
       const {tasks,ui}=ctx;
       const {sortOptions,orders}=WorkspaceBoardFilters;
       const cardContext={...ctx,peopleNames:new Map(ctx.people.map(p=>[p.id,p.name]))};
+      const membership=new Map(tasks.map(t=>[t,TaskModel.work.lanes(t,ctx.today,ctx.now)]));
       const lanes=entries.filter(([id])=>!['done','cancelled'].includes(id)||ui.shownLanes.has(id)||(id==='cancelled'&&ctx.filterCancelled));
       return `<div class="board">${lanes.map(([id,label])=>{
-        const set=tasks.filter(t=>TaskModel.work.lanes(t,ctx.today).includes(id)), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||(id==='inbox'?'new':'manual');
+        const set=tasks.filter(t=>membership.get(t).includes(id)), limit=ui.laneLimits?.[id] || 12, order=ui.laneSort?.[id]||(id==='inbox'?'new':'manual');
         if(orders[order]) set.sort(orders[order]);
         const chunk=set.slice(0,limit);
         const selected=set.slice(limit).find(t=>t.id===ui.boardSelection?.id);
-        const ticket=t=>card(t,id==='ready'?{...cardContext,startDelay:TaskModel.work.startDelay(t,ctx.today)}:cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id),id,ctx.people));
-        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title"><i></i><h2>${label}</h2><span>${set.length}</span>${id==='inbox'?'<button type="button" data-add-stage="inbox" aria-label="Создать задачу во входящих">+</button>':''}</div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select><div class="lane-cards">${chunk.map(ticket).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}${selected?`<div data-selection-extra>${ticket(selected)}</div>`:''}</div></section>`;
+        const ticket=t=>card(t,id==='ready'?{...cardContext,startDelay:TaskModel.work.startDelay(t,ctx.today)}:cardContext,ReliefWorkViews.panel(t,'board',ui.workOpen?.has(t.id),id,ctx.people),id,membership.get(t));
+        return `<section class="lane ${id}" data-stage="${id}"><div class="lane-title">${stageIcon(id)}<h2>${label}</h2><span>${set.length}</span>${id==='inbox'?'<button type="button" data-add-stage="inbox" aria-label="Создать задачу во входящих">+</button>':''}</div><select class="lane-sort" data-lane-sort="${id}" aria-label="Сортировка: ${label}">${Object.entries(sortOptions).map(([key,text])=>opt(key,text,order)).join('')}</select><div class="lane-cards">${chunk.map(ticket).join('')||empty('На этой стадии пока нет задач.')}${set.length>limit?`<button type="button" class="more-lane" data-more-lane="${id}">Показать ещё · осталось ${set.length-limit}</button>`:''}${selected?`<div data-selection-extra>${ticket(selected)}</div>`:''}</div></section>`;
       }).join('')}</div>`;
     },
 
