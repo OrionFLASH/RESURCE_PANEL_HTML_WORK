@@ -95,11 +95,14 @@
       const {tasks,all}=ctx;
       const edges = tasks.filter(t=>t.depends).map(t=>[all.find(x=>x.id===t.depends),t]).filter(([p])=>p);
       const node=t=>`<div class="map-node">${badge(t.stage)}${open(t)}${taskFacts(t,ctx)}${assignmentSummary(t)}</div>`;
-      return `${TaskStageMap.render(ctx)}<section class="panel map-paper">${heading('Зависимости задач','Клик по узлу открывает карточку')}<div class="map-labels"><span>СНАЧАЛА</span><span>ПОСЛЕ ЭТОГО</span></div>${edges.map(([p,t])=>`<div class="map-row">${node(p)}<button class="map-edge" data-drill="${esc(`edge|${p.id}|${t.id}`)}" aria-label="Разобрать зависимость"><svg viewBox="0 0 90 24" aria-hidden="true"><path d="M2 12H82 M74 4L82 12L74 20" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>${p.stage === 'done' ? 'разблокировано' : 'зависит'}</span></button>${node(t)}</div>`).join('') || empty('Добавьте зависимость в карточке задачи.')}</section><section class="panel">${heading('Без указанной зависимости')}${list(tasks.filter(t=>!t.depends).slice(0,8),assignmentSummary,ctx)}</section>`;
+      const byId=new Map(all.map(t=>[t.id,t]));
+      const meetingLinks=tasks.filter(t=>!t.deleted&&t.meetingOrigin&&byId.has(t.meetingOrigin.taskId)).map(t=>[byId.get(t.meetingOrigin.taskId),t]);
+      const protocols=meetingLinks.length?`<section class="panel map-paper" aria-label="Поручения по протоколам встреч">${heading('Поручения по протоколам встреч','Связь с исходной встречей не блокирует работу')}${meetingLinks.map(([p,t])=>`<div class="map-row" data-meeting-link="${esc(t.id)}">${node(p)}<span class="map-edge">→<small>Из протокола</small></span><div class="map-node">${badge(t.stage)}${open(t)}<p>${esc(t.meetingOrigin.text)}</p>${assignmentSummary(t)}</div></div>`).join('')}</section>`:'';
+      return `${TaskStageMap.render(ctx)}${protocols}<section class="panel map-paper">${heading('Зависимости задач','Клик по узлу открывает карточку')}<div class="map-labels"><span>СНАЧАЛА</span><span>ПОСЛЕ ЭТОГО</span></div>${edges.map(([p,t])=>`<div class="map-row">${node(p)}<button class="map-edge" data-drill="${esc(`edge|${p.id}|${t.id}`)}" aria-label="Разобрать зависимость"><svg viewBox="0 0 90 24" aria-hidden="true"><path d="M2 12H82 M74 4L82 12L74 20" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>${p.stage === 'done' ? 'разблокировано' : 'зависит'}</span></button>${node(t)}</div>`).join('') || empty('Добавьте зависимость в карточке задачи.')}</section><section class="panel">${heading('Без указанной зависимости')}${list(tasks.filter(t=>!t.depends&&!(t.deleted&&t.meetingOrigin)).slice(0,8),assignmentSummary,ctx)}</section>`;
     },
 
     people(ctx) {
-      const {tasks,people,ui}=ctx;
+      const {people,ui}=ctx, tasks=ctx.tasks.filter(t=>!(t.deleted&&t.meetingOrigin));
       const selected = people.find(p=>p.id === ui.person) || people[0];
       const section=(label,html)=>`<section aria-label="${label}">${heading(label)}${html}</section>`;
       const teamTasks=selected?tasks.filter(t=>TaskModel.teamMembers(t).includes(selected.id)):[];

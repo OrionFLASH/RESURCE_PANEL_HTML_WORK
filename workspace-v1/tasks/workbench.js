@@ -501,6 +501,7 @@
     if(view!=='board'||!task||stage==='cancelled'||!Object.hasOwn(M.stages,stage)||task.stage===stage)return false;
     if(W.managed(task)){alert('Стадия меняется по плану начала и действиям с этапами.');return false;}
     if(draft?.id===id&&dirtyEditor()){alert('У этой задачи есть черновик. Сначала сохраните или отмените его.');return;}
+    if(stage==='done'&&task.type==='meeting'){openWorkForm(task,'finish-meeting',undefined,undefined,true);return false;}
     const moved=change(id,(item,next)=>{
       M.move(item,stage);
       next.tasks.splice(next.tasks.indexOf(item),1);
@@ -931,7 +932,13 @@
     if(!W.managed(item))M.move(item,ts);
     if(old) { item.events.push(event('edit','Карточка обновлена')); next.tasks[next.tasks.indexOf(old)]=item; }
     else next.tasks.unshift(item);
-    if(commit(next)) { leaveEditor(!old&&item.knowledgeOrigin?'knowledge':origin.view,undefined,true); alert('Задача сохранена.'); }
+    const saved=()=>{leaveEditor(!old&&item.knowledgeOrigin?'knowledge':origin.view,undefined,true);alert('Задача сохранена.');};
+    if(old&&old.stage!=='done'&&item.type==='meeting'&&W.lanes(item,W.dateKey(new Date()))[0]==='done'){
+      openWorkForm(item,'save-meeting-editor',undefined,undefined,true);
+      pendingWork.editorSave={next,saved,base:state};
+      return;
+    }
+    if(commit(next))saved();
   });
   const raster=new Set(['image/png','image/jpeg','image/gif','image/webp','image/bmp']);
   const b64=bytes=>{ let out=''; for(let i=0;i<bytes.length;i+=16384) out+=String.fromCharCode(...bytes.subarray(i,i+16384)); return btoa(out); };
@@ -1091,8 +1098,11 @@
       const group=rows.filter(a=>a.kind===kind);
       return group.length?`<h4>${label}</h4><ul class="assignment-preview-list">${group.map(a=>`<li class="assignment-preview"><strong>${esc(people.get(a.person))}</strong>${a.text?`<p>${esc(a.text)}</p>`:''}<small><span>${assignmentStatuses[a.status]}</span>${a.due?` · <time datetime="${esc(a.due)}">${esc(V.short(a.due))}</time>`:''}</small>${People.addresses(state.contacts.find(p=>p.id===a.person)).length?`<button type="button" data-mail-task="${esc(id)}" data-mail-row="${rows.indexOf(a)}">${WV.controlIcon('request')}Письмо по поручению</button>`:''}</li>`).join('')}</ul>`:'';
     }).join('');
+    const parent=t.meetingOrigin&&get(t.meetingOrigin.taskId);
+    const agreements=M.meetingAgreements(state.tasks,id);
+    const protocol=(parent?V.open(parent,'Открыть исходную встречу'):'')+((agreements.length||t.type==='meeting'&&t.stage==='done')?WV.protocol(agreements,state.contacts)+(t.type==='meeting'&&!t.deleted?`<button type="button" data-edit-protocol="${esc(id)}">Изменить протокол</button>`:''):'');
     const footer=t.deleted?'':`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div><button class="task-delete-button" type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button>`;
-    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div></section>`,footer);
+    openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${protocol}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div></section>`,footer);
   }
   function deleteTask(id){
     const t=get(id);
@@ -1115,7 +1125,7 @@
   function removeContact(id){
     const person=state.contacts.find(p=>p.id===id);
     if(!person)return;
-    const used=t=>M.senders(t).includes(id)||M.teamMembers(t).includes(id)||M.assignments(t).some(row=>row.person===id)||W.items(t).some(s=>s.request?.person===id)||[t.from,t.sent,t.waitFor].includes(id);
+    const used=t=>M.senders(t).includes(id)||M.teamMembers(t).includes(id)||t.meetingOrigin?.people.includes(id)||M.assignments(t).some(row=>row.person===id)||W.items(t).some(s=>s.request?.person===id)||[t.from,t.sent,t.waitFor].includes(id);
     if(state.tasks.some(used)||[...document.querySelectorAll('#task-form [data-contact-picker]')].some(field=>field.value===id)){
       alert('Сотрудник используется в задачах или черновике. Сначала измените связанные задачи.');return;
     }
@@ -1222,7 +1232,7 @@
     const item=get(id);
     if(item){
       const next=structuredClone(state), t=get(id,next);
-      if(!mutate(next.tasks,t)||!W.valid(next.tasks)||!commit(next))return false;
+      if(!mutate(next.tasks,t,next)||!W.valid(next.tasks)||!commit(next))return false;
       if(t.startDate!==item.startDate)syncEditorStart(id,t.startDate,true);
       return true;
     }
@@ -1236,6 +1246,17 @@
     const panel=$('#utility .work-panel');
     if($('#utility').open&&panel)previewTask(panel.dataset.workTask||id);
   }
+  function openWorkForm(t,op,s,index,meeting=false){
+    pendingWork={id:t.id,key:s?.id,index,op,meeting,clicked:Date.now()};
+    $('#work-error').hidden=true;
+    $('#work-dialog-title').textContent=meeting?'Протокол встречи':(['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':op==='finish'?'Завершить этап':op==='comment'?'Комментарии этапа':'Настроить этап');
+    $('#work-dialog-body').innerHTML=WV.form(op,s,op==='finish-meeting'?t.done:s?.sessions[index],state.contacts,meeting?M.meetingAgreements(state.tasks,t.id):undefined);
+    if(meeting){
+      const outcomes=W.items(t).filter(stage=>stage.id!==s?.id&&stage.status!=='deleted'&&stage.outcome);
+      if(outcomes.length)$('#work-stage-form .meeting-protocol').insertAdjacentHTML('beforebegin',`<details class="meeting-agreements"><summary>Итоги других этапов</summary><ul>${outcomes.map(stage=>`<li><strong>${esc(stage.title)}:</strong> ${esc(stage.outcome)}</li>`).join('')}</ul></details>`);
+    }
+    workDialog.showModal();($('#work-stage-form :is(textarea,input:not([type=checkbox]),select)')||$('#work-stage-form [data-agreement-add]:enabled'))?.focus();
+  }
   function workAction(b){
     const parent=b.closest('[data-work-task]'), {workTask:id,workMode:mode}=parent.dataset;
     const t=get(id)||(draft?.id===id?draft:null);if(!t||t.deleted)return;
@@ -1248,6 +1269,7 @@
       const timer=s.status==='running'?' Таймер остановится.':'';
       const when=mode==='editor'&&get(id)?' Удаление применится после сохранения задачи.':'';
       if(!window.confirm(`Удалить этап «${s.title}»?${loss}${timer}${when}`))return;
+      if(mode!=='editor'&&M.meetingFinishes(t,key,op)){openWorkForm(t,op,s,index,true);return;}
       if(mode==='editor'&&get(id)){
         removedDraftStages.add(key);render();scheduleJournal();send({editorDraft:Boolean(dirtyEditor())});
       }else if(!applyWork(id,(_tasks,item)=>W.remove(item,key)))alert('Не удалось удалить этап.');
@@ -1257,11 +1279,7 @@
     if(op==='comment'&&(!s||s.status==='deleted'||mode==='editor'&&removedDraftStages.has(key)))return;
     if(!get(id)&&['begin','request','finish','comment'].includes(op)){alert('Сначала сохраните задачу.');return;}
     if(['add','begin','edit','correct','request','finish','comment'].includes(op)){
-      pendingWork={id,key,index,op,clicked:Date.now()};
-      $('#work-error').hidden=true;
-      $('#work-dialog-title').textContent=['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':op==='finish'?'Завершить этап':op==='comment'?'Комментарии этапа':'Настроить этап';
-      $('#work-dialog-body').innerHTML=WV.form(op,s,s?.sessions[index],state.contacts);
-      workDialog.showModal();$('#work-stage-form :is(input,textarea,select)').focus();return;
+      openWorkForm(t,op,s,index,op==='finish'&&M.meetingFinishes(t,key));return;
     }
     if(!get(id)){alert('Сначала сохраните задачу, затем запустите или завершите этап.');return;}
     if(op==='reset-stage'||op==='reset-task'){
@@ -1271,6 +1289,7 @@
       if(window.confirm(prompt)&&applyWork(id,(_tasks,item)=>W.reset(item,stage?key:undefined)))refreshWorkDetail(id);
       return;
     }
+    if(op==='cancel'&&M.meetingFinishes(t,key,op)){openWorkForm(t,op,s,index,true);return;}
     if(op==='cancel'&&!window.confirm(`Отменить этап «${s.title}»? Уже учтённое время сохранится.`))return;
     if(applyWork(id,(tasks,item)=>W.action(tasks,item,key,op)))refreshWorkDetail(id);
     else alert('Не удалось изменить этап. Проверьте время последних интервалов.');
@@ -1278,10 +1297,47 @@
   workDialog.addEventListener('input',e=>{
     if(e.target.type==='datetime-local')WV.refreshIntervalFields(workDialog);
   });
+  workDialog.addEventListener('click',e=>{
+    const button=e.target.closest('button'),protocol=button?.closest('.meeting-protocol');if(!protocol)return;
+    const add=protocol.querySelector('[data-agreement-add]');
+    if(button.hasAttribute('data-agreement-add')){
+      if(protocol.querySelectorAll('[data-agreement-new],[data-agreement-saved]:not([hidden])').length>=M.maxAgreements){alert(`Не более ${M.maxAgreements} договорённостей.`);return;}
+      const rows=protocol.querySelector('[data-agreement-rows]');rows.insertAdjacentHTML('beforeend',WV.agreementRow(state.contacts));rows.lastElementChild.querySelector('textarea').focus();
+    }else if(button.hasAttribute('data-agreement-remove')){
+      const saved=button.closest('[data-agreement-saved]');
+      if(saved){if(!confirm('Удалить договорённость и связанную задачу при сохранении протокола?'))return;saved.hidden=true;}
+      else button.closest('[data-agreement-new]').remove();
+      add.focus();
+    }
+  });
   workDialog.addEventListener('submit',e=>{
     if(e.target.id!=='work-stage-form'||!pendingWork)return;
     e.preventDefault();
-    const {id,key,index,op,clicked}=pendingWork, values=new FormData(e.target);
+    const {id,key,index,op,clicked,meeting,editorSave}=pendingWork, values=new FormData(e.target);
+    if(meeting){
+      const rows=[...e.target.querySelectorAll('[data-agreement-new]')].map(row=>({text:row.querySelector('textarea').value.trim(),people:[...row.querySelectorAll('input:checked')].map(x=>x.value)}));
+      const removed=[...e.target.querySelectorAll('[data-agreement-saved][hidden]')].map(row=>row.dataset.agreementSaved);
+      const error=$('#work-error');
+      if(rows.some(row=>!row.text||!row.people.length)){error.textContent='Укажите текст и хотя бы одного исполнителя для каждого пункта.';error.hidden=false;return;}
+      const outcome=(values.get('outcome')||'').trim();
+      if(editorSave&&editorSave.base!==state){error.textContent='Данные изменились. Закройте протокол и снова сохраните задачу.';error.hidden=false;return;}
+      const edited=editorSave&&structuredClone(editorSave.next);
+      const ok=edited?M.saveMeetingProtocol(edited,get(id,edited),rows,removed)&&commit(edited):applyWork(id,(tasks,t,next)=>{
+        const now=Date.now();
+        if(op==='finish-meeting'){
+          if(W.managed(t)||outcome.length>W.maxOutcome||!M.move(t,'done',now))return false;
+          t.done=outcome;
+        }else if(op!=='edit-protocol'){
+          if(!M.meetingFinishes(t,key,op,now))return false;
+          if(!(op==='delete-stage'?W.remove(t,key):W.action(tasks,t,key,op,now,outcome)))return false;
+        }
+        return M.saveMeetingProtocol(next,t,rows,removed,now);
+      });
+      if(!ok){error.textContent='Не удалось сохранить протокол. Проверьте состояние встречи и исполнителей.';error.hidden=false;return;}
+      workDialog.close();pendingWork=null;
+      if(editorSave)editorSave.saved();else refreshWorkDetail(id);
+      return;
+    }
     if(op==='comment'){
       const text=values.get('comment').trim();
       if(!text||!applyWork(id,(_tasks,t)=>W.comment(t,key,text))){
@@ -1348,6 +1404,7 @@
     if(d.directory){openTaskDirectory(d.directory);return;}
     if(d.workClose!==undefined){workDialog.close();return;}
     if(d.workOp){workAction(b);return;}
+    if(d.editProtocol){const task=get(d.editProtocol);if(task&&!task.deleted)openWorkForm(task,'edit-protocol',undefined,undefined,true);return;}
     if(d.workBucket){ui.workBucket=d.workBucket;render();$(`[data-work-bucket="${d.workBucket}"]`)?.focus();return;}
     if(b.closest('#task-help .example')) $('#utility').close();
     if(d.dashboardJump) {
