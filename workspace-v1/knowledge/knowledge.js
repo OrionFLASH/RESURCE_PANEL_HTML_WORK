@@ -122,7 +122,8 @@
     scheduleJournal();
   });
   form.addEventListener('change',scheduleJournal);
-  function edit(note){
+  const reportRoute=(...parts)=>document.dispatchEvent(new CustomEvent('relief-knowledge-route',{detail:parts}));
+  function edit(note,updateRoute=true){
     draftTouched=false;
     draft=note?structuredClone(note):{id:S.uid(),kind:kind||'note',title:'',topic:topic.value,text:'',links:[],steps:[],files:[]};
     if(!draft.links.length)draft.links.push(blank.links());
@@ -130,6 +131,7 @@
     drawEntries('links');drawEntries('steps');
     $('knowledge-editor-title').textContent=note?'Редактирование памятки':'Новая памятка';
     $('knowledge-delete').hidden=!note;editorStatus('');draftFiles();dialog.showModal();form.elements.title.focus();
+    if(updateRoute)reportRoute('edit',...(note?[note.id]:[]));
   }
   async function addFiles(files){
     if(!draft||saving)return;
@@ -150,7 +152,7 @@
   const drop=$('knowledge-drop');
   drop.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
   drop.addEventListener('drop',e=>{e.preventDefault();addFiles([...e.dataTransfer.files]);});
-  function closeDraft(){draft=null;journalDraft();dialog.close();}
+  function closeDraft(){draft=null;journalDraft();dialog.close();reportRoute(...(find(picked)?['note',picked]:[]));}
   function cancel(){if(!saving)closeDraft();}
   dialog.addEventListener('cancel',e=>{e.preventDefault();cancel();});
   async function commit(next){
@@ -201,8 +203,8 @@
   });
   pane.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b||!initialized||saving)return;
-    if(b.dataset.kind!==undefined){kind=b.dataset.kind;render();}
-    if(b.dataset.note!==undefined){picked=b.dataset.note;highlightedStep='';render();[...$('knowledge-list').children].find(el=>el.dataset.note===picked)?.focus({preventScroll:true});}
+    if(b.dataset.kind!==undefined){kind=b.dataset.kind;render();reportRoute(...(kind?['kind',kind]:[]));}
+    if(b.dataset.note!==undefined){picked=b.dataset.note;highlightedStep='';render();reportRoute('note',picked);[...$('knowledge-list').children].find(el=>el.dataset.note===picked)?.focus({preventScroll:true});}
     if(b.dataset.knowledge==='new')edit();
     if(b.dataset.knowledge==='edit'&&find(picked))edit(find(picked));
     if(b.dataset.knowledge==='create-task'){
@@ -247,12 +249,20 @@
     document.dispatchEvent(new CustomEvent('relief-notes-source',{detail:!!recovery}));
   })();
   window.ReliefKnowledge={open:async()=>{await open();render();},
+    async restoreRoute([where,id,step,stepId]){
+      await open();
+      if(pane.hidden||draft)return;
+      if(where==='edit'&&(!id||find(id))){edit(find(id),false);return;}
+      if(where==='note'&&id){await this.openOrigin({noteId:id,stepId:step==='step'?stepId:''},false);return;}
+      picked='';highlightedStep='';search.value='';topic.value='';kind=where==='kind'&&Object.hasOwn(S.kinds,id)?id:'';render();
+    },
     relatedTasks(rows){linkedTasks=rows;if(initialized&&!pane.hidden)render();},
-    async openOrigin(origin){
+    async openOrigin(origin,updateRoute=true){
       await open();
       const n=find(origin.noteId);
       if(!n){feedback.textContent='Исходная памятка удалена или не входит в эту копию.';return;}
       picked=n.id;highlightedStep=origin.stepId||'';kind='';search.value='';topic.value='';render();
+      if(updateRoute)reportRoute('note',n.id,...(highlightedStep?['step',highlightedStep]:[]));
       const step=pane.querySelector('[data-linked-highlight]');
       if(step){step.focus({preventScroll:true});step.scrollIntoView({block:'nearest'});}
       else if(origin.stepId)feedback.textContent='Исходный пункт не найден. Открыта памятка целиком.';

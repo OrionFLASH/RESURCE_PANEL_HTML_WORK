@@ -82,8 +82,7 @@ test('Meeting protocol survives reopening and removes the linked task from work 
   assert.equal(report.teamMembers.length,3);
   assert.equal(await frame.locator(`.lane[data-stage=inbox] [data-task-key="${report.id}"]`).count(),1);
   await page.reload();
-  await frame.locator('[data-board-lane=done][aria-pressed=false]').click();
-  await openMeeting();
+  await detail.getByRole('heading',{name:meeting.title}).waitFor();
   await restartStage();await closeStage(last.id);
   assert.equal(await dialog.locator('[name=outcome]').inputValue(),'Discussed');
   assert.equal(await dialog.locator('[data-agreement-saved]').count(),2);

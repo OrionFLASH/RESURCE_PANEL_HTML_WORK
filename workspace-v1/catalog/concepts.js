@@ -835,10 +835,20 @@
       $("#effect-demo").classList.remove("effect-playing");
       resetTilt();
       $(".workspace").inert = false;
+      reportRoute();
     } });
     $(".workspace").inert = true;
     paintMenu();
     if (name === "effects") playEffect();
+    reportRoute();
+  }
+  let restoringRoute=false;
+  function reportRoute(linkId){
+    if(restoringRoute||!$("#tasks-pane"))return;
+    const parts=state.section?["section",state.section]:state.view!=="layout"?["view",state.view]:[];
+    if(linkId)parts.push("item",linkId);
+    if(state.menu)parts.push("menu",state.menu);
+    document.dispatchEvent(new CustomEvent("relief-catalog-route",{detail:{parts,menu:state.menu}}));
   }
 
   function choose(id) {
@@ -913,10 +923,10 @@
         if (state.menu === "relief") paintMenu();
         break;
       case "close-menu": ui.closeLayer(); break;
-      case "view": changeView(id); break;
+      case "view": changeView(id); reportRoute(); break;
       case "availability": setAvailability(id); break;
       case "choose": choose(id); break;
-      case "section": selectSection(id); break;
+      case "section": selectSection(id); reportRoute(); break;
       case "page":
         state.page += Number(id);
         resetSelection();
@@ -1118,6 +1128,26 @@
       checkOnOpen();
     });
     window.addEventListener("pageshow", setViewport);
+    document.addEventListener("relief-catalog-restore",event=>{
+      const {parts,menuOnly}=event.detail;
+      restoringRoute=true;
+      try{
+        if(state.menu)ui.closeLayer();
+        if(parts[0]==='section'&&Object.hasOwn(ui.secById,parts[1]))selectSection(parts[1]);
+        else if(parts[0]==='view'&&['layout','all','favorite','meetings','sections','health'].includes(parts[1]))changeView(parts[1]);
+        else if(!menuOnly)changeView('layout');
+        const item=parts.indexOf('item'), menu=parts.indexOf('menu');
+        if(item>=0){
+          const link=ui.data.links.find(l=>l.id===parts[item+1]);
+          if(link){selectSection(link.section);requestAnimationFrame(()=>{
+            const card=[...document.querySelectorAll('#board-grid [data-catalog-link]')].find(el=>el.dataset.catalogLink===link.id);
+            if(card){card.focus({preventScroll:true});card.scrollIntoView({block:'nearest'});}
+          });}
+        }
+        if(menu>=0&&['settings','relief','effects','legend','groups','sections','scope'].includes(parts[menu+1]))openMenu(parts[menu+1]);
+      }finally{restoringRoute=false;}
+    });
+    document.addEventListener('click',event=>{const link=event.target.closest('a[data-link-id],button[data-link-id]');if(link)reportRoute(link.dataset.linkId);},true);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) { setViewport(); checkOnOpen(); }
     });

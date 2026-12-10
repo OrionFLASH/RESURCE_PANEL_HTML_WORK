@@ -344,6 +344,50 @@
   addEventListener('pagehide',()=>{if(server){journalEditor();serverDocument.removeEventListener(server.event,serverStatus);}});
   addEventListener('pageshow',e=>{if(server&&e.persisted){serverDocument.addEventListener(server.event,serverStatus);serverStatus();}});
   const tokens=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
+  let restoringRoute=false;
+  let utilityRoute=false, workFormRoute=null;
+  const taskRoute=(...route)=>{if(!restoringRoute)send({routeView:view,route});};
+  $('#utility').addEventListener('close',()=>{
+    if($('#utility').open||!utilityRoute)return;
+    utilityRoute=false;
+    send({routeClosed:true,routeView:view});
+  });
+  function applyRoute(parts){
+    if(!Array.isArray(parts))return;
+    const [kind,id,stage,stageId,form]=parts;
+    restoringRoute=true;
+    try{
+      utilityRoute=false;workFormRoute=null;
+      for(const dialog of ['#work-dialog','#utility','#quick-dialog'])if($(dialog).open)$(dialog).close();
+      if(kind!=='filters')boardFilters.close(false,{focus:false});
+      if(kind==='task'&&get(id)){
+        if(view==='editor')openTask(id,false);
+        else{
+          previewTask(id);
+          if(stage==='stage'){
+            const t=get(id),item=W.items(t).find(s=>s.id===stageId);
+            if(item&&form==='edit'&&!t.deleted&&item.status!=='deleted')openWorkForm(t,'edit',item);
+          }
+        }
+      }else if(view==='settings'&&kind==='section'&&Object.hasOwn(Settings.sections,id)){settingsSection=id;editingSetting=stage==='edit'?stageId:null;render();}
+      else if(view==='people'&&kind==='person'&&state.contacts.some(p=>p.id===id)){ui.person=id;render();}
+      else if(view==='board'&&kind==='lane'&&Object.hasOwn(M.stages,id)){ui.shownLanes.add(id);render();}
+      else if(view==='timeline'&&kind==='date'&&M.validDay(id)){ui.timelineDate=id;render();}
+      else if(view==='calendar'&&kind==='date'&&M.validDay(id)){
+        ui.calendarAnchor=id;
+        if(['week','month','quarter','year'].includes(stage))ui.calendarScale=stage;
+        render();
+        if(stage==='agenda'){utilityRoute=true;openUtility(K.dateTitle(id),K.agenda(id,makeContext()));}
+      }
+      else if(kind==='filters'&&view==='board'&&!$('#task-filters').open)boardFilters.open();
+      else if(kind==='quick')quickTask();
+      else if(kind==='help')taskHelp();
+      else if(kind==='legend')cardLegend();
+      else if(kind==='contacts')contacts(state.contacts.some(p=>p.id===id)?id:'');
+      else if(view==='settings'){settingsSection='people';editingSetting=null;render();}
+      else if(view==='people'){ui.person='';render();}
+    }finally{restoringRoute=false;}
+  }
   function checkBackupDrafts(){
     if(dirtyEditor()||pendingFiles||$('#quick-dialog').open||serverDocument?.getElementById('workspace-quick-dialog')?.open||$('#work-dialog').open||$('#utility:modal :is(#contact-form,#mail-form)'))
       throw Error('Сначала сохраните или отмените черновики задачи, этапа или контакта.');
@@ -445,6 +489,7 @@
         scheduleJournal();
         send({noteTask:'opened'});
       }
+      else if(command==='apply-route')applyRoute(e.data.parts);
       else if(command==='knowledge-links'&&sandbox)send({knowledgeTasks:linkedKnowledgeTasks()});
       else if(command==='preview-linked-task'){
         if(view==='editor'||!get(e.data.id))return;
@@ -481,8 +526,8 @@
     if(initialized) send({rendered:view,status:status(),hint:definitions.find(([id])=>id===view)?.[3]||'Заполните карточку и сохраните задачу.'});
   });
   new MutationObserver(()=>send({status:status()})).observe($('#storage'),{childList:true,subtree:true,characterData:true});
-  function quickTask() { if(!$('#quick-dialog').open) $('#quick-dialog').showModal(); }
-  $('#quick-dialog').addEventListener('close',()=>{$('#quick-form').reset();send({quickClosed:true});});
+  function quickTask() { if(!$('#quick-dialog').open){$('#quick-dialog').showModal();taskRoute('quick');} }
+  $('#quick-dialog').addEventListener('close',()=>{$('#quick-form').reset();send({quickClosed:true,routeView:view});});
   function createQuickTask(value){
     const title=typeof value==='string'?value.trim():'';
     if(!title||title.length>180)return false;
@@ -498,6 +543,7 @@
     const stage=toggle.dataset.boardLane;
     if(!ui.shownLanes.delete(stage)) ui.shownLanes.add(stage);
     render();
+    if(view==='board')taskRoute(...(ui.shownLanes.has(stage)?['lane',stage]:[]));
   });
   $('#stage-filter').addEventListener('change', render);
   $('#surface').addEventListener('change',e=>{
@@ -540,6 +586,7 @@
       const t=get(selected.id), id=esc(t.id);
       const actions=[['view','Просмотр','data-selection-preview','<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>']];
       if(!t.deleted)actions.push(['edit','Редактировать задачу',`data-edit-task="${id}"`,WV.controlIcon('edit')],['delete','Удалить задачу',`data-delete-task="${id}"`,WV.controlIcon('delete-stage')]);
+      if(active.closest('.lane').dataset.stage==='cancelled')actions.push(['delete','Удалить задачу окончательно',`data-purge-task="${id}"`,WV.controlIcon('delete-stage')]);
       active.querySelector('.task-title').insertAdjacentHTML('afterend',`<span class="selection-actions" role="group" aria-label="Действия с задачей">${actions.map(([key,label,attr,icon])=>`<button type="button" data-selection-action="${key}" ${attr} aria-label="${label}" title="${label}">${icon}</button>`).join('')}</span>`);
     }
   }
@@ -831,7 +878,7 @@
     updateReminderFields();
     savedForm=editorSignature(); savedFiles=fileSignature();
     showFiles(); render(); window.scrollTo(0,0); $('#editor [name="title"]').focus({preventScroll:true});
-    if(navigate) { awaitingView='editor'; send({navigate:'editor'}); }
+    if(navigate) { awaitingView='editor'; send({navigate:'editor',route:id?['task',id]:[]}); }
   }
   function formValues() {
     const values=Object.fromEntries(new FormData($('#task-form')));
@@ -1129,12 +1176,14 @@
     });
   }
   function taskHelp() {
+    utilityRoute=true;taskRoute('help');
     const [, , title, hint]=definitions.find(([id])=>id===view)||['editor','','Создание и редактирование задач','После сохранения вы вернётесь в исходный раздел.'];
     const example=sandbox&&state.sample&&!['statistics','editor'].includes(view)?`<aside class="example">${V.example(view,sandbox,state.tasks)}</aside>`:'';
     const timelineHelp=view==='timeline'?'<p>Слева выбранный день, справа следующий. Прокрутка общая. Перетаскивайте карточки между днями или меняйте время за края; сохраняйте черновики кнопкой над лентой.</p>':'';
     openUtility(`Подсказки · ${title}`,`<div id="task-help"><p>${esc(hint)}</p>${timelineHelp}${sandbox?'<p class="empty">Деморежим: правки не затрагивают рабочие данные и сбрасываются при обновлении.</p>':''}${example}${V.legend()}</div>`);
   }
   function cardLegend() {
+    utilityRoute=true;taskRoute('legend');
     const row=(mark,label,action)=>`<li><span class="legend-mark">${mark}</span><div><strong>${label}</strong>${action?`<p>${action}</p>`:''}</div></li>`;
     const group=(title,rows)=>`<section><h3>${title}</h3><ul>${rows.join('')}</ul></section>`;
     const stages={inbox:'Новую задачу ещё нужно разобрать.',ready:'Можно начинать работу.',active:'Работа начата.',waiting:'Ожидается ответ или результат.',done:'Работа завершена.'};
@@ -1147,6 +1196,7 @@
   }
   function previewTask(id) {
     const t=get(id); if(!t) return;
+    utilityRoute=true;taskRoute('task',id);
     const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
     const originButton=t.knowledgeOrigin?`<button type="button" data-open-note="${esc(id)}">Открыть памятку: ${esc(t.knowledgeOrigin.noteTitle)}${t.knowledgeOrigin.stepTitle?` · ${esc(t.knowledgeOrigin.stepTitle)}`:''}</button>`:'';
@@ -1162,8 +1212,20 @@
     const parent=t.meetingOrigin&&get(t.meetingOrigin.taskId);
     const agreements=M.meetingAgreements(state.tasks,id);
     const protocol=(parent?V.open(parent,'Открыть исходную встречу'):'')+((agreements.length||t.type==='meeting'&&t.stage==='done')?WV.protocol(agreements,state.contacts)+(t.type==='meeting'&&!t.deleted?`<button type="button" data-edit-protocol="${esc(id)}">Изменить протокол</button>`:''):'');
-    const footer=t.deleted?'':`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div><button class="task-delete-button" type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button>`;
+    const purge=W.lanes(t,W.dateKey(new Date())).includes('cancelled')?`<button class="task-delete-button" type="button" data-purge-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу окончательно</button>`:'';
+    const footer=t.deleted?purge:`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div><button class="task-delete-button" type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button>${purge}`;
     openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} <span>${esc(M.channels[t.source])}</span></div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${protocol}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div></section>`,footer);
+  }
+  function purgeArchived(id,stageId){
+    const t=get(id), stage=stageId&&t&&W.items(t).find(s=>s.id===stageId);
+    if(!t||stageId&&!stage)return;
+    if(draft?.id===id&&dirtyEditor()){alert('Сначала сохраните или отмените черновик задачи.');return;}
+    const next=structuredClone(state);
+    if(!M.purgeArchive(next,id,stageId)){alert('Можно окончательно удалить только отменённую или удалённую запись.');return;}
+    if(!confirm(`Окончательно удалить ${stage?`этап «${stage.title}»`:`задачу «${t.title}» и все её этапы, включая активные` } из активной базы? В приложении это действие нельзя отменить.`))return;
+    if(!commit(next))return;
+    if(!stage){clearBoardSelection();$('#utility').close();}
+    else refreshWorkDetail(id);
   }
   function deleteTask(id){
     const t=get(id);
@@ -1211,6 +1273,7 @@
     $('#utility').close();picker.focus();
   }
   function contacts(edit='',direct=false) {
+    if(!newPersonPicker){utilityRoute=true;taskRoute('contacts',...(edit?[edit]:[]));}
     const pending=stagedContacts(newPersonPicker);
     const p=People.normalize(pending.get(edit)||state.contacts.find(row=>row.id===edit)||{id:'',name:'',team:'',sigma:'',alpha:''});
     const staged=newPersonPicker?.hasAttribute('data-team-picker')&&(!edit||pending.has(edit));
@@ -1278,6 +1341,7 @@
   let pendingWork;
   workDialog.addEventListener('close',()=>{
     if(workDialog.open)return;
+    if(workFormRoute){const id=workFormRoute;workFormRoute=null;if($('#utility').open)taskRoute('task',id);else send({routeClosed:true,routeView:view});}
     const restore=pendingWork?.restorePreview;
     pendingWork=null;pendingAgreementContacts.clear();
     if(restore)previewTask(restore);
@@ -1315,6 +1379,7 @@
     if($('#utility').open&&panel)previewTask(panel.dataset.workTask||id);
   }
   function openWorkForm(t,op,s,index,meeting=false){
+    if(op==='edit'&&s&&view!=='editor'){workFormRoute=t.id;taskRoute('task',t.id,'stage',s.id,'edit');}
     pendingWork={id:t.id,key:s?.id,index,op,meeting,clicked:Date.now()};
     $('#work-error').hidden=true;
     $('#work-dialog-title').textContent=meeting?'Протокол встречи':(['begin','add'].includes(op)?'Добавить этап':op==='request'?'Запросить данные':op==='correct'?'Уточнить фактическое время':op==='finish'?'Завершить этап':op==='comment'?'Комментарии этапа':'Настроить этап');
@@ -1508,7 +1573,9 @@
       previewTask(d.task);
     }
     else if(d.deleteTask) deleteTask(d.deleteTask);
-    else if(d.editTask) { $('#utility').close(); openTask(d.editTask); }
+    else if(d.purgeTask) purgeArchived(d.purgeTask);
+    else if(d.purgeStage){const task=b.closest('[data-work-task]');if(task)purgeArchived(task.dataset.workTask,d.purgeStage);}
+    else if(d.editTask) { utilityRoute=false;$('#utility').close(); openTask(d.editTask); }
     else if(d.addStage==='inbox') openTask();
     else if(d.moreLane) {
       const limits=ui.laneLimits ||= {}, stage=d.moreLane, previous=limits[stage]||12;
@@ -1521,40 +1588,45 @@
     else if(d.timelineStep!==undefined) {
       const context=makeContext(), step=Number(d.timelineStep);
       ui.timelineDate=step?T.shift(T.dateFor(context),step):context.today;
+      taskRoute('date',ui.timelineDate);
       render(); $(`[data-timeline-step="${step}"]`).focus({preventScroll:true});
     }
     else if(d.timelineSelect||d.timelineTarget) {
       const date=d.timelineSelect||d.timelineTarget;
       if(view!=='timeline'||!M.validDay(date)) return;
       ui.timelineDate=date; render();
+      taskRoute('date',date);
       const target=d.timelineSelect?$('[data-timeline-mini] summary'):$(`[data-timeline-busy="${d.timelineBusy}"]:not(:disabled)`);
       (target||$('[data-timeline-picker]')).focus({preventScroll:true});
     }
-    else if(d.calendarScale) { ui.calendarScale=d.calendarScale; render(); }
-    else if(d.calendarStep!==undefined) { ui.calendarAnchor=K.shift(makeContext(),Number(d.calendarStep)); render(); }
+    else if(d.calendarScale) { ui.calendarScale=d.calendarScale; render(); taskRoute('date',ui.calendarAnchor||makeContext().today,d.calendarScale); }
+    else if(d.calendarStep!==undefined) { ui.calendarAnchor=K.shift(makeContext(),Number(d.calendarStep)); render(); taskRoute('date',ui.calendarAnchor,ui.calendarScale||'week'); }
     else if(d.calendarMonthOpen) {
       ui.calendarAnchor=d.calendarMonthOpen; ui.calendarScale='month'; render();
+      taskRoute('date',ui.calendarAnchor,'month');
       $('[data-calendar-scale="month"]').focus({preventScroll:true});
     }
     else if(d.timelineOpen) {
       $('#utility').close();
       ui.timelineDate=d.timelineOpen; view='timeline'; render(); window.scrollTo(0,0);
-      awaitingView='timeline'; send({navigate:'timeline'});
+      awaitingView='timeline'; send({navigate:'timeline',route:['date',d.timelineOpen]});
       $('[data-timeline-picker]').focus({preventScroll:true});
     }
     else if(d.calendarDay) {
+      utilityRoute=true;taskRoute('date',d.calendarDay,'agenda');
       openUtility(K.dateTitle(d.calendarDay),K.agenda(d.calendarDay,makeContext()));
     }
     else if(d.settingsSection&&view==='settings'&&Object.hasOwn(Settings.sections,d.settingsSection)){
       settingsSection=d.settingsSection;editingSetting=null;render();$(`[data-settings-section="${settingsSection}"]`)?.focus();
+      taskRoute('section',settingsSection);
     }
-    else if(d.settingsCancel!==undefined&&view==='settings'){editingSetting=null;render();}
+    else if(d.settingsCancel!==undefined&&view==='settings'){editingSetting=null;render();taskRoute('section',settingsSection);}
     else if(d.settingsOp&&view==='settings'){
-      if(d.settingsOp==='rename'){editingSetting=d.entry;render();$('[data-settings-name][data-entry]:not([data-entry=""]) input')?.focus();}
+      if(d.settingsOp==='rename'){editingSetting=d.entry;render();taskRoute('section',settingsSection,'edit',d.entry);$('[data-settings-name][data-entry]:not([data-entry=""]) input')?.focus();}
       else saveSetting(d.settingsOp,d.entry);
     }
     else if(d.openNote){const t=get(d.openNote);if(t?.knowledgeOrigin){$('#utility').close();send({navigate:'knowledge',knowledgeOrigin:t.knowledgeOrigin});}}
-    else if(d.person) { ui.person=d.person; render(); }
+    else if(d.person) { ui.person=d.person; render(); taskRoute('person',d.person); }
     else if(d.drill) drill(d.drill,b);
 
 

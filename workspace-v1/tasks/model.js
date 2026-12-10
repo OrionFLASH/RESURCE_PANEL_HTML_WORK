@@ -56,6 +56,32 @@
     const former=new Set(previous.flatMap(row=>row.people));
     t.teamMembers=[...new Set([...teamMembers(t).filter(id=>!former.has(id)),...followupAgreements(t).flatMap(row=>row.people)])];
   }
+  function purgeArchive(snapshot,id,stageId){
+    const t=snapshot.tasks.find(task=>task.id===id);
+    if(!t)return false;
+    if(stageId!==undefined){
+      const stage=work.items(t).find(s=>s.id===stageId);
+      if(!stage||!['cancelled','deleted'].includes(stage.status))return false;
+      const people=t.meetingOrigin?.agreements?.find(a=>a.stageId===stageId)?.people||[];
+      t.workStages=t.workStages.filter(s=>s.id!==stageId);
+      if(t.meetingOrigin?.agreements){
+        t.meetingOrigin.agreements=t.meetingOrigin.agreements.filter(a=>a.stageId!==stageId);
+        syncFollowupTeam(t,[{people}]);
+      }
+      return true;
+    }
+    if(!work.lanes(t,work.dateKey(new Date())).includes('cancelled')&&!work.items(t).some(s=>s.status==='cancelled'))return false;
+    const linked=snapshot.tasks.filter(task=>task.meetingOrigin?.taskId===id);
+    const detached=linked.map(task=>[task,task.meetingOrigin.agreements?assignments(task).map(({stageId,...row})=>row):null]);
+    if(detached.some(([,rows])=>rows?.length>1000))return false;
+    for(const [task,rows] of detached){
+      if(rows)task.assignments=rows;
+      delete task.meetingOrigin;
+    }
+    for(const task of snapshot.tasks)if(task.depends===id)task.depends='';
+    snapshot.tasks=snapshot.tasks.filter(task=>task.id!==id);
+    return true;
+  }
   function meetingFinishes(t,id,action='finish',now=Date.now()){
     if(t.type!=='meeting'||t.deleted||t.stage==='done')return false;
     const copy=structuredClone(t);
@@ -237,7 +263,7 @@
         if(!origin||!id(origin.taskId)||origin.taskId===t.id)fail();
         if(Object.hasOwn(origin,'agreements')){
           const stages=Array.isArray(t.workStages)?new Set(t.workStages.map(s=>s?.id)):new Set();
-          if(!array(origin.agreements,maxAgreements)||!origin.agreements.length||!origin.agreements.every(a=>rowValid(a)&&stages.has(a.stageId))||new Set(origin.agreements.map(a=>a.stageId)).size!==origin.agreements.length)fail();
+          if(!array(origin.agreements,maxAgreements)||!origin.agreements.every(a=>rowValid(a)&&stages.has(a.stageId))||new Set(origin.agreements.map(a=>a.stageId)).size!==origin.agreements.length)fail();
         }else if(!rowValid(origin))fail();
       }
       delete t.plan;
@@ -303,7 +329,7 @@
     return { transitions, completed, series, median };
   }
   const api = { stages, channels, types, typeChoices, priorities, priorityChoices, knowledgeOriginValid, cleanName, nameKey, DAY, uid, day, demo, task, senders, teamMembers, assignments, move, encode, decode, stats, validDay, clock, work, maxLinks, linkUrl, validLinks, taskDue, reminderDays, reminderDate, reminderPending, reminderOptions, reminderIcon,
-    meetingAgreements,followupAgreements,syncFollowupTeam,manualAssignments,meetingFinishes,saveMeetingProtocol,maxAgreementText,maxAgreements };
+    meetingAgreements,followupAgreements,syncFollowupTeam,manualAssignments,meetingFinishes,saveMeetingProtocol,purgeArchive,maxAgreementText,maxAgreements };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskModel = api;
 })(globalThis);
