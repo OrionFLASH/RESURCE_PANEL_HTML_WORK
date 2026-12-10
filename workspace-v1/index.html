@@ -26,7 +26,7 @@
 <link rel="stylesheet" href="catalog/variations.css?v=2">
 <link rel="stylesheet" href="catalog/relief.css?v=3">
 <link rel="stylesheet" href="shell/relief-workspace.css?v=14">
-<link rel="stylesheet" href="knowledge/knowledge.css?v=5">
+<link rel="stylesheet" href="knowledge/knowledge.css?v=6">
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
 <link rel="stylesheet" href="shell/density.css?v=6">
@@ -128,9 +128,9 @@
     <p id="tasks-loading" role="status" hidden>Открываем задачи…</p>
     <iframe id="tasks-pane" title="Рабочая область задач" hidden></iframe>
     <section id="knowledge-pane" aria-label="Памятки" hidden>
-      <header class="knowledge-head"><div><h2>Памятки</h2><p id="knowledge-mode">Рабочий справочник · хранится в этом браузере</p></div><button class="control" type="button" data-knowledge="new">Новая запись</button></header>
+      <header class="knowledge-head"><div><h2>Памятки</h2><p id="knowledge-mode">Рабочий справочник · хранится в этом браузере</p></div></header>
 
-      <div class="knowledge-filters"><input id="knowledge-search" type="search" aria-label="Поиск по памяткам" placeholder="Поиск по памяткам"><select id="knowledge-topic" aria-label="Фильтр по теме"><option value="">Все темы</option></select><button class="control" type="button" data-knowledge="reset">Сбросить фильтры</button></div>
+      <div class="knowledge-filters"><div class="knowledge-search-row"><button class="control" type="button" data-knowledge="new">Новая запись</button><input id="knowledge-search" type="search" aria-label="Поиск по памяткам" placeholder="Поиск по памяткам"></div><select id="knowledge-topic" aria-label="Фильтр по теме"><option value="">Все темы</option></select><button class="control" type="button" data-knowledge="reset">Сбросить фильтры</button></div>
       <div class="knowledge-columns"><div id="knowledge-list" aria-label="Список памяток"></div><article id="knowledge-reader" aria-label="Содержание памятки"></article></div>
       <footer class="knowledge-data"><output id="knowledge-status" role="status"></output></footer>
     </section>
@@ -322,14 +322,14 @@
 <div class="rp-err" id="rp-error" role="alert" hidden></div>
 
 
-<script src="catalog/version.js?v=8.2.20"></script>
+<script src="catalog/version.js?v=8.2.21"></script>
 <script src="catalog/display-settings.js?v=3"></script>
 <script src="catalog/panel.js?v=9"></script>
 <script src="catalog/concepts.js?v=16"></script>
 <script src="catalog/editor-pages.js"></script>
 <script src="contacts/contacts.js?v=6"></script>
 <script src="knowledge/knowledge-store.js?v=4"></script>
-<script src="knowledge/knowledge.js?v=13"></script>
+<script src="knowledge/knowledge.js?v=14"></script>
 <script src="tasks/work-model.js?v=14"></script>
 <script src="tasks/model.js?v=19"></script>
 

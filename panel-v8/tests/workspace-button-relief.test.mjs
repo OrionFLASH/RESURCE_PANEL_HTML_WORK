@@ -17,8 +17,8 @@ test('Relief covers notes, task actions and settings without raising task titles
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto(entry.href+'?mode=demo#demo-notes',{waitUntil:'domcontentloaded'});
     const sections=page.locator('#section-rail #knowledge-types');
-    assert.equal(await sections.getByRole('button').count(),5);
-    for(const width of [1440, 460]) {
+    assert.deepEqual(await sections.locator('.choice-name').allTextContents(),['Заметки','Инструкции','Известные баги','Ссылки']);
+    for(const width of [1440, 460, 320]) {
       await page.setViewportSize({width,height:950});
       const layout=await page.locator('#knowledge-nav').evaluate(nav=>{
         const [heading,list]=nav.children;
@@ -28,6 +28,13 @@ test('Relief covers notes, task actions and settings without raising task titles
           sharedRows:[...list.children].every(row=>row.matches('.choice')&&row.querySelector('.choice-name')&&row.querySelector('.choice-icon svg'))};
       });
       assert.deepEqual(layout,{stacked:true,aligned:true,sharedRows:true});
+      const tools=await page.locator('.knowledge-filters').evaluate(bar=>{
+        const button=bar.querySelector('[data-knowledge=new]'),search=bar.querySelector('#knowledge-search');
+        if(!button||!search)return false;
+        const b=button.getBoundingClientRect(),s=search.getBoundingClientRect();
+        return button.parentElement.firstElementChild===button && button.nextElementSibling===search && b.right<=s.left && Math.abs((b.top+b.bottom)-(s.top+s.bottom))<2 && s.right<=bar.getBoundingClientRect().right+1;
+      });
+      assert.equal(tools,true,`Create button comes before search on the same row at ${width}px`);
     }
     await page.setViewportSize({width:1440,height:950});
     await sections.getByRole('button',{name:/Инструкции/}).click();

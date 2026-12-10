@@ -9,7 +9,8 @@
 #knowledge-pane :is(h2,h3,h4,p){margin:0;overflow-wrap:anywhere}
 .knowledge-head p,.knowledge-reader-head small,.knowledge-data output,.knowledge-empty,#knowledge-list small{font-size:.83rem;color:var(--sub)}
 .knowledge-filters{padding-block:5px;border-block:1px solid var(--stroke-soft,var(--stroke))}
-.knowledge-filters input{flex:1 1 160px;min-width:0}
+.knowledge-search-row{display:flex;align-items:center;gap:7px;flex:1 1 300px;min-width:0}
+.knowledge-search-row input{flex:1 1 0;min-width:0}
 .knowledge-filters select{max-width:100%}
 :is(#knowledge-pane,#knowledge-editor) :is(input:not([type=file]),select,textarea){border:1px solid var(--stroke);background:var(--paper);color:var(--type);border-radius:7px;padding:6px 8px;font:inherit}
 .knowledge-columns{display:grid;grid-template-columns:minmax(170px,29%) minmax(0,1fr);gap:8px;min-height:180px;flex:1 0 auto}
