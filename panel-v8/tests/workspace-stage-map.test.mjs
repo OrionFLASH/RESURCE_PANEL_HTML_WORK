@@ -12,7 +12,21 @@ for(const file of ['views.js','stage-map.js']){
 const today='2026-12-07';
 const people=[{id:'anna',name:'Анна & коллеги',team:'Поддержка',sigma:'anna@example.test',alpha:''}];
 const render=(...tasks)=>sandbox.TaskStageMap.render({tasks,people,today});
-const task=fields=>({id:'t1',title:'Проверка',stage:'ready',...fields});
+const task=fields=>({id:'t1',title:'Проверка',stage:'ready',events:[],created:Date.parse(today),...fields});
+
+test('Dependency map defaults to active lanes and never draws excluded endpoints',()=>{
+  const tasks=[task({id:'done',title:'Выполненная задача',stage:'done'}),task({id:'removed',title:'Удалённая задача',stage:'cancelled',deleted:true}),
+    task({id:'inbox',stage:'inbox',depends:'done',meetingOrigin:{taskId:'done'}}),task({id:'ready'}),
+    task({id:'running',stage:'active',depends:'ready'}),task({id:'waiting',stage:'waiting'})];
+  const map=mapStages=>sandbox.TaskViews.render('map',{tasks,all:tasks,people,today,ui:{mapStages}});
+  const initial=map();
+  assert.deepEqual([...initial.matchAll(/data-map-task="([^"]+)"/g)].map(([,id])=>id),['inbox','ready','running','waiting']);
+  assert.doesNotMatch(initial,/Выполненная задача|Удалённая задача|data-meeting-link/);
+  assert.match(initial,/data-drill="edge\|ready\|running"/);
+  assert.match(map(new Set(['inbox','done'])),/data-drill="edge\|done\|inbox"/);
+  assert.match(map(new Set(['cancelled'])),/data-map-task="removed"/);
+  assert.doesNotMatch(map(new Set()),/data-map-task=|data-drill="edge/);
+});
 
 test('Map connects a paused stage to its real contact and keeps the contact expandable',()=>{
   const html=render(task({workStages:[{id:'main',title:'Сверка',status:'paused',sessions:[],request:{person:'anna',text:'Нужен <отчёт>'}}]}));

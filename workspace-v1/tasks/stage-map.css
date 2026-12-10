@@ -1,3 +1,9 @@
+#map-stage-filter { margin: 0 0 8px; padding: 4px 8px 7px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+#map-stage-filter legend { padding-inline: 4px; font-size: .82rem; font-weight: 700; }
+#map-stage-filter > div { display: flex; flex-wrap: wrap; gap: 5px 14px; }
+#map-stage-filter label { display: inline-flex; align-items: center; gap: 5px; font-size: .85rem; cursor: pointer; }
+#map-stage-filter input { margin: 0; accent-color: var(--accent); }
+
 .stage-map-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));

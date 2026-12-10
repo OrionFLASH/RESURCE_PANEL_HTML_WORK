@@ -3,6 +3,8 @@
   'use strict';
   const { stages, DAY, day, assignments, senders } = TaskModel;
   const entries = Object.entries(stages);
+  const defaultMapStages=()=>new Set(entries.map(([id])=>id).filter(id=>id!=='done'&&id!=='cancelled'));
+  const mapStageMatches=(t,{today,now,ui})=>TaskModel.work.lanes(t,today,now).some(id=>(ui.mapStages??defaultMapStages()).has(id));
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   const short = date => date ? new Date(`${date}T12:00`).toLocaleDateString('ru-RU', { day:'numeric', month:'short' }) : '—';
@@ -111,10 +113,12 @@
     timeline:ctx=>WorkspaceTimeline.render(ctx),
     calendar:ctx=>WorkspaceCalendar.render(ctx),
     map(ctx) {
-      const {tasks,all}=ctx;
-      const edges = tasks.filter(t=>t.depends).map(t=>[all.find(x=>x.id===t.depends),t]).filter(([p])=>p);
+      const filterContext={...ctx,ui:{...ctx.ui,mapStages:ctx.ui.mapStages??defaultMapStages()}};
+      const tasks=ctx.tasks.filter(t=>mapStageMatches(t,filterContext));
+      const byId=new Map(ctx.all.filter(t=>mapStageMatches(t,filterContext)).map(t=>[t.id,t]));
+      const edges=tasks.filter(t=>byId.has(t.depends)).map(t=>[byId.get(t.depends),t]);
       const node=t=>`<div class="map-node">${badge(t.stage)}${open(t)}${taskFacts(t,ctx)}${assignmentSummary(t)}</div>`;
-      const byId=new Map(all.map(t=>[t.id,t]));
+
       const meetingLinks=tasks.filter(t=>!t.deleted&&t.meetingOrigin&&byId.has(t.meetingOrigin.taskId)).map(t=>[byId.get(t.meetingOrigin.taskId),t]);
       const names=new Map(ctx.people.map(p=>[p.id,p.name])), W=TaskModel.work;
       const stageList=(t,label)=>{
@@ -126,7 +130,7 @@
         }).join('')}</ol>`:'';
       };
       const protocols=meetingLinks.length?`<section class="panel map-paper" aria-label="Поручения по протоколам встреч">${heading('Поручения по протоколам встреч','Связь с исходной встречей не блокирует работу')}${meetingLinks.map(([p,t])=>`<div class="map-row" data-meeting-link="${esc(t.id)}"><div class="map-node">${badge(p.stage)}${open(p)}${stageList(p,'Этапы встречи')}</div><span class="map-edge">→<small>Договорённости из протокола</small></span><div class="map-node">${badge(t.stage)}${open(t)}${stageList(t,'Этапы по итогам встречи')}${t.meetingOrigin.text?`<p>${esc(t.meetingOrigin.text)}</p>${assignmentSummary(t)}`:''}</div></div>`).join('')}</section>`:'';
-      return `${TaskStageMap.render(ctx)}${protocols}<section class="panel map-paper">${heading('Зависимости задач','Клик по узлу открывает карточку')}<div class="map-labels"><span>СНАЧАЛА</span><span>ПОСЛЕ ЭТОГО</span></div>${edges.map(([p,t])=>`<div class="map-row">${node(p)}<button class="map-edge" data-drill="${esc(`edge|${p.id}|${t.id}`)}" aria-label="Разобрать зависимость"><svg viewBox="0 0 90 24" aria-hidden="true"><path d="M2 12H82 M74 4L82 12L74 20" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>${p.stage === 'done' ? 'разблокировано' : 'зависит'}</span></button>${node(t)}</div>`).join('') || empty('Добавьте зависимость в карточке задачи.')}</section><section class="panel">${heading('Без указанной зависимости')}${list(tasks.filter(t=>!t.depends&&!(t.deleted&&t.meetingOrigin)).slice(0,8),assignmentSummary,ctx)}</section>`;
+      return `${TaskStageMap.render({...ctx,tasks})}${protocols}<section class="panel map-paper">${heading('Зависимости задач','Клик по узлу открывает карточку')}<div class="map-labels"><span>СНАЧАЛА</span><span>ПОСЛЕ ЭТОГО</span></div>${edges.map(([p,t])=>`<div class="map-row">${node(p)}<button class="map-edge" data-drill="${esc(`edge|${p.id}|${t.id}`)}" aria-label="Разобрать зависимость"><svg viewBox="0 0 90 24" aria-hidden="true"><path d="M2 12H82 M74 4L82 12L74 20" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>${p.stage === 'done' ? 'разблокировано' : 'зависит'}</span></button>${node(t)}</div>`).join('') || empty('Нет зависимостей между задачами выбранных стадий.')}</section><section class="panel">${heading('Без указанной зависимости')}${list(tasks.filter(t=>!t.depends&&!(t.deleted&&t.meetingOrigin)).slice(0,8),assignmentSummary,ctx)}</section>`;
     },
 
     people(ctx) {
@@ -154,5 +158,5 @@
     const known = data === 'task' ? tasks.some(t=>t.id===target) : view !== 'map' || target.split('|').slice(1).every(id=>tasks.some(t=>t.id===id));
     return `<div><span class="kicker">${sandbox ? 'ДЕМОПРОГОН · ТОЛЬКО В ЭТОЙ ВКЛАДКЕ' : 'ДЕМОНСТРАЦИОННЫЙ СЦЕНАРИЙ'}</span><strong>${title}</strong><p>${text}</p></div>${known ? `<button data-${data}="${value}">${label} →</button>` : ''}`;
   }
-  window.TaskViews = { definitions, esc, opt, badge, dueMark, signals, open, high, source, card, compact, stagesStrip, list, empty, short, example, legend, weekDays, assignmentLabel, assignmentFacts, assignmentList, render: (id, context) => `<div class="layout" data-layout="${id}">${states[id](context)}${['map','people'].includes(id) ? stagesStrip('footer-stages') : ''}</div>` };
+  window.TaskViews = { definitions, esc, opt, badge, dueMark, signals, open, high, source, card, compact, stagesStrip, list, empty, short, example, legend, weekDays, assignmentLabel, assignmentFacts, assignmentList, defaultMapStages, mapStageMatches, render: (id, context) => `<div class="layout" data-layout="${id}">${states[id](context)}${id==='people' ? stagesStrip('footer-stages') : ''}</div>` };
 })();

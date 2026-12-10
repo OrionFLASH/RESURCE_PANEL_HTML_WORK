@@ -96,10 +96,18 @@ test('Meeting protocol survives reopening and removes the linked task from work 
   assert.equal(after[0].workStages.find(s=>s.title==='Book next meeting').id,book.id);
   await detail.getByRole('button',{name:'Закрыть данные'}).click();
   await page.locator('[data-task-view=map]').click();
+  const stages=frame.getByRole('group',{name:'Стадии задач'});
+  await stages.waitFor();
+  assert.deepEqual(await stages.locator('input:checked').evaluateAll(boxes=>boxes.map(box=>box.value)),['inbox','ready','active','waiting']);
+  assert.equal(await frame.locator('[data-meeting-link]').count(),0);
+  await stages.getByRole('checkbox',{name:'Готово',exact:true}).check();
   await frame.locator('[data-meeting-link]').first().waitFor();
   assert.equal(await frame.locator('[data-meeting-link]').count(),1);
   const link=frame.locator(`[data-meeting-link="${report.id}"]`);
   for(const text of ['Weekly review','Preparation','Discussion','По итогам встречи: Weekly review','Book next meeting','Send minutes'])await link.getByText(text,{exact:true}).waitFor();
+  await frame.getByRole('button',{name:'Сбросить',exact:true}).click();
+  assert.equal(await stages.getByRole('checkbox',{name:'Готово',exact:true}).isChecked(),false);
+  assert.equal(await link.count(),0);
   await page.locator('[data-task-view=people]').click();
   await frame.locator('[data-person=p2]').click();
   const sent=frame.getByRole('region',{name:'Ему отправлено'});

@@ -37,7 +37,7 @@
     if (location.hash !== initialHash && (location.hash === '' || demoEntries.includes(location.hash))) location.reload();
   });
 
-  const ui = { shownLanes: new Set() }, statisticFilters = {}, dashboardOpened={};
+  const ui = { shownLanes: new Set(), mapStages: V.defaultMapStages() }, statisticFilters = {}, dashboardOpened={};
   const laneToggles = document.querySelectorAll('[data-board-lane]');
   let origin={view:'board',scroll:0}, savedForm='', savedFiles='', awaitingView='';
   const removedDraftStages=new Set();
@@ -155,7 +155,7 @@
   const assignmentStatuses = {open:'Открыто',done:'Выполнено'};
   const standaloneExpectation = t => !t.waitFor ? t.expect : '';
   function searchVisible() {
-    const q = $('#search').value.trim().toLocaleLowerCase('ru'), stage = view==='board'?'':$('#stage-filter').value;
+    const q = $('#search').value.trim().toLocaleLowerCase('ru'), stage = ['board','map'].includes(view)?'':$('#stage-filter').value;
     const people = q ? new Map(state.contacts.map(p=>[p.id,p.name])) : null;
     const planning=view==='calendar'||view==='timeline';
     return state.tasks.filter(t=>(!planning||!t.deleted) && (!stage || t.stage===stage) && (!q || [t.title,t.context,t.project,t.done,t.next,standaloneExpectation(t),t.notes,
@@ -246,7 +246,8 @@
       toggle.setAttribute('aria-pressed',String(ui.shownLanes.has(stage)));
       toggle.textContent=`${M.stages[stage]} · ${state.tasks.filter(t=>W.lanes(t,today,now).includes(stage)).length}`;
     }
-    $('#stage-control').hidden=board;
+    $('#stage-control').hidden=board||view==='map';
+    mapStageFilter.hidden=view!=='map';
     if(!board) $('#board-filter-chips').hidden=true;
     const editing=view==='editor';
     $('#editor').hidden=!editing;
@@ -272,13 +273,15 @@
     $('#view-title').textContent=def[2];
 
 
-    $('#count').textContent=`Задач: ${tasks.length} из ${state.tasks.length}`;
+
     const dashboard=view==='statistics';
     $('#quick').hidden=dashboard;
 
     $('#count').hidden=dashboard;
 
     const context=makeContext(tasks);
+    const count=view==='map'?tasks.filter(t=>V.mapStageMatches(t,context)).length:tasks.length;
+    $('#count').textContent=`Задач: ${count} из ${state.tasks.length}`;
     const calendarNav=$('#calendar-nav');
     calendarNav.hidden=view!=='calendar';
     if(!calendarNav.hidden) {
@@ -336,6 +339,17 @@
     title.focus();
   }
   $('#stage-filter').innerHTML=opt('','Все стадии')+Object.entries(M.stages).map(([id,label])=>opt(id,label)).join('');
+  const mapStageFilter=document.createElement('fieldset');
+  mapStageFilter.id='map-stage-filter';
+  mapStageFilter.hidden=true;
+  mapStageFilter.innerHTML=`<legend>Стадии задач</legend><div>${Object.entries(M.stages).map(([id,label])=>`<label><input type="checkbox" value="${id}"${ui.mapStages.has(id)?' checked':''}>${esc(label)}</label>`).join('')}</div>`;
+  $('.workspace-controls .filters').after(mapStageFilter);
+  mapStageFilter.addEventListener('change',e=>{
+    const {value,checked}=e.target;
+    if(!Object.hasOwn(M.stages,value))return;
+    if(checked) ui.mapStages.add(value); else ui.mapStages.delete(value);
+    render();
+  });
   let initialized=false;
   const send=message=>window.parent.postMessage({channel,...message},'*');
   const status=()=>$('#storage').textContent;
@@ -1729,7 +1743,10 @@
     else if(d.fileContext) { const body=draft.files.find(x=>x.id===d.fileContext).mail.body, input=$('#task-form [name="context"]'); input.value=[input.value,body].filter(Boolean).join('\n\n').slice(0,100000); alert('Текст добавлен в контекст карточки.'); }
     else if(d.action) ({
       new:()=>openTask(), close:()=>leaveEditor(), 'close-quick':()=>$('#quick-dialog').close(), 'close-utility':()=>$('#utility').close(),
-      clear:()=>{ $('#search').value=''; $('#stage-filter').value=''; if(view==='board') boardFilters.reset(); render(); },
+      clear:()=>{ $('#search').value=''; $('#stage-filter').value=''; if(view==='board') boardFilters.reset(); if(view==='map'){
+        ui.mapStages=V.defaultMapStages();
+        for(const box of mapStageFilter.querySelectorAll('input'))box.checked=ui.mapStages.has(box.value);
+      } render(); },
       'close-drill':()=>{ $('#drill').hidden=true; }, contacts:()=>contacts(), 'add-contact':()=>contacts('',true), 'new-contact':()=>{contacts();$('#contact-form [name=firstName]').focus();}, outlook:()=>$('#outlook-file').click(),
       'close-stat-drill':()=>{ const root=b.closest('[data-stat-view]'); root.querySelector('[data-stat-drill]').hidden=true; statTriggers.get(root)?.focus({preventScroll:true}); },
       draft:()=>draftMail({...draft,...formValues()})
