@@ -19,6 +19,7 @@ const recordsDir = path.join(dataDir, 'records');
 const installationPath = path.join(dataDir, 'installation.json');
 const runtimePath = path.join(dataDir, 'runtime.json');
 const staticFiles = new Set(require('./server-support/static.json'));
+const backendVersion = require('./server-support/version.json').version;
 const mime = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'};
 const keys = new Set(['tasks', 'notes', 'links', 'settings', 'reports', 'preferences', 'link-clicks']);
 const taskParts = ['tasks-active', 'tasks-closed', 'task-order'];
@@ -531,7 +532,7 @@ async function main() {
   const startedAt = now();
   let port, origin, installationId, stopping = false, ready = false;
   const engine = 'node';
-  const status = state => ({engine, pid: process.pid, startedAt, port, origin, installationId,
+  const status = state => ({engine, backendVersion, pid: process.pid, startedAt, port, origin, installationId,
     revision: state.revision, updatedAt: state.updatedAt});
   const voiceRoutes = require('./server-support/voice.cjs')(fail, header);
   const server = http.createServer({requestTimeout: 15_000, headersTimeout: 5_000}, async (req, res) => {

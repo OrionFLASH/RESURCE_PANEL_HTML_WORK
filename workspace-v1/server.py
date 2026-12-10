@@ -36,6 +36,7 @@ RECORD_DIR = DATA_DIR / 'records'
 INSTALLATION_PATH = DATA_DIR / 'installation.json'
 RUNTIME_PATH = DATA_DIR / 'runtime.json'
 STATIC = frozenset(json.loads((ROOT / 'server-support' / 'static.json').read_text('utf-8')))
+BACKEND_VERSION = json.loads((ROOT / 'server-support' / 'version.json').read_text('utf-8'))['version']
 MIME = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
 DATASETS = frozenset(('tasks', 'notes', 'links', 'settings', 'reports', 'preferences', 'link-clicks'))
 BASIC_PARTS = DATASETS - {'tasks'}
@@ -743,7 +744,7 @@ class Navigator(ThreadingHTTPServer):
         self.voice = import_module('server-support.voice_proxy').VoiceProxy()
 
     def status(self, state):
-        return dict(engine=self.engine, pid=os.getpid(), startedAt=self.started_at, port=self.server_port,
+        return dict(engine=self.engine, backendVersion=BACKEND_VERSION, pid=os.getpid(), startedAt=self.started_at, port=self.server_port,
                     origin=self.origin, installationId=self.installation_id,
                     revision=state['revision'], updatedAt=state['updatedAt'])
 

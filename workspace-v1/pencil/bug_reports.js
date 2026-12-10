@@ -42,8 +42,9 @@ toolbar.innerHTML=`
 <button id="bug-float-stop" type="button" aria-label="Остановить захват" title="Остановить захват" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>`;
 const rail=$('section-rail');
 const links=document.createElement('div');links.className='section-rail-scroll';
-links.append(...rail.children);
-rail.append(links,toolbar);
+const versions=$('workspace-versions');
+links.append(...[...rail.children].filter(child=>child!==versions));
+rail.prepend(links,toolbar);
 let reports=[],draft=null,activeShot=0,awaitingShot=false,storageOk=false,serverUnreadable=false,loaded=false,persistQueue=Promise.resolve(),stream=null,video=null,busy=false,imageBusy=false,imageRevision=0,statusTimer=null,previewRevision=0,replaceDecision=null;
 const now=()=>new Date().toISOString(),id=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
 function notify(text){$('bug-status').textContent=text;$('bug-status').hidden=false;clearTimeout(statusTimer);statusTimer=setTimeout(()=>$('bug-status').hidden=true,6000);}

@@ -2,6 +2,9 @@
 (function () {
   'use strict';
   const $=id=>document.getElementById(id);
+  const showVersion=(id,version)=>{if(typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version))$(id).textContent=version;};
+  showVersion('frontend-version',window.RP_VERSION?.version);
+  showVersion('backend-version',window.NavigatorServerBoot?.backendVersion);
   const frame=$('tasks-pane'), links=$('links-nav'), tasks=$('tasks-nav');
   const channel='routes-relief-v2';
   const tokenNames=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];

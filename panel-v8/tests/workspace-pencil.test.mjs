@@ -20,13 +20,24 @@ test('Pencil stays at the bottom of the left rail outside the workspace',async()
     await page.goto(new URL('../../workspace-v1/index.html?mode=demo#demo',import.meta.url).href,{waitUntil:'commit'});
     for(const viewport of [{width:1280,height:900},{width:460,height:650}]){
       await page.setViewportSize(viewport);
+      await page.locator('#workspace-versions').evaluate(footer=>{
+        const pencil=document.querySelector('#bug-float');
+        const rail=footer.closest('#section-rail');
+        const box=footer.getBoundingClientRect();
+        const rows=[...footer.children];
+        if(footer.parentElement!==rail||footer.previousElementSibling!==pencil||rows.length!==2||box.bottom>rail.getBoundingClientRect().bottom)
+          throw Error('Versions must be docked below the pencil as two rows');
+        if(!/^Фронтенд \d+\.\d+\.\d+$/.test(rows[0].textContent)||rows[1].textContent!=='Бэкенд —')throw Error('Incorrect offline versions');
+        if(parseFloat(getComputedStyle(footer).fontSize)>11)throw Error('Version text is not compact');
+      });
       await page.locator('#bug-pencil').evaluate(button=>{
         const rail=button.closest('#section-rail');
         assertGeometry(rail,button);
         function assertGeometry(rail,button){
           if(!rail)throw Error('Pencil is outside the left rail');
           const box=rail.getBoundingClientRect(), panel=button.parentElement.getBoundingClientRect();
-          if(panel.width===0||panel.right>box.right||panel.bottom>box.bottom||box.bottom-panel.bottom>12)throw Error('Pencil is not docked at the rail bottom');
+          const footer=rail.querySelector('#workspace-versions').getBoundingClientRect();
+          if(panel.width===0||panel.right>box.right||panel.bottom>footer.top||footer.top-panel.bottom>12)throw Error('Pencil is not docked at the rail bottom');
         }
       });
     }
@@ -61,6 +72,8 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
     await page.addInitScript(()=>Object.defineProperty(navigator,'mediaDevices',{value:undefined}));
     await page.route(/^https?:\/\//,route=>route.request().url().startsWith(origin)?route.continue():route.abort());
     await page.goto(origin);
+    assert.equal(await page.locator('#frontend-version').textContent(),'8.2.11');
+    assert.equal(await page.locator('#backend-version').textContent(),'1.0.0');
     await page.locator('#bug-pencil').click();
     await page.locator('#bug-editor').waitFor();
     assert.match(await page.locator('#bug-context').textContent(),/Ссылки/);
@@ -72,13 +85,13 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
     await page.locator('#bug-cancel').click();
     await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
     await page.locator('#tasks-nav > summary').click();
-    await page.locator('[data-task-view=calendar]').click();
+    await page.locator('[data-task-view=board]').click();
     const app=page.frameLocator('#tasks-pane');
     await app.getByRole('button',{name:'+ Новая задача',exact:true}).click();
     await app.getByLabel('Название',{exact:true}).fill('PRIVATE_QA_TASK');
     await app.getByRole('button',{name:'Добавить замечание для ИИ',exact:true}).click();
     await page.locator('#bug-editor').waitFor();
-    assert.match(await page.locator('#bug-context').textContent(),/Создание и редактирование задач.*Новая задача/);
+    assert.match(await page.locator('#bug-context').textContent(),/Канбан.*Новая задача/);
     const png=await page.screenshot();
     await page.locator('#bug-file').setInputFiles({name:'evidence.png',mimeType:'image/png',buffer:png});
     await page.locator('#bug-centered').click();
@@ -96,7 +109,7 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
       throw new Error(`${error.message}\nExporter: ${await page.locator('#bug-list-error').textContent()}`);
     });
     const result=JSON.parse(execFileSync('python3',['-c',`import sys,zipfile,json\nwith zipfile.ZipFile(sys.argv[1]) as z:\n m=json.loads(z.read('reports/001/metadata.json'))\n print(json.dumps({'names':z.namelist(),'page':m['context']['page'],'window':m['context']['window'],'marks':m['screenshots'][0]['annotations'],'png':z.read('reports/001/screenshot.png')[:8].hex()}))`,await download.path()],{encoding:'utf8'}));
-    assert.equal(result.page.title,'Создание и редактирование задач');
+    assert.equal(result.page.title,'Канбан');
     assert.equal(result.window.title,'Новая задача');
     assert.equal(result.marks[0].comment,'Проверить выделенную область');
     assert.equal(result.png,'89504e470d0a1a0a');
