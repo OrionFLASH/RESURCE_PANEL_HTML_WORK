@@ -79,10 +79,16 @@ test('Dictation is opt-in, cancels capture and late replies, and inserts only on
   assert.equal(statusCalls.length, 0);
   await openSettings();
   const settings = app.locator('.voice-settings');
+  await settings.getByRole('textbox',{name:'Порт llama.cpp'}).fill('19332');
+  await settings.getByRole('textbox',{name:'Порт адаптера GigaAM'}).fill('19333');
+  await settings.getByRole('button',{name:'Сохранить порты'}).click();
+  assert.equal(statusCalls.length,0);
   await settings.getByRole('combobox',{name:'Модель распознавания'}).waitFor({state:'attached'});
   const statusRequest = page.waitForRequest(req => req.url().endsWith('/__navigator/voice/status'));
   await toggle.check();
-  await statusRequest;
+  const configuredRequest=await statusRequest;
+  assert.equal(await configuredRequest.headerValue('x-navigator-llama-port'),'19332');
+  assert.equal(await configuredRequest.headerValue('x-navigator-voice-port'),'19333');
   await settings.getByText('Адаптер не настроен',{exact:true}).waitFor();
   await settings.getByText('Нет ответа на локальном порту',{exact:true}).waitFor();
   assert.equal(await settings.getByRole('combobox',{name:'Модель распознавания'}).inputValue(), 'gigaam-v4');

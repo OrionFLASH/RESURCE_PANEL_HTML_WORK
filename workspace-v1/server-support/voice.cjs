@@ -65,22 +65,29 @@ function llamaHealth(port) {
   });
 }
 
-function createVoiceRoute(fail, header) {
+function createVoiceRoute(fail, header, serverPort) {
   const port = process.env.NAVIGATOR_VOICE_PORT || '';
   const token = process.env.NAVIGATOR_VOICE_TOKEN || '';
-  const configured = /^[0-9]{1,5}$/.test(port) && Number(port) > 1023 && Number(port) <= 65535 && /^[a-f0-9]{64}$/.test(token);
+  const validPort = value => /^[0-9]{1,5}$/.test(value) && Number(value) > 1023 && Number(value) <= 65535;
+  const resolvePort = (req, name, fallback) => {
+    const value = req ? header(req,name) : undefined;
+    if(value === undefined) return validPort(fallback)&&Number(fallback)!==serverPort()?Number(fallback):0;
+    if(value==='0')return 0;
+    if(!validPort(value)||Number(value)===serverPort())fail(400,'Недопустимый локальный порт.');
+    return Number(value);
+  };
   const rawLlamaPort = process.env.NAVIGATOR_LLAMA_PORT ?? '8080';
-  const llamaPort = /^\d{1,5}$/.test(rawLlamaPort) && Number(rawLlamaPort) > 1023 && Number(rawLlamaPort) <= 65535 ? Number(rawLlamaPort) : 0;
-  const probeModel = async signal => {
+  const probeModel = async (target, signal) => {
     const nonce=randomBytes(32).toString('hex');
-    const result = await backend(Number(port), token, '/v1/models', signal, 2000, null, nonce).catch(() => null);
+    const result = await backend(target, token, '/v1/models', signal, 2000, null, nonce).catch(() => null);
     const proof=createHmac('sha256',token).update(`${protocol}:${model}:${nonce}`).digest();
     return typeof result?.proof==='string'&&/^[a-f0-9]{64}$/.test(result.proof)&&timingSafeEqual(proof,Buffer.from(result.proof,'hex'))&&
       Array.isArray(result.data) && result.data.some(row => row?.id === model);
   };
   let busy = false;
   const transcribe = async (req, res) => {
-    if (!configured) fail(503, 'Локальный GigaAM v4 не настроен.');
+    const target=resolvePort(req,'x-navigator-voice-port',port);
+    if (!target || !/^[a-f0-9]{64}$/.test(token)) fail(503, 'Локальный GigaAM v4 не настроен.');
     if (header(req, 'transfer-encoding') !== undefined) fail(400, 'Content-Length is required');
     if (header(req, 'content-type')?.toLowerCase() !== 'audio/wav') fail(415, 'Ожидается audio/wav.');
     const length = header(req, 'content-length');
@@ -108,11 +115,11 @@ function createVoiceRoute(fail, header) {
           !audio.subarray(8, 16).equals(format) || !audio.subarray(16, 40).equals(pcm) || audio.readUInt32LE(40) !== size - 44) {
         fail(400, 'Ожидается WAV PCM 16 бит, моно, 16 кГц.');
       }
-      if (!await probeModel(cancellation.signal)) fail(503, 'Локальный адаптер GigaAM v4 недоступен или несовместим.');
+      if (!await probeModel(target,cancellation.signal)) fail(503, 'Локальный адаптер GigaAM v4 недоступен или несовместим.');
       if (cancellation.signal.aborted) return;
       const boundary = randomBytes(24).toString('hex');
       const head = `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${model}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\nContent-Type: audio/wav\r\n\r\n`;
-      const result = await backend(Number(port), token, '/v1/audio/transcriptions',
+      const result = await backend(target, token, '/v1/audio/transcriptions',
         cancellation.signal, 65_000,
         {boundary, body:Buffer.concat([Buffer.from(head), audio, Buffer.from(`\r\n--${boundary}--\r\n`)])}).catch(() => null);
       if (typeof result?.text !== 'string' || Buffer.byteLength(result.text) > 8000 || /[\uD800-\uDFFF]/u.test(result.text)) {
@@ -130,8 +137,11 @@ function createVoiceRoute(fail, header) {
       busy = false;
     }
   };
-  const status = async () => {
-    const [llama, available] = await Promise.all([llamaHealth(llamaPort), configured && probeModel()]);
+  const status = async req => {
+    const llamaPort=resolvePort(req,'x-navigator-llama-port',rawLlamaPort);
+    const target=resolvePort(req,'x-navigator-voice-port',port);
+    const configured=target&&/^[a-f0-9]{64}$/.test(token);
+    const [llama, available] = await Promise.all([llamaHealth(llamaPort), configured && probeModel(target)]);
     return {llama, gigaam:configured ? (available ? 'available' : 'unavailable') : 'unconfigured'};
   };
   return {transcribe, status};

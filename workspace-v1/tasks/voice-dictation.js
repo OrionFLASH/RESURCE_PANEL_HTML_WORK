@@ -2,6 +2,14 @@
 (() => {
   'use strict';
   const key = 'navigator.voice.enabled.v1';
+  const portsKey = 'navigator.voice.ports.v1';
+  const portFields = [['llama','X-Navigator-Llama-Port'],['adapter','X-Navigator-Voice-Port']];
+  const validPort = value => value===''||value==='0'||(/^\d{1,5}$/.test(value)&&Number(value)>=1024&&Number(value)<=65535&&Number(value)!==Number(location.port));
+  function ports(){try{return JSON.parse(localStorage.getItem(portsKey))||{};}catch{return {};}}
+  function voiceHeaders(){
+    const saved=ports();
+    return Object.fromEntries(portFields.flatMap(([field,header])=>typeof saved[field]==='string'&&saved[field]&&validPort(saved[field])?[[header,saved[field]]]:[]));
+  }
   const limit = 20;
   const moduleUrl = new URL('voice-pcm.js', document.currentScript.src);
   const fields = '#task-form :is([name=title],[name=context],[name=next],[name=done],[name=notes],[name=expect]), #work-stage-form :is([name=title],[name=description],[name=text],[name=comment],[name=outcome]), :is(#quick-form,#workspace-quick-form) [name=title]';
@@ -82,7 +90,7 @@
       if (payload.size < 44 + 3200) return status(run, 'Запись слишком короткая. Попробуйте ещё раз.');
       status(run, 'Распознавание на локальном сервере…');
       run.timer = setTimeout(() => run.abort.abort(), 75000);
-      const result = await store().request('/__navigator/voice/transcribe', {method:'POST', body:payload, signal:run.abort.signal});
+      const result = await store().request('/__navigator/voice/transcribe', {method:'POST', headers:run.headers,body:payload, signal:run.abort.signal});
       if (!live(run)) return;
       const text = typeof result?.text === 'string' ? result.text.trim() : '';
       run.preview.textContent = text; run.preview.hidden = !text;
@@ -98,7 +106,7 @@
     const panel = document.createElement('div'), message = document.createElement('p'), preview = document.createElement('p'), actions = document.createElement('div');
     panel.className = 'voice-panel'; message.setAttribute('role','status'); preview.hidden = true;
     panel.append(message,preview,actions); mic.after(panel); mic.disabled = true;
-    const run = current = {field,mic,panel,message,preview,actions,phase:'setup',chunks:[],count:0,abort:new AbortController()};
+    const run = current = {field,mic,panel,message,preview,actions,headers:voiceHeaders(),phase:'setup',chunks:[],count:0,abort:new AbortController()};
     status(run,'Проверка локального адаптера…');
     try {
       if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext || !window.AudioWorkletNode) {
@@ -108,7 +116,7 @@
       const resume=run.audio.resume(); // Initiate during the explicit click for Safari.
       void resume.catch(()=>{});
       run.timer=setTimeout(()=>run.abort.abort(),5000);
-      const backend=await store().request('/__navigator/voice/status',{method:'POST',signal:run.abort.signal});
+      const backend=await store().request('/__navigator/voice/status',{method:'POST',headers:run.headers,signal:run.abort.signal});
       clearTimeout(run.timer);
       if(!live(run))return;
       if(backend?.gigaam!=='available'){
@@ -168,8 +176,10 @@
   function updateSettings(on, refresh = false) {
     const panel = document.querySelector('.voice-settings');
     if (panel === checkedPanel && !refresh && Boolean(check) === Boolean(on && panel)) return;
+    const isNew=panel!==checkedPanel;
     check?.abort(); check = null; checkedPanel = panel;
     if (!panel) return;
+    if(isNew)fillPorts(panel);
     panel.querySelector('#local-voice-refresh').disabled = !on;
     const show = (llama, model) => {
       panel.querySelector('#local-voice-llama').textContent = llama;
@@ -181,12 +191,27 @@
     const timer = setTimeout(() => run.abort(), 5000);
     const llama = {ready:'HTTP-сервис отвечает', loading:'Загрузка модели', unavailable:'Нет ответа на локальном порту', incompatible:'Ответ не похож на llama-server', unconfigured:'Порт не настроен'};
     const model = {available:'Адаптер ONNX сообщает о доступности GigaAM v4', unavailable:'Адаптер недоступен или несовместим', unconfigured:'Адаптер не настроен'};
-    store().request('/__navigator/voice/status', {method:'POST', signal:run.signal}).then(result => {
+    store().request('/__navigator/voice/status', {method:'POST', headers:voiceHeaders(),signal:run.signal}).then(result => {
       if (check === run && enabled() && panel.isConnected) show(llama[result?.llama] || 'Статус неизвестен', model[result?.gigaam] || 'Статус неизвестен');
     }).catch(() => {
       if (check === run && enabled() && panel.isConnected) show('Не удалось проверить', 'Не удалось проверить');
     }).finally(() => clearTimeout(timer));
   }
+  function fillPorts(root){
+    const saved=ports();
+    for(const [field] of portFields){const input=root.querySelector(`[name=${field}]`);if(input)input.value=typeof saved[field]==='string'&&validPort(saved[field])?saved[field]:'';}
+  }
+  document.addEventListener('submit', event => {
+    if(event.target.id!=='local-voice-ports')return;
+    event.preventDefault();
+    const form=event.target, message=form.querySelector('output');
+    const data=Object.fromEntries(portFields.map(([field])=>[field,form.elements[field].value.trim()]));
+    if(!Object.values(data).every(validPort)){message.textContent='Укажите 0, порт от 1024 до 65535 (не порт Навигатора) или оставьте поле пустым.';return;}
+    try {localStorage.setItem(portsKey,JSON.stringify(data));}
+    catch {message.textContent='Браузер не разрешил сохранить порты.';return;}
+    message.textContent='Порты сохранены в этом браузере.';
+    cancel(); updateSettings(enabled(),true);
+  });
   document.addEventListener('click', event => {
     if (event.target.id === 'local-voice-refresh' && enabled()) updateSettings(true, true);
   });
@@ -203,6 +228,10 @@
     sync();
   });
   window.addEventListener('storage', event => {
+    if(event.key===portsKey){
+      cancel(); const panel=document.querySelector('.voice-settings');if(panel)fillPorts(panel);
+      updateSettings(enabled(),true);return;
+    }
     if (event.key !== key && event.key !== null) return;
     const toggle = document.querySelector('#local-voice-toggle');
     if (toggle) toggle.checked = !!enabled();
@@ -211,6 +240,6 @@
   window.addEventListener('pagehide', () => {cancel(); check?.abort();});
   new MutationObserver(sync).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open']});
   if (window.frameElement) new MutationObserver(sync).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
-  window.LocalVoice = {sync, settings: () => store()?.active ? `<section class="panel voice-settings" aria-labelledby="local-voice-heading"><h3 id="local-voice-heading">Голосовой ввод</h3><label><input id="local-voice-toggle" role="switch" type="checkbox" aria-describedby="local-voice-help"${enabled()?' checked':''}> Голосовой ввод</label><p id="local-voice-help">Только на этом браузере. Запись начинается по кнопке; аудио обрабатывается локально.</p><label for="local-voice-model">Модель распознавания</label><select id="local-voice-model"><option value="gigaam-v4">GigaAM v4</option></select><dl aria-live="polite"><dt>llama.cpp</dt><dd id="local-voice-llama">Не проверяется</dd><dt>GigaAM v4</dt><dd id="local-voice-model-status">Голосовой ввод выключен</dd></dl><button type="button" id="local-voice-refresh" disabled>Проверить подключение</button><p>Диктовка GigaAM использует отдельный адаптер ONNX, не llama.cpp.</p></section>` : ''};
+  window.LocalVoice = {sync, settings: () => store()?.active ? `<section class="panel voice-settings" aria-labelledby="local-voice-heading"><h3 id="local-voice-heading">Голосовой ввод</h3><label><input id="local-voice-toggle" role="switch" type="checkbox" aria-describedby="local-voice-help"${enabled()?' checked':''}> Голосовой ввод</label><p id="local-voice-help">Только на этом браузере. Запись начинается по кнопке; аудио обрабатывается локально.</p><label for="local-voice-model">Модель распознавания</label><select id="local-voice-model"><option value="gigaam-v4">GigaAM v4</option></select><form id="local-voice-ports" aria-label="Локальные порты"><p>Адрес обоих сервисов — 127.0.0.1. Пустое поле использует настройку сервера, 0 отключает подключение. Токен адаптера задаётся на сервере.</p><div class="fields two"><label>Порт llama.cpp <input name="llama" inputmode="numeric" maxlength="5" placeholder="например, 19332"></label><label>Порт адаптера GigaAM <input name="adapter" inputmode="numeric" maxlength="5" placeholder="например, 19333"></label></div><button type="submit">Сохранить порты</button> <output role="status"></output></form><dl aria-live="polite"><dt>llama.cpp</dt><dd id="local-voice-llama">Не проверяется</dd><dt>GigaAM v4</dt><dd id="local-voice-model-status">Голосовой ввод выключен</dd></dl><button type="button" id="local-voice-refresh" disabled>Проверить подключение</button><p>Диктовка GigaAM использует отдельный совместимый адаптер, не llama.cpp.</p></section>` : ''};
   sync();
 })();

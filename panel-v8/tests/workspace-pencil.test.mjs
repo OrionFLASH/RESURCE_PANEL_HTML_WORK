@@ -73,7 +73,8 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
     await page.route(/^https?:\/\//,route=>route.request().url().startsWith(origin)?route.continue():route.abort());
     await page.goto(origin);
     assert.equal(await page.locator('#frontend-version').textContent(),await page.evaluate(()=>window.RP_VERSION.version));
-    assert.equal(await page.locator('#backend-version').textContent(),'1.0.0');
+    const liveVersion=await page.evaluate(async()=> (await (await fetch('/__navigator/status')).json()).backendVersion);
+    assert.equal(await page.locator('#backend-version').textContent(),liveVersion);
     await page.locator('#bug-pencil').click();
     await page.locator('#bug-editor').waitFor();
     assert.match(await page.locator('#bug-context').textContent(),/Ссылки/);

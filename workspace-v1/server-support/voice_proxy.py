@@ -1,4 +1,5 @@
 """Dependency-free Navigator proxy. The optional recognizer is a separate process."""
+from copy import copy
 import hmac
 import http.client
 import json
@@ -53,6 +54,20 @@ class VoiceProxy:
         llama_port = os.environ.get('NAVIGATOR_LLAMA_PORT', '8080')
         self.llama_port = int(llama_port) if re.fullmatch(r'[0-9]{1,5}', llama_port) else 0
         self.busy = Lock()
+
+    def for_request(self, handler, error):
+        scoped = copy(self)  # Share the inference lock; do not mutate another request's ports.
+        for field, name in (('port', 'X-Navigator-Voice-Port'), ('llama_port', 'X-Navigator-Llama-Port')):
+            value = handler.header(name)
+            if value is not None:
+                if value != '0' and (not re.fullmatch(r'[0-9]{1,5}', value) or not 1023 < int(value) <= 65535
+                                     or int(value) == handler.server.server_port):
+                    raise error(400, 'Недопустимый локальный порт.')
+                setattr(scoped, field, int(value))
+            elif getattr(scoped, field) == handler.server.server_port:
+                setattr(scoped, field, 0)
+        scoped.configured = 1023 < scoped.port <= 65535 and re.fullmatch(r'[a-f0-9]{64}', scoped.token)
+        return scoped
 
     def llama_health(self):
         if not 1023 < self.llama_port <= 65535:

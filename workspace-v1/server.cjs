@@ -534,7 +534,7 @@ async function main() {
   const engine = 'node';
   const status = state => ({engine, backendVersion, pid: process.pid, startedAt, port, origin, installationId,
     revision: state.revision, updatedAt: state.updatedAt});
-  const voiceRoutes = require('./server-support/voice.cjs')(fail, header);
+  const voiceRoutes = require('./server-support/voice.cjs')(fail, header, () => port);
   const server = http.createServer({requestTimeout: 15_000, headersTimeout: 5_000}, async (req, res) => {
     const head = req.method === 'HEAD';
     try {
@@ -579,7 +579,7 @@ async function main() {
       const supplied = header(req, 'x-navigator-token');
       if (source !== origin || !supplied || supplied.length !== 64 || !/^[a-f0-9]{64}$/.test(supplied) ||
           !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) fail(403, 'Origin and token are required');
-      if (voiceStatus) return send(res, 200, await voiceRoutes.status());
+      if (voiceStatus) return send(res, 200, await voiceRoutes.status(req));
       if (voice) {
         const result = await voiceRoutes.transcribe(req, res);
         if (result && !res.destroyed) return send(res, 200, result);

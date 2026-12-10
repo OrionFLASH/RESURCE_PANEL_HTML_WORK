@@ -152,6 +152,10 @@ for (const engine of Object.keys(engines)) test(`${engine}: voice validates WAV 
   assert.equal(requests.length, beforeStatus);
   assert.deepEqual(await json(await api(navigator,'voice/status',{method:'POST'})), {llama:'ready',gigaam:'available'});
   assert.deepEqual(requests.slice(beforeStatus).sort(), [['GET','/health'],['GET','/v1/models']]);
+  const overrides = {'X-Navigator-Llama-Port':'0','X-Navigator-Voice-Port':String(backend.address().port)};
+  assert.deepEqual(await json(await api(navigator,'voice/status',{method:'POST',headers:overrides})), {llama:'unconfigured',gigaam:'available'});
+  await json(await api(navigator,'voice/status',{method:'POST',headers:{'X-Navigator-Voice-Port':'http://example.test'}}),400);
+  await json(await upload(wav, {'X-Navigator-Voice-Port':new URL(navigator.origin).port}),400);
   assert.deepEqual(await json(await api(navigator,'state')), initial);
 });
 

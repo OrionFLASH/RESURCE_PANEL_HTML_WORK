@@ -683,9 +683,9 @@ class Handler(BaseHTTPRequestHandler):
         if source != server.origin or not supplied or not re.fullmatch(r'[a-f0-9]{64}', supplied) or not hmac.compare_digest(supplied, server.token):
             raise HttpError(403, 'Origin and token are required')
         if voice_status:
-            return self.reply(200, server.voice.status())
+            return self.reply(200, server.voice.for_request(self, HttpError).status())
         if voice:
-            return self.reply(200, server.voice.transcribe(self, HttpError))
+            return self.reply(200, server.voice.for_request(self, HttpError).transcribe(self, HttpError))
         payload = self.body() if change or restore else {}
         with server.transaction:
             if server.stopping:
