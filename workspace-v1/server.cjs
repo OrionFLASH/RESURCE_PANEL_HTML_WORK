@@ -430,13 +430,57 @@ function archived(id, metadataOnly = false) {
   return metadataOnly ? state : {state};
 }
 
-function backups() {
+function backupIds() {
   const files = fs.readdirSync(backupDir, {withFileTypes: true});
   return files.filter(file => file.isFile() && file.name.endsWith('.json') && backupId.test(file.name.slice(0, -5)))
-    .map(file => file.name.slice(0, -5)).sort().reverse().map(id => {
+    .map(file => file.name.slice(0, -5)).sort().reverse();
+}
+function backups() {
+  return backupIds().map(id => {
       const {revision, updatedAt} = archived(id, true);
       return {id, updatedAt, revision};
     });
+}
+
+function storageOverview() {
+  const {manifest, parts} = currentSnapshot();
+  const internal = new Set(['tasks-meta', 'task-order']);
+  const count = (key, value) => {
+    if (key === 'notes' || key === 'links') value = value?.[key] ?? value;
+    if (Array.isArray(value)) return value.length;
+    if (key === 'link-clicks' && object(value)) return Object.keys(value).length;
+    return ['settings', 'preferences'].includes(key) && object(value) ? 1 : null;
+  };
+  const cache = new Map();
+  const pathFor = (key, digest) => `records/${key}-${digest}.json`;
+  const files = Object.fromEntries(Object.entries(manifest.parts).filter(([key]) => !internal.has(key)).map(([key,digest]) => {
+    const path = pathFor(key,digest), size = count(key,parts[key]);
+    cache.set(path,size);
+    return [key,{current:{path,count:size},previous:null}];
+  }));
+  const history = [];
+  for (const id of backupIds()) {
+    let doc;
+    try { doc = archived(id,true); } catch { continue; }
+    const counts = {};
+    if (doc.version === 2) {
+      for (const [key,digest] of Object.entries(doc.parts)) {
+        if (internal.has(key)) continue;
+        const path = pathFor(key,digest);
+        if (!cache.has(path)) {
+          try { cache.set(path,count(key,readRecord(key,digest))); } catch { cache.set(path,null); }
+        }
+        counts[key] = cache.get(path);
+        if (owns(files,key) && doc.revision < manifest.revision && !files[key].previous && path !== files[key].current.path && counts[key] !== null) {
+          files[key].previous = {path,count:counts[key]};
+        }
+      }
+    } else {
+      for (const [key,value] of Object.entries(splitParts(doc.data))) if (!internal.has(key)) counts[key] = count(key,value);
+    }
+    history.push({id,revision:doc.revision,updatedAt:doc.updatedAt,counts});
+  }
+  return {revision:manifest.revision,files,backups:history};
 }
 
 function commit(previous, data, {merge = false, source} = {}) {
@@ -565,6 +609,7 @@ async function main() {
           return send(res, 200, {...status(state), parts: manifest.parts}, undefined, head);
         }
         if (route === 'backups') return send(res, 200, {backups: backups()}, undefined, head);
+        if (route === 'storage-overview') return send(res, 200, storageOverview(), undefined, head);
         if (route.startsWith('backups/')) return send(res, 200, toWire(archived(route.slice(8)).state), undefined, head);
         if (route === 'restore' || route === 'stop') fail(405, 'Method not allowed');
         fail(404, 'Not found');

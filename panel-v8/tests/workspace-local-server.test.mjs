@@ -95,6 +95,21 @@ async function json(response, status = 200) {
   return body;
 }
 
+for (const engine of Object.keys(engines)) test(`${engine}: storage overview counts separate files and finds the last different version`, async t => {
+  const server=await start(t,await fixture(t),engine);
+  for(const [revision,changes] of [[0,{tasks:{version:1,tasks:[{id:'a'}],contacts:[{id:'p'}]}}],[1,{tasks:{version:1,tasks:[{id:'a'},{id:'b'}],contacts:[{id:'p'}]}}],[2,{notes:{notes:[{id:'n'}]}}]]){
+    await json(await api(server,'state',{method:'PUT',body:{revision,changes}}));
+  }
+  const result=await json(await api(server,'storage-overview'));
+  assert.equal(result.revision,3);
+  assert.equal(result.files['tasks-active'].current.count,2);
+  assert.equal(result.files['tasks-active'].previous.count,1);
+  assert.match(result.files.contacts.current.path,/^records\/contacts-[a-f0-9]{64}\.json$/);
+  assert.equal(result.files.contacts.previous,null);
+  assert.equal(result.backups.find(row=>row.revision===2).counts.contacts,1);
+  assert.equal(result.backups.find(row=>row.revision===2).counts['tasks-active'],2);
+});
+
 for (const engine of Object.keys(engines)) test(`${engine}: voice requires the same-origin token and is unavailable without configuration`, async t => {
   const server = await start(t, await fixture(t), engine);
   await json(await api(server, 'voice/transcribe', {method:'POST', authorized:false}), 403);

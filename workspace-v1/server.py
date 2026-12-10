@@ -500,16 +500,63 @@ def archived(archive_id, *, metadata_only=False):
     if isinstance(document, dict) and document.get('version') == 2:
         manifest = validate_manifest(document)
         if metadata_only:
-            return dict(revision=int(manifest['revision']), updatedAt=manifest['updatedAt'])
+            return manifest
         return assemble_state(manifest, read_records(manifest))
     state = legacy_state(document)
-    return dict(revision=state['revision'], updatedAt=state['updatedAt']) if metadata_only else state
+    return state
+
+
+def backup_ids():
+    return sorted((file.stem for file in BACKUP_DIR.iterdir() if file.suffix == '.json'
+                  and not file.is_symlink() and file.is_file() and BACKUP_ID.fullmatch(file.stem)), reverse=True)
 
 
 def backups():
-    ids = sorted((file.stem for file in BACKUP_DIR.iterdir() if file.suffix == '.json'
-                  and not file.is_symlink() and file.is_file() and BACKUP_ID.fullmatch(file.stem)), reverse=True)
-    return [dict(id=archive_id, **archived(archive_id, metadata_only=True)) for archive_id in ids]
+    return [dict(id=archive_id, revision=doc['revision'], updatedAt=doc['updatedAt'])
+            for archive_id in backup_ids() for doc in (archived(archive_id, metadata_only=True),)]
+
+
+def storage_overview():
+    manifest, records, _ = read_live()
+    internal = {'tasks-meta', 'task-order'}
+    cache, files, history = {}, {}, []
+
+    def count(key, value):
+        if key in ('notes', 'links') and isinstance(value, dict):
+            value = value.get(key)
+        if isinstance(value, list) or key == 'link-clicks' and isinstance(value, dict):
+            return len(value)
+        return 1 if key in ('settings', 'preferences') and isinstance(value, dict) else None
+
+    for key, digest in manifest['parts'].items():
+        if key not in internal:
+            path = f'records/{key}-{digest}.json'
+            cache[path] = count(key, records[key])
+            files[key] = dict(current=dict(path=path, count=cache[path]), previous=None)
+    for archive_id in backup_ids():
+        try:
+            doc = archived(archive_id, metadata_only=True)
+        except (OSError, ValueError, HttpError):
+            continue
+        counts = {}
+        if doc['version'] == 2:
+            for key, digest in doc['parts'].items():
+                if key in internal:
+                    continue
+                path = f'records/{key}-{digest}.json'
+                if path not in cache:
+                    try:
+                        cache[path] = count(key, read_record(key, digest))
+                    except (OSError, ValueError):
+                        cache[path] = None
+                counts[key] = cache[path]
+                if (key in files and doc['revision'] < manifest['revision'] and not files[key]['previous']
+                        and path != files[key]['current']['path'] and counts[key] is not None):
+                    files[key]['previous'] = dict(path=path, count=counts[key])
+        else:
+            counts = {key: count(key, value) for key, value in split_data(doc['data']).items() if key not in internal}
+        history.append(dict(id=archive_id, revision=doc['revision'], updatedAt=doc['updatedAt'], counts=counts))
+    return dict(revision=manifest['revision'], files=files, backups=history)
 
 
 def commit(live, data, *, merge=False, stored=False):
@@ -666,6 +713,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, dict(server.status(state), parts=manifest['parts']))
             if route == 'backups':
                 return self.reply(200, dict(backups=backups()))
+            if route == 'storage-overview':
+                return self.reply(200, storage_overview())
             if route.startswith('backups/'):
                 return self.reply(200, to_wire(archived(route[8:])))
             if route in ('stop', 'restore'):

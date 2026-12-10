@@ -10,6 +10,49 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import {chromium,webkit} from 'playwright';
 
 const source=fileURLToPath(new URL('../../workspace-v1/',import.meta.url));
+test('Storage overview shows independent files, selectable backups and passive voice diagnostics', async t=>{
+  const root=await mkdtemp(join(tmpdir(),'navigator-overview-'));
+  let child,closed;
+  t.after(async()=>{if(child){child.kill();await closed;}await rm(root,{recursive:true,force:true});});
+  await cp(source,root,{recursive:true,filter:f=>!f.endsWith('/navigator-data')});
+  child=spawn(process.execPath,[join(root,'server.cjs'),'0'],{stdio:['ignore','pipe','inherit']});
+  closed=once(child,'close');
+  const [line]=await Promise.race([once(createInterface({input:child.stdout}),'line'),closed.then(()=>{throw Error('Server did not start');})]);
+  const origin=line.match(/^OPEN (http:\/\/127\.0\.0\.1:\d+)\/$/)[1];
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch(process.env.PLAYWRIGHT_BROWSERS_PATH?{}:{channel:'chrome'});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1920,height:1080}});
+  await page.route(/^https?:\/\//,route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  let probes=0;
+  await page.route('**/__navigator/voice/status',route=>{probes++;return route.fulfill({json:{llama:'ready',gigaam:'unavailable'}});});
+  await page.goto(origin);
+  await page.evaluate(async()=>{
+    for(let i=1;i<=2;i++){
+      const tasks=Array.from({length:i},(_,n)=>({id:`test-${n}`,title:`Test ${n}`}));
+      await NavigatorStore.request('/__navigator/state',{method:'PUT',body:{revision:i-1,changes:{tasks:{version:1,tasks,contacts:[{id:'p'}]}}}});
+    }
+  });
+  await page.reload();
+  const indicator=page.locator('#navigator-server-toggle'), dialog=page.locator('#navigator-server-dialog');
+  await indicator.filter({hasText:'Сервер работает'}).click();
+  const files=dialog.locator('#navigator-storage-files');
+  await files.locator('[data-storage-part=tasks-active] .navigator-file-line').nth(1).getByText('1 зап.',{exact:true}).waitFor();
+  assert.match(await files.locator('[data-storage-part=contacts] code').first().textContent(),/^records\/contacts-/);
+  const picker=dialog.locator('#navigator-server-versions');
+  await picker.selectOption({label:await picker.locator('option').filter({hasText:/версия 1 · 2 зап\./}).textContent()});
+  assert.match(await dialog.locator('#navigator-backup-counts').textContent(),/Контакты: 1/);
+  const download=page.waitForEvent('download');await dialog.getByRole('button',{name:'Скачать',exact:true}).click();
+  assert.equal(JSON.parse(await readFile(await (await download).path(),'utf8')).revision,1);
+  assert.match(await dialog.locator('#navigator-voice-llama').textContent(),/Не проверяется/);
+  assert.equal(probes,0);
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.evaluate(()=>localStorage.setItem('navigator.voice.enabled.v1','1'));
+  await indicator.click();
+  await dialog.locator('#navigator-voice-gigaam').filter({hasText:'Адаптер недоступен'}).waitFor();
+  assert.match(await dialog.locator('#navigator-voice-llama').textContent(),/Отвечает/);
+  assert.equal(probes,1);
+});
+
 test('Navigator persists work, reports outage and exports pending edits without a server', {timeout:60000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'navigator-ui-'));
   const processes=[];
@@ -50,6 +93,20 @@ test('Navigator persists work, reports outage and exports pending edits without 
   assert.equal(await page.evaluate(()=>NavigatorStore.snapshot().data.tasks),undefined);
   await indicator.click();
   await dialog.getByText(/В серверном JSON нет набора задач/).waitFor();
+  assert.match(await dialog.locator('#navigator-voice-enabled').textContent(),/Выключен/);
+  assert.match(await dialog.locator('#navigator-voice-llama').textContent(),/Не проверяется/);
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  let probes=0;
+  await page.route('**/__navigator/voice/status',route=>{probes++;return route.fulfill({json:{llama:'ready',gigaam:'unavailable'}});});
+  await page.evaluate(()=>localStorage.setItem('navigator.voice.enabled.v1','1'));
+  await indicator.click();
+  await dialog.locator('#navigator-voice-llama').filter({hasText:'Отвечает'}).waitFor();
+  await dialog.locator('#navigator-voice-gigaam').filter({hasText:'Адаптер недоступен'}).waitFor();
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.evaluate(()=>localStorage.removeItem('navigator.voice.enabled.v1'));
+  await indicator.click();
+  await dialog.locator('#navigator-voice-gigaam').filter({hasText:'Не проверяется'}).waitFor();
+  assert.equal(probes,1);
   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
   const seeded={...fixture,tasks:[{...fixture.tasks[0],id:'from-json',title:'Server JSON task'}]};
   await page.locator('#backup-nav').click();
@@ -64,6 +121,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   assert.equal(await board.locator('.ticket[data-task-key="from-installed"]').count(),0);
   assert.equal(await page.evaluate(()=>NavigatorStore.state.data.tasks.tasks[0].id),'from-json');
   await indicator.click();
+  await dialog.locator('details:not([open]) > summary').click();
   assert.equal(await dialog.getByRole('button',{name:'Перенести из рабочих JS',exact:true}).count(),0);
   await dialog.getByRole('button',{name:'Создать резервную копию',exact:true}).click();
   await dialog.getByText('Снимок создан.',{exact:true}).waitFor();
@@ -139,24 +197,25 @@ test('Navigator persists work, reports outage and exports pending edits without 
     await page.locator('#navigator-server-toggle[data-server-state=online][data-save-state=writing]').waitFor();
     assert.ok(await page.evaluate(()=>quickSaveStates.includes('queued')));
     await indicator.click();
-    await dialog.locator('[data-storage-dataset=tasks][data-write-state=writing]').waitFor();
+    await dialog.locator('[data-storage-part=tasks-active][data-write-state=writing]').waitFor();
     await dialog.getByText(/records\/tasks-active-[a-f0-9]{64}\.json/).waitFor();
     for(const viewport of [{width:1536,height:800},{width:1920,height:1080}]){
       await page.setViewportSize(viewport);
-      assert.deepEqual(await dialog.evaluate(el=>({wide:el.getBoundingClientRect().width>1100,
-        fits:el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1,
-        columns:new Set(Array.from(el.querySelectorAll('.navigator-storage-layout > section'),s=>s.getBoundingClientRect().left)).size})),
-      {wide:true,fits:true,columns:3});
-      const actions=await dialog.locator('.navigator-storage-backups > .backup-actions').evaluate(bar=>{
+      const layout=await dialog.evaluate(el=>({wide:el.getBoundingClientRect().width>1100,
+        extraWidth:el.scrollWidth-el.clientWidth,extraHeight:el.scrollHeight-el.clientHeight,
+        sections:el.querySelectorAll('.navigator-storage-layout > section').length,
+        heights:[...el.querySelector('.navigator-storage-layout').children].map(node=>Math.round(node.getBoundingClientRect().height)),client:el.clientHeight}));
+      assert.ok(layout.wide&&layout.sections===4&&layout.extraWidth<=1&&layout.extraHeight<=1,JSON.stringify(layout));
+      const actions=await dialog.locator('.navigator-backup-picker').evaluate(bar=>{
         const bounds=bar.getBoundingClientRect();
-        const buttons=[...bar.querySelectorAll('button')].map(button=>button.getBoundingClientRect());
+        const buttons=[...bar.children].map(button=>button.getBoundingClientRect());
         return {count:buttons.length,rows:new Set(buttons.map(b=>Math.round(b.top))).size,
           fits:buttons.every(b=>b.left>=bounds.left-1&&b.right<=bounds.right+1)};
       });
       assert.deepEqual(actions,{count:3,rows:1,fits:true},`${viewport.width}×${viewport.height}`);
     }
   }finally{release();await page.unroute('**/__navigator/state',intercept);}
-  await dialog.locator('[data-storage-dataset=tasks][data-write-state=saved]').waitFor();
+  await dialog.locator('[data-storage-part=tasks-active][data-write-state=saved]').waitFor();
   const saved=await page.evaluate(()=>NavigatorStore.state.revision);
   await dialog.locator('#navigator-save-summary').getByText(new RegExp(`ревизии ${saved} из`)).waitFor();
   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -185,6 +244,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await add('Pending offline task');
   await indicator.filter({hasText:'Сервер недоступен'}).waitFor();
   await indicator.click();
+  await dialog.locator('details:not([open]) > summary').click();
   const file=page.waitForEvent('download');
   await dialog.getByRole('button',{name:'Скачать аварийный JSON',exact:true}).click();
   const exported=JSON.parse(await readFile(await (await file).path(),'utf8'));
@@ -197,15 +257,18 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await page.waitForFunction(()=>NavigatorStore.state.data.tasks.tasks.find(t=>t.title==='Server smoke task')?.files[0]?.data);
   assert.equal(await page.evaluate(()=>atob(NavigatorStore.state.data.tasks.tasks.find(t=>t.title==='Server smoke task').files[0].data)),'Attachment bytes');
   await indicator.click();
-  const backup=dialog.locator('#navigator-server-versions li').filter({has:page.locator('span').filter({hasText:/версия 1$/})}).first();
+  const backup=dialog.locator('#navigator-server-versions');
+  await backup.locator('option').filter({hasText:/версия 1 ·/}).first().waitFor({state:'attached'});
+  await backup.selectOption(await backup.locator('option').filter({hasText:/версия 1 ·/}).first().getAttribute('value'));
   page.once('dialog',d=>d.accept());
   try {
-    await Promise.all([page.waitForEvent('load',{timeout:6000}),backup.getByRole('button',{name:'Восстановить',exact:true}).click()]);
+    await Promise.all([page.waitForEvent('load',{timeout:6000}),dialog.getByRole('button',{name:'Восстановить',exact:true}).click()]);
   } catch(error) {
     throw Error(await page.locator('#navigator-server-notice').textContent(),{cause:error});
   }
   assert.deepEqual(await page.evaluate(()=>NavigatorStore.state.data.tasks.tasks.map(task=>task.id)),['from-json']);
   await indicator.click();
+  await dialog.locator('details:not([open]) > summary').click();
   await dialog.locator('#navigator-server-import:enabled').waitFor();
   page.once('dialog',d=>d.accept());
   await Promise.all([page.waitForEvent('load',{timeout:7000}),dialog.locator('#navigator-server-import').setInputFiles({
@@ -422,6 +485,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await linksPage.waitForFunction(()=>NavigatorStore.acknowledged('link-clicks')&&NavigatorStore.get('link-clicks').frequent===8);
   const linksDialog=linksPage.locator('#navigator-server-dialog');
   await linksPage.locator('#navigator-server-toggle').click();
+  await linksDialog.locator('details:not([open]) > summary').click();
   await linksDialog.getByRole('button',{name:'Создать резервную копию',exact:true}).click();
   await linksDialog.getByText('Снимок создан.',{exact:true}).waitFor();
   const backupDownload=linksPage.waitForEvent('download');
@@ -433,6 +497,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await favorite.evaluate(node=>node.click());
   await linksPage.waitForFunction(()=>NavigatorStore.status().offline&&NavigatorStore.get('link-clicks').frequent===9);
   await linksPage.locator('#navigator-server-toggle').click();
+  await linksDialog.locator('details:not([open]) > summary').click();
   const emergencyDownload=linksPage.waitForEvent('download');
   await linksDialog.getByRole('button',{name:'Скачать аварийный JSON',exact:true}).click();
   const linksEmergency=JSON.parse(await readFile(await (await emergencyDownload).path(),'utf8'));
@@ -441,6 +506,7 @@ test('Navigator persists work, reports outage and exports pending edits without 
   await linksPage.unroute('**/__navigator/state');
   assert.deepEqual(await linksPage.evaluate(()=>NavigatorStore.get('link-clicks')),{frequent:8,occasional:2});
   await linksPage.locator('#navigator-server-toggle').click();
+  await linksDialog.locator('details:not([open]) > summary').click();
   const linksImport=linksDialog.locator('#navigator-server-import:enabled');
   await linksImport.waitFor();
   linksPage.once('dialog',d=>d.accept());

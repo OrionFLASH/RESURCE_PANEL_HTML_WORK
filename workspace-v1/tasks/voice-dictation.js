@@ -17,6 +17,12 @@
   let current, checkedPanel, check;
   const store = () => {try {return parent.NavigatorStore;} catch {return null;}};
   const enabled = () => {try {return store()?.active && localStorage.getItem(key) === '1';} catch {return false;}};
+  async function diagnostics(signal){
+    if(!enabled())return null;
+    const headers=voiceHeaders();
+    const result=await store().request('/__navigator/voice/status',{method:'POST',headers,signal});
+    return {...result,llamaPort:headers['X-Navigator-Llama-Port']!=='0'?headers['X-Navigator-Llama-Port']:undefined};
+  }
   const visible = field => field.isConnected && !field.closest('[hidden],dialog:not([open])') && !window.frameElement?.hidden;
   const live = run => current === run && enabled() && visible(run.field);
   const stopTracks = stream => stream?.getTracks().forEach(track => track.stop());
@@ -241,5 +247,6 @@
   new MutationObserver(sync).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','open']});
   if (window.frameElement) new MutationObserver(sync).observe(window.frameElement,{attributes:true,attributeFilter:['hidden']});
   window.LocalVoice = {sync, settings: () => store()?.active ? `<section class="panel voice-settings" aria-labelledby="local-voice-heading"><h3 id="local-voice-heading">Голосовой ввод</h3><label><input id="local-voice-toggle" role="switch" type="checkbox" aria-describedby="local-voice-help"${enabled()?' checked':''}> Голосовой ввод</label><p id="local-voice-help">Только на этом браузере. Запись начинается по кнопке; аудио обрабатывается локально.</p><label for="local-voice-model">Модель распознавания</label><select id="local-voice-model"><option value="gigaam-v4">GigaAM v4</option></select><form id="local-voice-ports" aria-label="Локальные порты"><p>Адрес обоих сервисов — 127.0.0.1. Пустое поле использует настройку сервера, 0 отключает подключение. Токен адаптера задаётся на сервере.</p><div class="fields two"><label>Порт llama.cpp <input name="llama" inputmode="numeric" maxlength="5" placeholder="например, 19332"></label><label>Порт адаптера GigaAM <input name="adapter" inputmode="numeric" maxlength="5" placeholder="например, 19333"></label></div><button type="submit">Сохранить порты</button> <output role="status"></output></form><dl aria-live="polite"><dt>llama.cpp</dt><dd id="local-voice-llama">Не проверяется</dd><dt>GigaAM v4</dt><dd id="local-voice-model-status">Голосовой ввод выключен</dd></dl><button type="button" id="local-voice-refresh" disabled>Проверить подключение</button><p>Диктовка GigaAM использует отдельный совместимый адаптер, не llama.cpp.</p></section>` : ''};
+  Object.assign(window.LocalVoice,{enabled,diagnostics});
   sync();
 })();

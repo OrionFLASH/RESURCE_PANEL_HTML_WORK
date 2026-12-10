@@ -30,7 +30,7 @@
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
 <link rel="stylesheet" href="shell/density.css?v=6">
-<link rel="stylesheet" href="server-dashboard.css?v=4">
+<link rel="stylesheet" href="server-dashboard.css?v=5">
 </head>
 <body data-edition="production" class="prototype" data-concept="relief" data-variation data-marks="glaze">
 <a class="skip-link" href="#catalog">К каталогу ссылок</a>
@@ -319,7 +319,7 @@
 <div class="rp-err" id="rp-error" role="alert" hidden></div>
 
 
-<script src="catalog/version.js?v=8.2.18"></script>
+<script src="catalog/version.js?v=8.2.19"></script>
 <script src="catalog/display-settings.js?v=3"></script>
 <script src="catalog/panel.js?v=9"></script>
 <script src="catalog/concepts.js?v=16"></script>
@@ -333,8 +333,8 @@
 <script src="backup/backup-diff.js?v=4"></script>
 <script src="backup/backup.js?v=14"></script>
 <script src="shell/relief-workspace.js?v=88"></script>
-<script defer src="tasks/voice-dictation.js?v=3"></script>
-<script defer src="server-dashboard.js?v=5"></script>
+<script defer src="tasks/voice-dictation.js?v=4"></script>
+<script defer src="server-dashboard.js?v=6"></script>
 <script src="pencil/context.js?v=7"></script>
 <script src="pencil/bug_annotations.js"></script>
 <script src="pencil/bug_report_zip.js"></script>
@@ -342,9 +342,15 @@
 <dialog id="navigator-server-dialog" aria-labelledby="navigator-server-title">
   <h2 id="navigator-server-title">Хранилище · локальный сервер</h2>
   <div class="navigator-storage-layout">
-  <section class="navigator-storage-server" aria-label="Статус сервера">
-  <pre id="navigator-server-detail" aria-live="polite"></pre>
+  <section class="navigator-storage-server" aria-labelledby="navigator-web-title">
+  <h3 id="navigator-web-title">Веб-сервер Навигатора <span id="navigator-web-state" class="navigator-health"></span></h3>
+  <dl id="navigator-server-facts"></dl>
+  <p id="navigator-server-detail" aria-live="polite"></p>
   <p data-navigator-help>Открыт режим без серверной записи. Для серверного режима остановите редактирование, сохраните данные и запустите сервер из этой папки.</p>
+  </section>
+  <section aria-labelledby="navigator-voice-title">
+    <h3 id="navigator-voice-title">Голосовые сервисы</h3>
+    <dl id="navigator-voice-facts" aria-live="polite"><div><dt>Голосовой ввод</dt><dd id="navigator-voice-enabled"></dd></div><div><dt>llama.cpp</dt><dd id="navigator-voice-llama"></dd></div><div><dt>Адаптер GigaAM v4</dt><dd id="navigator-voice-gigaam"></dd></div></dl>
   </section>
   <section aria-labelledby="navigator-storage-title">
     <h3 id="navigator-storage-title">Запись в JSON</h3>
@@ -352,16 +358,23 @@
     <ul id="navigator-storage-files"></ul>
   </section>
   <section class="navigator-storage-backups" aria-labelledby="navigator-versions-title">
+  <h3 id="navigator-versions-title">Резервные копии</h3>
+  <div class="navigator-backup-picker">
+    <select id="navigator-server-versions" aria-label="Резервная копия" data-navigator-live></select>
+    <button class="control" id="navigator-backup-download" type="button" data-navigator-live>Скачать</button>
+    <button class="control" id="navigator-backup-restore" type="button" data-navigator-live>Восстановить</button>
+  </div>
+  <p id="navigator-backup-counts"></p>
+  </section>
+  <details class="navigator-storage-maintenance"><summary>Обслуживание хранилища</summary>
   <div class="backup-actions">
     <button id="navigator-server-refresh" class="control" type="button" data-navigator-live>Повторить запись и обновить</button>
 
     <button id="navigator-server-backup" class="control" type="button" data-navigator-live>Создать резервную копию</button>
     <button id="navigator-server-download" class="control" type="button">Скачать аварийный JSON</button>
   </div>
-  <h3 id="navigator-versions-title">Резервные копии</h3>
-  <ul id="navigator-server-versions" tabindex="0" aria-labelledby="navigator-versions-title"></ul>
   <label>Восстановить серверный JSON <input id="navigator-server-import" type="file" accept=".json,application/json" data-navigator-live></label>
-  </section>
+  </details>
   </div>
   <footer class="navigator-storage-footer">
   <p id="navigator-server-notice" role="status"></p>
