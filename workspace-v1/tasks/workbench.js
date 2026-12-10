@@ -1247,14 +1247,14 @@
   }
   function cardLegend() {
     utilityRoute=true;taskRoute('legend');
-    const row=(mark,label,action)=>`<li><span class="legend-mark">${mark}</span><div><strong>${label}</strong>${action?`<p>${action}</p>`:''}</div></li>`;
-    const group=(title,rows)=>`<section><h3>${title}</h3><ul>${rows.join('')}</ul></section>`;
-    const stages={inbox:'Новую задачу ещё нужно разобрать.',ready:'Можно начинать работу.',active:'Работа начата.',waiting:'Ожидается ответ или результат.',done:'Работа завершена.'};
+    const row=(mark,label,action,stage)=>`<li><span class="legend-mark${stage?` ${stage}`:''}"${stage?` data-legend-stage="${stage}"`:''}>${mark}</span><div><strong>${label}</strong>${action?`<p>${action}</p>`:''}</div></li>`;
+    const group=(title,rows,className='')=>`<section${className?` class="${className}"`:''}><h3>${title}</h3><ul>${rows.join('')}</ul></section>`;
+    const stages={inbox:'Новую задачу ещё нужно разобрать.',ready:'Можно начинать работу.',active:'Работа начата.',waiting:'Ожидается ответ или результат.',done:'Работа завершена.',cancelled:'Задача или этап отменены либо удалены.'};
     const deadlines=[['!','overdue','Просрочено'],['◷','today','Срок сегодня'],['◷','soon','Срок близко'],['◷','normal','Срок не наступил'],['✓','normal','Задача завершена']];
     openUtility('Легенда карточек',`<p>Стадии, сроки, приоритеты и кнопки управления этапами.</p><div class="card-legend">
-      ${group('Стадии',Object.keys(stages).map(key=>row(V.badge(key),M.stages[key],stages[key])))}
+      ${group('Стадии',Object.entries(M.stages).map(([key,label])=>row(V.stageIcon(key),label,stages[key],key)))}
       ${group('Срок и срочность',deadlines.map(([icon,key,label])=>row(`<span class="task-deadline" data-deadline="${key}">${icon}</span>`,label,'')).concat(row('<span class="task-urgent">↑</span>','Высокий приоритет','Справочный признак. Приоритет меняется в редакторе.')))}
-      ${group('Управление этапами',WV.controlLegend.map(([op,label,description])=>row(WV.controlIcon(op),label,description)))}
+      ${group('Управление этапами',WV.controlLegend.map(([op,label,description])=>row(WV.controlIcon(op),label,description)),'legend-stage-controls')}
       ${group('Источник и возраст',[row('· ✉ ≡ ◇','Источник','Ручной ввод, почта, чат или встреча соответственно. Отдельного действия нет.'),row('▂▃▅▇','Возраст','Время от создания до текущего дня или последнего завершения. Шкала справочная.')])}</div>`);
   }
   let previewOrigin;

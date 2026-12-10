@@ -158,5 +158,5 @@
     const known = data === 'task' ? tasks.some(t=>t.id===target) : view !== 'map' || target.split('|').slice(1).every(id=>tasks.some(t=>t.id===id));
     return `<div><span class="kicker">${sandbox ? 'ДЕМОПРОГОН · ТОЛЬКО В ЭТОЙ ВКЛАДКЕ' : 'ДЕМОНСТРАЦИОННЫЙ СЦЕНАРИЙ'}</span><strong>${title}</strong><p>${text}</p></div>${known ? `<button data-${data}="${value}">${label} →</button>` : ''}`;
   }
-  window.TaskViews = { definitions, esc, opt, badge, dueMark, signals, open, high, source, card, compact, stagesStrip, list, empty, short, example, legend, weekDays, assignmentLabel, assignmentFacts, assignmentList, defaultMapStages, mapStageMatches, render: (id, context) => `<div class="layout" data-layout="${id}">${states[id](context)}${id==='people' ? stagesStrip('footer-stages') : ''}</div>` };
+  window.TaskViews = { definitions, esc, opt, badge, stageIcon, dueMark, signals, open, high, source, card, compact, stagesStrip, list, empty, short, example, legend, weekDays, assignmentLabel, assignmentFacts, assignmentList, defaultMapStages, mapStageMatches, render: (id, context) => `<div class="layout" data-layout="${id}">${states[id](context)}${id==='people' ? stagesStrip('footer-stages') : ''}</div>` };
 })();
