@@ -132,8 +132,8 @@ body.prototype[data-edition="production"] {
   }
   .prototype .gallery .omni { min-height: 28px; height: 28px; }
   .prototype[data-variation] #section-rail[aria-label="Разделы рабочего пространства"] { gap: 4px; padding-block: 5px; }
-  .prototype :is(#link-sections, #task-sections) .choice { min-height: 24px; padding-block: 2px; }
-  .prototype #section-rail :is(summary, #knowledge-nav, #backup-nav) { min-height: 28px; padding-block: 3px; }
+  .prototype :is(#link-sections, #task-sections, #knowledge-types) .choice { min-height: 24px; padding-block: 2px; }
+  .prototype #section-rail :is(summary, #backup-nav) { min-height: 28px; padding-block: 3px; }
   .prototype #section-rail .choice-name { font-size: 12px; }
   .prototype #quick-shelf .resource { padding: 2px 5px; }
   .prototype #board-grid .resource { gap: 4px; padding: 2px 5px; }

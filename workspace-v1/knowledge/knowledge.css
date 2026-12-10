@@ -2,11 +2,9 @@
 .prototype[data-area=knowledge] :is(#omni,.catalog-bar,#quick-shelf,.gallery-tools){display:none!important}
 .prototype[data-area=knowledge] .workspace{grid-template-rows:auto minmax(0,1fr);row-gap:7px}
 .prototype[data-area=knowledge] #catalog{grid-row:2}
-#knowledge-nav{display:flex;align-items:center;gap:6px;min-height:32px;padding:4px 7px;font-weight:750;text-align:left}
-#knowledge-nav svg{width:16px;height:16px;color:var(--accent)}
-#knowledge-nav[aria-pressed=true],#knowledge-types [aria-pressed=true],#knowledge-list [aria-pressed=true]{background:var(--wash);border-color:var(--accent)}
+#knowledge-list [aria-pressed=true]{background:var(--wash);border-color:var(--accent)}
 #knowledge-pane:not([hidden]){flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:auto;padding:3px 7px 12px}
-.knowledge-head,.knowledge-reader-head,.knowledge-data,.knowledge-filters,#knowledge-types{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.knowledge-head,.knowledge-reader-head,.knowledge-data,.knowledge-filters{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .knowledge-head,.knowledge-reader-head{justify-content:space-between}
 #knowledge-pane :is(h2,h3,h4,p){margin:0;overflow-wrap:anywhere}
 .knowledge-head p,.knowledge-reader-head small,.knowledge-data output,.knowledge-empty,#knowledge-list small{font-size:.83rem;color:var(--sub)}
@@ -61,4 +59,4 @@
 #knowledge-draft-files{padding:0;margin:0;list-style:none}#knowledge-draft-files li{display:flex;justify-content:space-between;align-items:center;overflow-wrap:anywhere;gap:6px}
 body:has(#knowledge-editor:modal) #bug-float{visibility:hidden}
 @media(max-width:850px){#knowledge-editor{width:min(660px,calc(100vw - 24px))}.knowledge-form{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:740px){#knowledge-nav{font-size:.72rem;padding-inline:4px}#knowledge-nav svg{display:none}.knowledge-columns{grid-template-columns:minmax(0,1fr)}#knowledge-list{max-height:30vh}#knowledge-pane .control{white-space:normal;min-height:35px}.knowledge-filters select{min-width:0}.knowledge-form-pair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:740px){.knowledge-columns{grid-template-columns:minmax(0,1fr)}#knowledge-list{max-height:30vh}#knowledge-pane .control{white-space:normal;min-height:35px}.knowledge-filters select{min-width:0}.knowledge-form-pair{grid-template-columns:minmax(0,1fr)}}

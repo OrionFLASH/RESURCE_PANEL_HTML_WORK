@@ -18,6 +18,18 @@ test('Relief covers notes, task actions and settings without raising task titles
     await page.goto(entry.href+'?mode=demo#demo-notes',{waitUntil:'domcontentloaded'});
     const sections=page.locator('#section-rail #knowledge-types');
     assert.equal(await sections.getByRole('button').count(),5);
+    for(const width of [1440, 460]) {
+      await page.setViewportSize({width,height:950});
+      const layout=await page.locator('#knowledge-nav').evaluate(nav=>{
+        const [heading,list]=nav.children;
+        const h=heading.getBoundingClientRect(), l=list.getBoundingClientRect();
+        const task=nav.ownerDocument.querySelector('#tasks-nav > summary').getBoundingClientRect();
+        return {stacked:l.top>=h.bottom, aligned:Math.abs(task.left-h.left)<1&&Math.abs(task.width-h.width)<1,
+          sharedRows:[...list.children].every(row=>row.matches('.choice')&&row.querySelector('.choice-name')&&row.querySelector('.choice-icon svg'))};
+      });
+      assert.deepEqual(layout,{stacked:true,aligned:true,sharedRows:true});
+    }
+    await page.setViewportSize({width:1440,height:950});
     await sections.getByRole('button',{name:/Инструкции/}).click();
     await page.waitForURL(url=>url.hash==='#notes/kind/guide',{timeout:5000});
     assert.equal(await sections.getByRole('button',{name:/Инструкции/}).getAttribute('aria-pressed'),'true');

@@ -70,10 +70,18 @@
     topic.value=topics.includes(previous)?previous:'';
     $('knowledge-topics').innerHTML=topics.map(t=>`<option value="${esc(t)}"></option>`).join('');
     const base=candidates(), tabs=[['','Все'],...options];
+    const icons={'':'layers',note:'file',guide:'book',bug:'alert',link:'link'};
     for(const [id,label] of tabs){
       let button=[...$('knowledge-types').children].find(b=>b.dataset.kind===id);
-      if(!button){button=document.createElement('button');button.type='button';button.className='control';button.dataset.kind=id;$('knowledge-types').append(button);}
-      button.textContent=`${label} · ${id?base.filter(n=>n.kind===id).length:base.length}`;
+      if(!button){
+        button=document.createElement('button');button.type='button';button.className='choice';button.dataset.kind=id;
+        button.setAttribute('aria-controls','knowledge-pane');
+        const glyph=document.createElement('span');glyph.className='choice-icon';glyph.setAttribute('aria-hidden','true');glyph.innerHTML=window.RP.icons.svg(icons[id]);
+        const title=document.createElement('span');title.className='choice-name';title.textContent=label;
+        const count=document.createElement('span');count.className='count';
+        button.append(glyph,title,count);$('knowledge-types').append(button);
+      }
+      button.querySelector('.count').textContent=String(id?base.filter(n=>n.kind===id).length:base.length);
       button.setAttribute('aria-pressed',String(!pane.hidden&&kind===id));
     }
     const rows=base.filter(n=>!kind||n.kind===kind).sort((a,b)=>b.updated-a.updated||a.title.localeCompare(b.title,'ru'));
