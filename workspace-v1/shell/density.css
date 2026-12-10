@@ -41,31 +41,40 @@
 .prototype :is(#workspace-quick-dialog, #navigator-server-dialog, .backup-dialog, #knowledge-editor) { box-shadow: var(--depth-dialog); }
 
 /* Translate only painted pixels, without changing layout. Keep the drag ghost independent. */
-[data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
-  .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary),
+[data-task-document] button:where(:not(:disabled,[aria-disabled=true],.task-title)):is(.workspace-controls *, #quick *, #editor *, dialog *, .pills *,
+  .task-settings *, .voice-settings *, .work-actions *, .selection-actions *, .lane-title *,
+  .lane-cards > .more-lane, #calendar-nav *, .timeline-heading *, .voice-mic, .voice-panel *, .primary),
 .prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
-  #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control,
-  #navigator-server-dialog .control) { box-shadow: var(--depth-button); transition: var(--depth-feedback); }
+  #knowledge-pane .control, #knowledge-editor .control, #backup-pane .control, #workspace-quick-form .control,
+  #navigator-server-dialog .control, #admin-settings button:is(.control,.menu-option), #workspace-quick-dialog button.voice-mic,
+  #workspace-quick-dialog .voice-panel button):where(:not(:disabled,[aria-disabled=true])) {
+  box-shadow: var(--action-depth, var(--depth-button));
+  translate: var(--action-offset, none);
+  transition: var(--depth-feedback);
+}
+@media (hover:hover) {
+  :is([data-task-document],.prototype) :is(button,.control):hover:not(:disabled):not([aria-disabled=true]) {
+    --action-depth: var(--depth-hover);
+    --action-offset: var(--depth-up);
+  }
+}
+:is([data-task-document],.prototype) :is(button,.control):active:not(:disabled):not([aria-disabled=true]) {
+  --action-depth: var(--depth-pressed);
+  --action-offset: var(--depth-down);
+}
 [data-task-document] :is(.board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button), .calendar-work-entry:has(button)),
 .prototype :is(.catalog-group .resource, .link-panel .resource, #knowledge-list button) { transition: var(--depth-feedback); }
 @media (hover:hover) {
-  [data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
-    .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary,
-    .board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button), .calendar-work-entry:has(button)):hover:not(:disabled),
-  .prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
-    #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control, #navigator-server-dialog .control,
-    .catalog-group .resource, .link-panel .resource, #knowledge-list button):hover:not(:disabled):not([aria-disabled=true]) {
+  [data-task-document] :is(.board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button),
+    .calendar-work-entry:has(button)):hover:not(:disabled),
+  .prototype :is(.catalog-group .resource, .link-panel .resource, #knowledge-list button):hover:not(:disabled):not([aria-disabled=true]) {
     box-shadow: var(--depth-hover);
     translate: var(--depth-up);
   }
 }
-[data-task-document] :is(.workspace-controls button, #quick button, .editor-actions button, .modal-head button,
-  .modal-foot button, .pills button, .task-settings button, .work-actions button, button.primary,
-  .board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button), .calendar-work-entry:has(button)):active:not(:disabled),
-.prototype :is(.gallery > .control, .gallery-tools .control, .task-header-tools .control, .catalog-bar .control,
-  #knowledge-pane .control, #backup-pane .control, #workspace-quick-form .control,
-  #navigator-server-dialog .control, .catalog-group .resource, .link-panel .resource,
-  #knowledge-list button):active:not(:disabled):not([aria-disabled=true]) {
+[data-task-document] :is(.board .ticket:not(.ticket-dragging), .timeline-actual-stage:has(button),
+  .calendar-work-entry:has(button)):active:not(:disabled),
+.prototype :is(.catalog-group .resource, .link-panel .resource, #knowledge-list button):active:not(:disabled):not([aria-disabled=true]) {
   box-shadow: var(--depth-pressed);
   translate: var(--depth-down);
 }

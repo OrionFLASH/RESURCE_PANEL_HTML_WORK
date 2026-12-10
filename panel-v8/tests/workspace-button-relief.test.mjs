@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium,webkit} from 'playwright';
+
+const entry=new URL('../../workspace-v1/index.html',import.meta.url);
+const shadow=button=>button.evaluate(el=>getComputedStyle(el).boxShadow);
+const raised=async(button,label)=>{
+  await button.waitFor();
+  assert.match(await shadow(button),/inset/,label);
+};
+
+test('Relief covers notes, task actions and settings without raising task titles or disabled buttons',async()=>{
+  const browser=process.env.WORKSPACE_WEBKIT?await webkit.launch():await chromium.launch(process.env.PLAYWRIGHT_BROWSERS_PATH?{}:{channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:950},reducedMotion:'reduce'});
+    await page.route(/^https?:\/\//,route=>route.abort());
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(entry.href+'?mode=demo#demo-notes',{waitUntil:'domcontentloaded'});
+    await page.locator('#knowledge-pane [data-knowledge=new]').click();
+    const note=page.locator('#knowledge-editor');
+    const cancel=note.getByRole('button',{name:'Отмена',exact:true});
+    const close=note.getByRole('button',{name:'Закрыть редактор'});
+    for(const [button,label] of [[cancel,'Cancel'],[close,'Close'],[note.locator('.knowledge-primary'),'Save'],[note.getByRole('button',{name:'Удалить ссылку 1'}),'Remove link']])await raised(button,label);
+    await page.locator('h2#knowledge-editor-title').hover();
+    const normal=await shadow(cancel);
+    await cancel.hover();
+    assert.notEqual(await shadow(cancel),normal);
+    assert.equal(await cancel.evaluate(el=>getComputedStyle(el).translate),'none');
+    await page.mouse.down();
+    const pressed=await shadow(cancel);
+    assert.notEqual(pressed,normal);
+    await note.locator('header h2').hover();await page.mouse.up();
+    await note.locator('[data-add-entry=steps]').click();
+    assert.equal(await shadow(note.locator('[data-entry-action=up]:disabled').first()),'none');
+    await page.locator('html').evaluate(el=>el.dataset.theme='dark');
+    await raised(close,'Dark theme close');
+    if(process.env.TASK_QA_DIR)await page.screenshot({path:process.env.TASK_QA_DIR+'/note-editor-dark.png'});
+    await close.click();await note.waitFor({state:'hidden'});
+    await page.locator('#tasks-nav > summary').click();
+    const app=page.frameLocator('#tasks-pane');
+    const title=app.locator('.lane .task-title').first();
+    assert.equal(await shadow(title),'none');
+    await title.click();
+    await raised(app.locator('.selection-actions [data-selection-action=view]'),'Selected task preview');
+    await raised(app.locator('.selection-actions [data-selection-action=edit]'),'Selected task edit');
+    await raised(app.locator('.selection-actions [data-selection-action=delete]'),'Selected task delete');
+    await app.getByRole('button',{name:'Создать задачу во входящих'}).click();
+    await raised(app.locator('[data-directory=type]'),'Task type add');
+    await raised(app.locator('[data-add-team]'),'Add team member');
+    await page.locator('[data-open-task-settings]').click();
+    await raised(app.locator('[data-settings-section=people]'),'Settings tab');
+    await raised(app.locator('[data-contact-edit]').first(),'Contact edit');
+    await app.locator('[data-contact-edit]').first().click();
+    await raised(app.locator('#utility [data-action=close-utility]'),'Close contact dialog');
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+});
