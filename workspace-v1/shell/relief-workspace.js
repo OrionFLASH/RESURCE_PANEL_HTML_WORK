@@ -188,8 +188,8 @@
     $('backup-nav').setAttribute('aria-pressed',String(area==='backup'));
     if(area==='backup'){backup.open();syncLinksBackup();}
     else backup.close();
-    $('knowledge-nav').setAttribute('aria-pressed',String(knowledgeMode));
-    if(knowledgeMode){ReliefKnowledge.open();loadFrame();if(frameReady)post({command:'knowledge-links'});}
+    if(knowledgeMode){$('knowledge-nav').open=true;ReliefKnowledge.open();loadFrame();if(frameReady)post({command:'knowledge-links'});}
+    else for(const button of $('knowledge-types').children)button.setAttribute('aria-pressed','false');
     document.querySelector('.task-header-tools').hidden=!taskMode;
     document.querySelector('.task-header-context').hidden=!taskMode;
     $('task-header-hint').hidden=!taskMode;
@@ -203,7 +203,8 @@
     } else if(area==='links') links.open=true;
     for(const b of $('task-sections').children) b.setAttribute('aria-pressed',String(taskMode&&b.dataset.taskView===view));
     if(area!=='links') for(const b of $('link-sections').querySelectorAll('button')) b.setAttribute('aria-pressed','false');
-    writeRoute(area==='links'&&section?['links','section',section]:taskMode&&route.length?['tasks',view,...route]:baseRoute());
+    writeRoute(area==='links'&&section?['links','section',section]:taskMode&&route.length?['tasks',view,...route]:knowledgeMode&&section?['notes','kind',section]:baseRoute());
+    if(knowledgeMode&&section!==undefined)ReliefKnowledge.restoreRoute(section?['kind',section]:[]);
     if((changed||section)&&area==='links') document.dispatchEvent(new CustomEvent('relief-links-shown',{detail:{section}}));
     if(changed) requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));
   }
@@ -260,7 +261,7 @@
       if(e.data.navigate==='links') {
         choose('links','board',e.data.section);
       } else if(['knowledge','backup','backup-compare'].includes(e.data.navigate)) {
-        choose(e.data.navigate==='backup-compare'?'backup':e.data.navigate,'board');
+        choose(e.data.navigate==='backup-compare'?'backup':e.data.navigate,'board',e.data.navigate==='knowledge'&&!e.data.knowledgeOrigin?(e.data.section??''):undefined);
         if(e.data.navigate==='knowledge'&&e.data.knowledgeOrigin)ReliefKnowledge.openOrigin(e.data.knowledgeOrigin);
         if(e.data.navigate==='backup-compare')backup.compare();
       }
@@ -294,10 +295,15 @@
       if(area==='tasks'&&guarded)post({command:'leave',destination:'backup-compare'});
       else {choose('backup');backup.compare();}
     }
-    if(['knowledge-nav','backup-nav'].includes(button?.id)) {
-      const destination=button.id==='backup-nav'?'backup':'knowledge';
-      if(area==='tasks'&&guarded) post({command:'leave',destination});
-      else choose(destination);
+    if(button?.id==='backup-nav') {
+      if(area==='tasks'&&guarded) post({command:'leave',destination:'backup'});
+      else choose('backup');
+    }
+    const noteSection=button?.closest('#knowledge-types')?button.dataset.kind:undefined;
+    if(noteSection!==undefined||area!=='knowledge'&&e.target.closest('#knowledge-nav > summary')){
+      e.preventDefault();
+      if(area==='tasks'&&guarded)post({command:'leave',destination:'knowledge',section:noteSection??''});
+      else choose('knowledge',view,noteSection??'');
     }
     if(button===settingsButton&&area==='tasks'&&view!=='settings'){
       if(guarded)post({command:'leave',destination:'settings'});

@@ -74,7 +74,7 @@
       let button=[...$('knowledge-types').children].find(b=>b.dataset.kind===id);
       if(!button){button=document.createElement('button');button.type='button';button.className='control';button.dataset.kind=id;$('knowledge-types').append(button);}
       button.textContent=`${label} · ${id?base.filter(n=>n.kind===id).length:base.length}`;
-      button.setAttribute('aria-pressed',String(kind===id));
+      button.setAttribute('aria-pressed',String(!pane.hidden&&kind===id));
     }
     const rows=base.filter(n=>!kind||n.kind===kind).sort((a,b)=>b.updated-a.updated||a.title.localeCompare(b.title,'ru'));
     if(!rows.some(n=>n.id===picked))picked=rows[0]?.id||'';
@@ -212,7 +212,7 @@
   });
   pane.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b||!initialized||saving)return;
-    if(b.dataset.kind!==undefined){kind=b.dataset.kind;render();reportRoute(...(kind?['kind',kind]:[]));}
+
     if(b.dataset.note!==undefined){picked=b.dataset.note;highlightedStep='';render();reportRoute('note',picked);[...$('knowledge-list').children].find(el=>el.dataset.note===picked)?.focus({preventScroll:true});}
     if(b.dataset.knowledge==='new')edit();
     if(b.dataset.knowledge==='edit'&&find(picked))edit(find(picked));

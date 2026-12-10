@@ -16,6 +16,14 @@ test('Relief covers notes, task actions and settings without raising task titles
     await page.route(/^https?:\/\//,route=>route.abort());
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto(entry.href+'?mode=demo#demo-notes',{waitUntil:'domcontentloaded'});
+    const sections=page.locator('#section-rail #knowledge-types');
+    assert.equal(await sections.getByRole('button').count(),5);
+    await sections.getByRole('button',{name:/Инструкции/}).click();
+    await page.waitForURL(url=>url.hash==='#notes/kind/guide',{timeout:5000});
+    assert.equal(await sections.getByRole('button',{name:/Инструкции/}).getAttribute('aria-pressed'),'true');
+    await page.reload();
+    await sections.getByRole('button',{name:/Инструкции/,pressed:true}).waitFor();
+    assert.equal(await page.locator('#knowledge-list [data-note]').count(),1);
     await page.locator('#knowledge-pane [data-knowledge=new]').click();
     const note=page.locator('#knowledge-editor');
     const cancel=note.getByRole('button',{name:'Отмена',exact:true});
