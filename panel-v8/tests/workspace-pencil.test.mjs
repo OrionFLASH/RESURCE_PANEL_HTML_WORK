@@ -27,7 +27,8 @@ test('Pencil stays at the bottom of the left rail outside the workspace',async()
         const rows=[...footer.children];
         if(footer.parentElement!==rail||footer.previousElementSibling!==pencil||rows.length!==2||box.bottom>rail.getBoundingClientRect().bottom)
           throw Error('Versions must be docked below the pencil as two rows');
-        if(!/^Фронтенд \d+\.\d+\.\d+$/.test(rows[0].textContent)||rows[1].textContent!=='Бэкенд —')throw Error('Incorrect offline versions');
+        const front=rows[0].querySelector('time'), back=rows[1].querySelector('time');
+        if(!/^\d+\.\d+\.\d+$/.test(rows[0].querySelector('#frontend-version').textContent)||rows[1].querySelector('#backend-version').textContent!=='—'||!front?.dateTime||!back?.hidden)throw Error('Incorrect offline release metadata');
         if(parseFloat(getComputedStyle(footer).fontSize)>11)throw Error('Version text is not compact');
       });
       await page.locator('#bug-pencil').evaluate(button=>{
@@ -75,6 +76,21 @@ test('Pencil collects an annotated local screenshot from a task dialog and expor
     assert.equal(await page.locator('#frontend-version').textContent(),await page.evaluate(()=>window.RP_VERSION.version));
     const liveVersion=await page.evaluate(async()=> (await (await fetch('/__navigator/status')).json()).backendVersion);
     assert.equal(await page.locator('#backend-version').textContent(),liveVersion);
+    const releasedAt=await page.evaluate(async()=> (await (await fetch('/__navigator/status')).json()).backendReleasedAt);
+    assert.match(releasedAt,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.equal(await page.locator('#backend-release').getAttribute('datetime'),releasedAt);
+    for(const width of [1920,1280,460,320]){
+      await page.setViewportSize({width,height:900});
+      const fits=await page.locator('#workspace-versions').evaluate(footer=>{
+        const rail=footer.parentElement.getBoundingClientRect();
+        return [...footer.children].map(row=>{
+          const time=row.querySelector('time');const bounds=time.getBoundingClientRect();
+          return {text:time.textContent,visible:bounds.width>0,right:bounds.right,rail:rail.right,scroll:row.scrollWidth,client:row.clientWidth,height:row.clientHeight,line:parseFloat(getComputedStyle(row).lineHeight)};
+        });
+      });
+      assert.ok(fits.every(r=>/^\d\d\.\d\d\.\d\d \d\d:\d\d$/.test(r.text)&&r.visible&&r.right<=r.rail+0.5&&r.scroll<=r.client+1&&r.height<=r.line+1),`Both version rows fit at ${width}px: ${JSON.stringify(fits)}`);
+    }
+    await page.setViewportSize({width:1280,height:900});
     await page.locator('#bug-pencil').click();
     await page.locator('#bug-editor').waitFor();
     assert.match(await page.locator('#bug-context').textContent(),/Ссылки/);

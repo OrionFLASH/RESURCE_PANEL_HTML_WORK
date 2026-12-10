@@ -559,6 +559,7 @@ for (const engine of Object.keys(engines)) {
     assert.equal(status.pid, server.child.pid);
     assert.equal(status.engine, engine);
     assert.match(status.backendVersion, /^\d+\.\d+\.\d+$/);
+    assert.match(status.backendReleasedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
     assert.equal(new Date(status.startedAt).toISOString(), status.startedAt);
     assert.equal(status.token, undefined);
     assert.equal(await raw(server, {path: '/server-bootstrap.js', headers: {'Sec-Fetch-Site': 'same-site'}}), 403);
@@ -575,6 +576,7 @@ for (const engine of Object.keys(engines)) {
     assert.equal(window.NavigatorServerBoot.token, server.runtime.token);
     assert.equal(window.NavigatorServerBoot.engine, engine);
     assert.equal(window.NavigatorServerBoot.backendVersion, status.backendVersion);
+    assert.equal(window.NavigatorServerBoot.backendReleasedAt, status.backendReleasedAt);
     assert.deepEqual(JSON.parse(JSON.stringify(window.NavigatorServerBoot.state)), state);
   });
 

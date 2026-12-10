@@ -25,7 +25,7 @@
 <link rel="stylesheet" href="catalog/directions.css">
 <link rel="stylesheet" href="catalog/variations.css?v=2">
 <link rel="stylesheet" href="catalog/relief.css?v=3">
-<link rel="stylesheet" href="shell/relief-workspace.css?v=13">
+<link rel="stylesheet" href="shell/relief-workspace.css?v=14">
 <link rel="stylesheet" href="knowledge/knowledge.css?v=5">
 <link rel="stylesheet" href="backup/backup.css?v=6">
 <link rel="stylesheet" href="pencil/bug_reports.css">
@@ -116,7 +116,10 @@
       <details id="tasks-nav"><summary class="control"><span data-icon="panel" aria-hidden="true"></span>Задачи</summary><div id="task-sections"></div></details>
       <details id="knowledge-nav"><summary class="control" aria-controls="knowledge-types"><span data-icon="layers" aria-hidden="true"></span>Памятки</summary><div id="knowledge-types" role="group" aria-label="Виды памяток"></div></details>
       <button id="backup-nav" class="control" type="button" aria-label="Резервные копии" aria-controls="backup-pane" aria-pressed="false" aria-describedby="backup-state">Резервные копии<small id="backup-badge" hidden>Есть изменения</small></button>
-      <div id="workspace-versions"><div>Фронтенд <span id="frontend-version">—</span></div><div>Бэкенд <span id="backend-version">—</span></div></div>
+      <div id="workspace-versions">
+        <div><span class="release-label">Фронтенд</span><abbr class="release-short" title="Фронтенд">Ф</abbr> <span id="frontend-version">—</span> <time id="frontend-release" hidden></time></div>
+        <div><span class="release-label">Бэкенд</span><abbr class="release-short" title="Бэкенд">Б</abbr> <span id="backend-version">—</span> <time id="backend-release" hidden></time></div>
+      </div>
     </nav>
     <section id="board" aria-label="Ссылки и разделы">
       <div id="board-mast" hidden></div>
@@ -319,7 +322,7 @@
 <div class="rp-err" id="rp-error" role="alert" hidden></div>
 
 
-<script src="catalog/version.js?v=8.2.19"></script>
+<script src="catalog/version.js?v=8.2.20"></script>
 <script src="catalog/display-settings.js?v=3"></script>
 <script src="catalog/panel.js?v=9"></script>
 <script src="catalog/concepts.js?v=16"></script>
@@ -332,7 +335,7 @@
 
 <script src="backup/backup-diff.js?v=4"></script>
 <script src="backup/backup.js?v=14"></script>
-<script src="shell/relief-workspace.js?v=88"></script>
+<script src="shell/relief-workspace.js?v=89"></script>
 <script defer src="tasks/voice-dictation.js?v=4"></script>
 <script defer src="server-dashboard.js?v=6"></script>
 <script src="pencil/context.js?v=7"></script>

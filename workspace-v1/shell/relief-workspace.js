@@ -2,9 +2,21 @@
 (function () {
   'use strict';
   const $=id=>document.getElementById(id);
-  const showVersion=(id,version)=>{if(typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version))$(id).textContent=version;};
-  showVersion('frontend-version',window.RP_VERSION?.version);
-  showVersion('backend-version',window.NavigatorServerBoot?.backendVersion);
+  const releaseFormat=new Intl.DateTimeFormat('ru-RU',{year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  function showVersion(id,version,releasedAt){
+    if(typeof version!=='string'||!/^\d+\.\d+\.\d+$/.test(version))return;
+    $(`${id}-version`).textContent=version;
+    if(typeof releasedAt!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(releasedAt))return;
+    const date=new Date(releasedAt);
+    if(!Number.isFinite(date.getTime()))return;
+    const time=$(`${id}-release`);
+    time.dateTime=releasedAt;
+    time.textContent=releaseFormat.format(date).replace(',','');
+    time.title=`Выпуск: ${date.toLocaleString('ru-RU')} (местное время)`;
+    time.hidden=false;
+  }
+  showVersion('frontend',window.RP_VERSION?.version,window.RP_VERSION?.releasedAt);
+  showVersion('backend',window.NavigatorServerBoot?.backendVersion,window.NavigatorServerBoot?.backendReleasedAt);
   const frame=$('tasks-pane'), links=$('links-nav'), tasks=$('tasks-nav');
   const channel='routes-relief-v2';
   const tokenNames=['canvas','surface','paper','type','sub','stroke','accent','wash','bad','good'];
