@@ -47,8 +47,19 @@ test('Deep links restore navigation; confirmed purge survives a server restart',
   await frame.locator('body[data-view=calendar]').waitFor();
   await page.locator('[data-task-view=board]').click();await hash('#tasks');
   await page.goBack();await frame.locator('body[data-view=calendar]').waitFor();
-  await page.goto(origin+'#tasks/board/task/mixed');
+  await page.goto(origin+'#tasks/board/lane/cancelled');
   const detail=frame.locator('#utility[open]');
+  const onlyDelete=async(container,label)=>assert.deepEqual(
+    await container.locator('[data-delete-task], [data-purge-task]').evaluateAll(buttons=>buttons.map(b=>b.getAttribute('aria-label')||b.textContent.trim())),[label]);
+  for(const [lane,label] of [['.lane:not([data-stage=cancelled])','Удалить задачу'],['.lane[data-stage=cancelled]','Удалить задачу окончательно']]){
+    const projection=frame.locator(`${lane} [data-task-key=mixed]`);
+    await projection.locator('.task-title').click();
+    await onlyDelete(projection.locator('.selection-actions'),label);
+    await projection.getByRole('button',{name:'Просмотр',exact:true}).click();
+    await onlyDelete(detail,label);
+    await detail.getByRole('button',{name:'Закрыть данные'}).click();
+  }
+  await page.goto(origin+'#tasks/board/task/mixed');
   await detail.getByRole('heading',{name:'Mixed work'}).waitFor().catch(async error=>{throw Error(`${error.message}\n${page.url()} ${JSON.stringify(errors)} ${await frame.locator('body').getAttribute('data-view')}`);});
   await detail.getByRole('button',{name:'Редактировать задачу'}).click();await hash('#tasks/editor/task/mixed');
   await page.reload();assert.equal(await frame.locator('#task-form [name=title]').inputValue(),'Mixed work');

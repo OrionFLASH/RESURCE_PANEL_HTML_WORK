@@ -77,7 +77,7 @@
   const replies=new Map();
   function loadFrame(){
     if(frame.hasAttribute('src'))return;
-    frame.src='tasks/task-view.html?embed=1&v=80'+(demo?'#demo':'');
+    frame.src='tasks/task-view.html?embed=1&v=81'+(demo?'#demo':'');
     loadTimer=setTimeout(()=>{if(!ready)loading.textContent='Не удалось открыть задачи. Проверьте файлы workspace-v1.';},6000);
   }
   const quickButton=$('workspace-quick'),quickDialog=$('workspace-quick-dialog'),quickForm=$('workspace-quick-form');

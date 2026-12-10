@@ -609,8 +609,9 @@
     if(!active.querySelector('.selection-actions')){
       const t=get(selected.id), id=esc(t.id);
       const actions=[['view','Просмотр','data-selection-preview','<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>']];
-      if(!t.deleted)actions.push(['edit','Редактировать задачу',`data-edit-task="${id}"`,WV.controlIcon('edit')],['delete','Удалить задачу',`data-delete-task="${id}"`,WV.controlIcon('delete-stage')]);
-      if(active.closest('.lane').dataset.stage==='cancelled')actions.push(['delete','Удалить задачу окончательно',`data-purge-task="${id}"`,WV.controlIcon('delete-stage')]);
+      if(!t.deleted)actions.push(['edit','Редактировать задачу',`data-edit-task="${id}"`,WV.controlIcon('edit')]);
+      const archive=active.closest('.lane').dataset.stage==='cancelled';
+      actions.push(['delete',archive?'Удалить задачу окончательно':'Удалить задачу',`data-${archive?'purge':'delete'}-task="${id}"`,WV.controlIcon('delete-stage')]);
       active.querySelector('.task-title').insertAdjacentHTML('afterend',`<span class="selection-actions" role="group" aria-label="Действия с задачей">${actions.map(([key,label,attr,icon])=>`<button type="button" data-selection-action="${key}" ${attr} aria-label="${label}" title="${label}">${icon}</button>`).join('')}</span>`);
     }
   }
@@ -1256,8 +1257,12 @@
       ${group('Управление этапами',WV.controlLegend.map(([op,label,description])=>row(WV.controlIcon(op),label,description)))}
       ${group('Источник и возраст',[row('· ✉ ≡ ◇','Источник','Ручной ввод, почта, чат или встреча соответственно. Отдельного действия нет.'),row('▂▃▅▇','Возраст','Время от создания до текущего дня или последнего завершения. Шкала справочная.')])}</div>`);
   }
-  function previewTask(id) {
+  let previewOrigin;
+  function previewTask(id,lane) {
     const t=get(id); if(!t) return;
+    const lanes=W.lanes(t,W.dateKey(new Date()));
+    const projection=lanes.includes(lane)?lane:lanes[0];
+    previewOrigin={id,lane:projection};
     utilityRoute=true;taskRoute('task',id);
     const stages=view==='board'&&!W.managed(t)?`<div class="stage-strip preview-stages" role="group" aria-label="Стадия задачи">${Object.entries(M.stages).filter(([stage])=>stage!=='cancelled').map(([stage,label])=>`<button type="button" class="${stage}" aria-pressed="${t.stage===stage}" data-preview-task="${esc(id)}" data-preview-stage="${stage}"><i></i>${label}</button>`).join('')}</div>`:'';
     const people=new Map(state.contacts.map(p=>[p.id,p.name]));
@@ -1274,8 +1279,9 @@
     const parent=t.meetingOrigin&&get(t.meetingOrigin.taskId);
     const agreements=M.meetingAgreements(state.tasks,id);
     const protocol=(parent?V.open(parent,'Открыть исходную встречу'):'')+((agreements.length||t.type==='meeting'&&t.stage==='done')?WV.protocol(agreements,state.contacts)+(t.type==='meeting'&&!t.deleted?`<button type="button" data-edit-protocol="${esc(id)}">Изменить протокол</button>`:''):'');
-    const purge=W.lanes(t,W.dateKey(new Date())).includes('cancelled')?`<button class="task-delete-button" type="button" data-purge-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу окончательно</button>`:'';
-    const footer=t.deleted?purge:`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div><button class="task-delete-button" type="button" data-delete-task="${esc(id)}">${WV.controlIcon('delete-stage')}Удалить задачу</button>${purge}`;
+    const archive=projection==='cancelled';
+    const remove=`<button class="task-delete-button" type="button" data-${archive?'purge':'delete'}-task="${esc(id)}">${WV.controlIcon('delete-stage')}${archive?'Удалить задачу окончательно':'Удалить задачу'}</button>`;
+    const footer=t.deleted?remove:`<div class="pills"><button class="primary" type="button" data-edit-task="${esc(id)}">${WV.controlIcon('edit')}Редактировать задачу</button><button type="button" data-mail-task="${esc(id)}">${WV.controlIcon('request')}Письмо по задаче</button></div>${remove}`;
     openUtility('Просмотр задачи',`<section class="task-preview"><div>${W.lanes(t,W.dateKey(new Date())).map(V.badge).join(' ')} ${V.source(t,makeContext())}</div><h3>${esc(t.title)}</h3>${t.deleted?'<p class="empty">Задача удалена</p>':''}${stages}${t.stage==='inbox'?'<p class="empty">Входящая задача · можно уточнить детали перед началом работы.</p>':''}<div class="task-preview-layout"><section aria-label="Сведения о задаче"><dl class="task-preview-facts"><div><dt>Создана</dt><dd>${createdTime(t.created)}</dd></div>${facts}</dl>${summary?`<dl class="task-preview-summary">${summary}</dl>`:''}${WV.linkList(t.links,'Ссылки задачи')}${originButton}${protocol}${assignments}</section>${WV.panel(t,'detail',false,'',state.contacts)}</div></section>`,footer);
   }
   function purgeArchived(id,stageId){
@@ -1438,7 +1444,10 @@
   }
   function refreshWorkDetail(id){
     const panel=$('#utility .work-panel');
-    if($('#utility').open&&panel)previewTask(panel.dataset.workTask||id);
+    if($('#utility').open&&panel){
+      const taskId=panel.dataset.workTask||id;
+      previewTask(taskId,previewOrigin?.id===taskId?previewOrigin.lane:undefined);
+    }
   }
   function openWorkForm(t,op,s,index,meeting=false){
     if(op==='edit'&&s&&view!=='editor'){workFormRoute=t.id;taskRoute('task',t.id,'stage',s.id,'edit');}
@@ -1627,12 +1636,12 @@
       const root=b.closest('[data-stat-view]'); delete statisticFilters[root.dataset.statView];
       renderStatistics(root); root.querySelector('[data-stat-reset]').focus({preventScroll:true});
     }
-    else if(d.selectionPreview!==undefined)previewTask(b.closest('.ticket').dataset.taskKey);
+    else if(d.selectionPreview!==undefined)previewTask(b.closest('.ticket').dataset.taskKey,b.closest('.lane').dataset.stage);
     else if(d.task) {
       const card=boardCardAt(b);
       if(card&&e.detail>0)return;
       if(b.closest('#calendar-day-tasks')) $('#utility').close();
-      previewTask(d.task);
+      previewTask(d.task,card?.closest('.lane')?.dataset.stage);
     }
     else if(d.deleteTask) deleteTask(d.deleteTask);
     else if(d.purgeTask) purgeArchived(d.purgeTask);

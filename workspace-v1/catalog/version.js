@@ -1,2 +1,2 @@
 /* Версия фронтенда рабочего Навигатора; обновляется при выпуске workspace-v1. */
-window.RP_VERSION = { version: "8.2.15", date: "2026-12-10" };
+window.RP_VERSION = { version: "8.2.16", date: "2026-12-10" };
