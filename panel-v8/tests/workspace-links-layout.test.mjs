@@ -53,6 +53,17 @@ test('Catalog preserves the selected layout across panes and fits tall route and
   await page.locator('#knowledge-nav').click();
   await allSections.click();
   assert.equal(await page.getByRole('button',{name:'Все ссылки',exact:true}).getAttribute('aria-pressed'),'true','Return via catalog root must not replace All links with grouped sections');
+  for(let lap=0;lap<3;lap++){
+   await page.reload();
+   await grid.waitFor();
+   assert.equal(await page.getByRole('button',{name:'Все ссылки',exact:true}).getAttribute('aria-pressed'),'true','Reload must preserve All links');
+   if(!await page.locator('#tasks-nav').evaluate(node=>node.open)) await page.locator('#tasks-nav > summary').click();
+   await page.locator('[data-task-view=board]').click();
+   await page.frameLocator('#tasks-pane').locator('.board').waitFor();
+   await page.reload();
+   await page.frameLocator('#tasks-pane').locator('.board').waitFor();
+   await page.locator('#links-nav > summary').click();
+  }
   await page.getByRole('button',{name:'Обзор',exact:true}).click();
   await expectFill('routes');
   const other=await context.newPage();

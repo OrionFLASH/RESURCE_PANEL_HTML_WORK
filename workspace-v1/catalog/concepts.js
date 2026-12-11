@@ -91,11 +91,18 @@
     }
   } : store);
   const live = !demoCatalog && (production || store.get("live", false));
+  const viewKey = "workspace-v1.catalog.view:" + location.pathname;
+  let lastView;
+  if (production && !demoCatalog && globalThis.performance?.getEntriesByType?.("navigation")[0]?.type === "reload") {
+    try { lastView = sessionStorage.getItem(viewKey); } catch (_) { /* Storage is optional. */ }
+  }
+  const restoredView = ["all", "sections", "favorite", "meetings", "health"].includes(lastView) ? lastView : "layout";
+  let pendingView = restoredView;
   const state = {
     style: resolveStyle(),
     effect: appearance.get("relief_effect", production ? "off" : "style"),
     edges: appearance.get("relief_edges", production),
-    view: "layout",
+    view: restoredView,
     choice: "",
     section: "",
     railOpen: store.get("rail_relief", true),
@@ -857,10 +864,17 @@
     restart();
   }
 
+  function rememberView() {
+    if (production && !demoCatalog) {
+      try { sessionStorage.setItem(viewKey, state.section ? "layout" : state.view); } catch (_) { /* Storage is optional. */ }
+    }
+  }
+
   function changeView(id) {
     state.view = id;
     state.choice = "";
     state.section = "";
+    rememberView();
     if (["all", "favorite", "meetings", "health"].includes(id)) {
       const trigger = document.activeElement;
       ui.resetAll();
@@ -875,6 +889,7 @@
     state.section = id;
     state.choice = id;
     state.view = id ? "layout" : "sections";
+    rememberView();
     paintViews();
     restart();
   }
@@ -1130,12 +1145,14 @@
     window.addEventListener("pageshow", setViewport);
     document.addEventListener("relief-catalog-restore",event=>{
       const {parts,menuOnly}=event.detail;
+      const defaultView=pendingView;
+      pendingView='layout';
       restoringRoute=true;
       try{
         if(state.menu)ui.closeLayer();
         if(parts[0]==='section'&&Object.hasOwn(ui.secById,parts[1]))selectSection(parts[1]);
         else if(parts[0]==='view'&&['layout','all','favorite','meetings','sections','health'].includes(parts[1]))changeView(parts[1]);
-        else if(!menuOnly)changeView('layout');
+        else if(!menuOnly)changeView(parts.length?'layout':defaultView);
         const item=parts.indexOf('item'), menu=parts.indexOf('menu');
         if(item>=0){
           const link=ui.data.links.find(l=>l.id===parts[item+1]);
