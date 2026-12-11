@@ -208,35 +208,85 @@ test('Locally supplied Outlook EML keeps its title and Cyrillic body', {skip:!pr
   }
 },{demo:!process.env.WORKSPACE_PRIVATE_EML_ORIGIN,origin:process.env.WORKSPACE_PRIVATE_EML_ORIGIN}));
 
-test('Outlook MSG reads Cyrillic ANSI names and text, with or without a declared code page',()=>withWorkspace(async({app,menu})=>{
-  await menu(editTitle);
+test('Outlook MSG reads Cyrillic ANSI names and text, with or without a declared code page',()=>withWorkspace(async({app,page})=>{
+  await app.getByRole('button',{name:'+ Новая задача',exact:true}).click();
   const samples=await app.locator('body').evaluate(()=>{
     const {burn,TypeEnum}=TaskMsg;
     const cp=new TextDecoder('windows-1251').decode(Uint8Array.from({length:256},(_,i)=>i));
     const ansi=s=>Array.from(s,c=>cp.indexOf(c));
     const western=s=>Array.from(s,c=>c.charCodeAt(0));
     const doc=(name,bytes)=>({name,type:TypeEnum.DOCUMENT,length:bytes.length,binaryProvider:()=>bytes});
-    return ['declared','legacy','html','utf8','western'].map(mode=>{
-      const encode=mode==='utf8'?s=>new TextEncoder().encode(s):mode==='western'?western:ansi;
+    return ['declared','legacy','html','utf8','misdeclared','misdeclared-utf8','internet-utf8','internet-1251','western'].map(mode=>{
+      const encode=['utf8','misdeclared-utf8','internet-utf8'].includes(mode)?s=>new TextEncoder().encode(s):mode==='western'?western:ansi;
       const prop=(tag,s)=>doc('__substg1.0_'+tag,[...encode(s),0]);
-      const props=new Uint8Array(48),dv=new DataView(props.buffer);
-      dv.setUint32(32,mode==='html'?0x3fde0003:0x3ffd0003,true); dv.setUint32(40,1251,true);
+      const internetOnly=mode.startsWith('internet-');
+      const conflicting=['misdeclared','misdeclared-utf8','western'].includes(mode)||internetOnly;
+      const props=new Uint8Array(conflicting?80:48),dv=new DataView(props.buffer);
+      dv.setUint32(32,mode==='html'?0x3fde0003:0x3ffd0003,true); dv.setUint32(40,conflicting?1252:1251,true);
+      if(conflicting){dv.setUint32(48,0x3fde0003,true);dv.setUint32(56,65001,true);dv.setUint32(64,0x3ff10003,true);dv.setUint32(72,1049,true);}
+      if(internetOnly){props.copyWithin(32,48);props.fill(0,64);}
+      if(mode==='internet-1251'){dv.setUint32(40,1251,true);dv.setUint32(56,1033,true);}
       const entries=[{name:'Root Entry',type:TypeEnum.ROOT,length:0,children:[1,2,3,4]},
         prop('0037001E',mode==='western'?'Mon résumé':'Проверка отчёта'),mode==='html'?doc('__substg1.0_10130102',ansi('<p>Пожалуйста, пришлите отчёт.</p>')):prop('1000001E',mode==='western'?'Merci, André.':'Пожалуйста, пришлите отчёт.'),prop('0C1A001E',mode==='western'?'André':'Анна Морозова'),
         {name:'__attach_version1.0_#00000000',type:TypeEnum.DIRECTORY,length:0,children:[5,6]},prop('3707001E',mode==='western'?'résumé.txt':'Отчёт.txt'),doc('__substg1.0_37010102',[65,66])];
-      if(['declared','html'].includes(mode)){entries[0].children.push(entries.length);entries.push(doc('__properties_version1.0',Array.from(props)));}
+      if(conflicting||['declared','html'].includes(mode)){entries[0].children.push(entries.length);entries.push(doc('__properties_version1.0',Array.from(props)));}
       return Array.from(burn(entries));
     });
   });
   await app.locator('#add-files').setInputFiles(samples.map((bytes,i)=>({name:`russian-${i}.msg`,mimeType:'application/vnd.ms-outlook',buffer:Buffer.from(bytes)})));
-  await app.getByText('russian-4.msg',{exact:true}).waitFor();
+  await app.getByText('russian-8.msg',{exact:true}).waitFor();
   assert.equal(await app.getByLabel('Название',{exact:true}).inputValue(),'Проверка отчёта');
-  assert.equal(await app.getByText('Отчёт.txt',{exact:true}).count(),4);
+  assert.equal(await app.getByText('Отчёт.txt',{exact:true}).count(),8);
   assert.equal(await app.getByText('résumé.txt',{exact:true}).count(),1);
   const previews=app.locator('#files details');
-  assert.deepEqual(await previews.locator('summary').allTextContents(),[...Array(4).fill('Проверка отчёта'),'Mon résumé']);
-  assert.deepEqual(await previews.locator('.mail-body').allTextContents(),[...Array(4).fill('Пожалуйста, пришлите отчёт.'),'Merci, André.']);
-  assert.equal(await previews.getByText('Анна Морозова',{exact:true}).count(),4);
+  assert.deepEqual(await previews.locator('summary').allTextContents(),[...Array(8).fill('Проверка отчёта'),'Mon résumé']);
+  assert.deepEqual(await previews.locator('.mail-body').allTextContents(),[...Array(8).fill('Пожалуйста, пришлите отчёт.'),'Merci, André.']);
+  assert.equal(await previews.getByText('Анна Морозова',{exact:true}).count(),8);
+},{demo:true}));
+
+test('Outlook MSG keeps declared Shift_JIS when a sample splits a character',()=>withWorkspace(async({app})=>{
+  const message=await app.locator('body').evaluate(()=>{
+    const {burn,TypeEnum}=TaskMsg;
+    const doc=(name,bytes)=>({name,type:TypeEnum.DOCUMENT,length:bytes.length,binaryProvider:()=>bytes});
+    const props=new Uint8Array(48),dv=new DataView(props.buffer);
+    dv.setUint32(32,0x3ffd0003,true); dv.setUint32(40,932,true);
+    const body=[...Array(8191).fill(65),0x83,0x41,0];
+    const {data}=ReliefMsg.read(burn([{name:'Root Entry',type:TypeEnum.ROOT,length:0,children:[1,2,3]},
+      doc('__substg1.0_0037001E',[0x83,0x41,0]),doc('__substg1.0_1000001E',body),doc('__properties_version1.0',Array.from(props))]));
+    return {subject:data.subject,body:data.body?.replace(/\0$/,'').slice(-2)};
+  });
+  assert.deepEqual(message,{subject:'ア',body:'Aア'});
+},{demo:true}));
+
+test('Outlook MSG HTML preview respects real charset metadata and preserves text around malformed bytes',()=>withWorkspace(async({app})=>{
+  const previews=await app.locator('body').evaluate(()=>{
+    const {burn,TypeEnum}=TaskMsg;
+    const utf8=s=>Array.from(new TextEncoder().encode(s));
+    const cp=new TextDecoder('windows-1251').decode(Uint8Array.from({length:256},(_,i)=>i));
+    const ansi=s=>Array.from(s,c=>cp.indexOf(c));
+    const doc=(name,bytes)=>({name,type:TypeEnum.DOCUMENT,length:bytes.length,binaryProvider:()=>bytes});
+    const preview=(markup,internet,message)=>{
+      const tags=[];
+      if(internet)tags.push([0x3fde0003,internet]);
+      if(message)tags.push([0x3ffd0003,message]);
+      const props=new Uint8Array(32+16*tags.length), dv=new DataView(props.buffer);
+      tags.forEach(([tag,value],i)=>{dv.setUint32(32+16*i,tag,true);dv.setUint32(40+16*i,value,true);});
+      return ReliefMsg.read(burn([{name:'Root Entry',type:TypeEnum.ROOT,length:0,children:[1,2]},
+        doc('__substg1.0_10130102',markup),doc('__properties_version1.0',Array.from(props))])).html();
+    };
+    return [
+      preview(utf8('<meta data-charset="windows-1252"><p>Проверка</p>'),65001,1252),
+      preview([...utf8('<p>До'),255,...utf8('после</p>')],65001,1252),
+      preview(ansi('<meta data-charset="windows-1252" title=" charset=windows-1252" charset="windows-1251"><p>Проверка</p>'),0,1252),
+      preview(ansi('<meta content="text/html; charset=windows-1251" http-equiv="Content-Type"><p>Проверка</p>'),0,1252),
+    ];
+  });
+  assert.deepEqual(previews,[
+    '<meta data-charset="windows-1252"><p>Проверка</p>',
+    '<p>До�после</p>',
+    '<meta data-charset="windows-1252" title=" charset=windows-1252" charset="windows-1251"><p>Проверка</p>',
+    '<meta content="text/html; charset=windows-1251" http-equiv="Content-Type"><p>Проверка</p>',
+  ]);
 },{demo:true}));
 
 test('Task mail includes all roles from unsaved edits and supports an external CC',()=>withWorkspace(async({app,menu})=>{

@@ -23,15 +23,50 @@ window.ReliefMsg=(()=>{
     }
     return suspicious>=6?russian:western;
   }
+  function ansiCodec(data,samples){
+    const locale=TaskMsg.getLcidToAnsiCodePages()[data.messageLocaleId]?.[0];
+    // Samples may end inside a multibyte character. Use them only for guessing,
+    // never to discard a supported code page declared in the message.
+    const declared=decoder(codePage(data.messageCodepage))||decoder(codePage(data.internetCodepage))||decoder(codePage(locale));
+    if(declared&&declared.encoding!==western.encoding)return declared;
+    const detected=choose(samples);
+    if(declared){
+      // Outlook can stamp a Western default on Cyrillic ANSI streams. Only
+      // override it when the bytes support the Russian locale or valid UTF-8.
+      if(declared.encoding===western.encoding&&(
+        (locale===1251&&detected===russian)||
+        (detected===strictUtf8&&samples.some(raw=>/[А-ЯЁа-яё]{3,}/u.test(strictUtf8.decode(raw))))
+      ))return detected;
+      return declared;
+    }
+    return detected;
+  }
+  function metaCodec(head){
+    for(const tag of head.matchAll(/<!--[\s\S]*?(?:-->|$)|<meta(?=[\t\n\f\r />])(?:"[^"]*"|'[^']*'|[^>"'])*>/gi)){
+      if(tag[0].startsWith('<!--'))continue;
+      const attrs=new Map();
+      for(const [,name,quoted,single,bare] of tag[0].slice(5,-1).matchAll(/([^\t\n\f\r /=<>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)){
+        const key=name.toLowerCase();
+        if(!attrs.has(key))attrs.set(key,quoted??single??bare??'');
+      }
+      const content=attrs.get('http-equiv')?.trim().toLowerCase()==='content-type'?attrs.get('content'):null;
+      const charset=attrs.get('charset')||/(?:^|;)\s*charset\s*=\s*["']?([a-z0-9._-]+)/i.exec(content??'')?.[1];
+      const codec=decoder(charset?.trim());
+      if(codec)return codec;
+    }
+    return null;
+  }
   function html(data){
     if(typeof data.bodyHtml==='string'&&data.bodyHtml.trim())return data.bodyHtml;
     if(!ArrayBuffer.isView(data.html)||!data.html.byteLength)return '';
     const bytes=data.html.subarray(0,500000);
     const bom=bytes[0]===255&&bytes[1]===254?'utf-16le':bytes[0]===254&&bytes[1]===255?'utf-16be':bytes[0]===239&&bytes[1]===187&&bytes[2]===191?'utf-8':'';
     const head=western.decode(bytes.subarray(0,4096));
-    const charset=/<meta\b[^>]*?\bcharset\s*=\s*["']?([a-z0-9._-]+)/i.exec(head)?.[1];
-    const codec=decoder(bom)||decoder(codePage(data.internetCodepage))||decoder(charset)||decoder(codePage(data.messageCodepage))||choose([bytes]);
-    try{return codec.decode(bytes).replace(/\0+$/,'');}catch{return choose([bytes]).decode(bytes).replace(/\0+$/,'');}
+    // Keep decoding with the declared HTML codec even when a few bytes are malformed.
+    const codec=decoder(bom)||decoder(codePage(data.internetCodepage))||metaCodec(head)||decoder(codePage(data.messageCodepage))||choose([bytes]);
+    const truncatedUtf8=codec.encoding===strictUtf8.encoding&&bytes.length<data.html.length;
+    const markup=truncatedUtf8?new TextDecoder('utf-8').decode(bytes,{stream:true}):codec.decode(bytes);
+    return markup.replace(/\0+$/,'');
   }
   const text=(value,limit=150)=>typeof value==='string'?value.trim().replace(/\s+/gu,' ').slice(0,limit):'';
   function participant(row,role){
@@ -155,11 +190,10 @@ window.ReliefMsg=(()=>{
     }};
     let data=reader.getFileData();
     if(!data.error&&samples.some(s=>s.some(x=>x>=128))){
-      const locale=TaskMsg.getLcidToAnsiCodePages()[data.messageLocaleId]?.[0];
-      const codec=decoder(codePage(data.messageCodepage))||decoder(codePage(data.internetCodepage))||decoder(codePage(locale))||choose(samples);
-      if(codec!==western){
+      const codec=ansiCodec(data,samples);
+      if(codec.encoding!==western.encoding){
         reader=new TaskMsg.MsgReader(bytes);
-        reader.parserConfig={decodeAnsiString:raw=>{try{return codec.decode(raw);}catch{return western.decode(raw);}}};
+        reader.parserConfig={decodeAnsiString:raw=>{try{return codec.decode(raw);}catch{return choose([raw]).decode(raw);}}};
         data=reader.getFileData();
       }
     }
