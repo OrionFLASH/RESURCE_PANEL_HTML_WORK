@@ -18,6 +18,7 @@
     if(lists[section]||section==='channels'){
       const [,hidden,fixed,taskKey,all]=lists[section]??[null,null,{manual:true},'source'];
       const used=new Set(state.tasks.map(t=>t[taskKey]));
+      if(section==='types')for(const task of state.tasks)for(const stage of M.work.items(task))if(stage.type)used.add(stage.type);
       const items=all?all(state).map(([id,name])=>({id,name})):M.channelEntries(state);
       return items.map(row=>({...row,fixed:Object.hasOwn(fixed,row.id),hidden:hidden&&state[hidden]?.includes(row.id),used:used.has(row.id)}));
     }

@@ -2,6 +2,38 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import M from '../../workspace-v1/tasks/model.js';
 
+test('Stage types inherit dynamically unless overridden with a catalog type',()=>{
+  const state=M.demo();
+  const task=M.task({title:'Parent',type:'dev'});
+  const inherited=M.work.add(task,'Inherited'), custom=M.work.add(task,'Custom');
+  state.tasks=[task];
+  state.taskTypes=[{id:'workshop',name:'Воркшоп'}];
+  custom.type='workshop';
+  assert.equal(M.stageType(task,inherited),'dev');
+  task.type='qa';
+  const [saved]=M.decode(M.encode(state)).tasks;
+  assert.equal(M.stageType(saved,saved.workStages[0]),'qa');
+  assert.equal(M.stageType(saved,saved.workStages[1]),'workshop');
+  custom.type='unknown';
+  assert.throws(()=>M.decode(M.encode(state)));
+});
+
+test('Purging a source stage detaches its follow-up without losing assignments',()=>{
+  const state=M.demo(),task=M.task({title:'Parent',type:'dev'});
+  state.tasks=[task];
+  const stage=M.work.add(task,'Review');stage.type='meeting';
+  assert.equal(M.work.action(state.tasks,task,stage.id,'finish'),true);
+  assert.equal(M.saveMeetingProtocol(state,task,[{text:'Send notes',people:['p1']}],[],Date.now(),stage.id),true);
+  const [follow]=state.tasks;
+  assert.equal(M.meetingAgreements(state.tasks,task.id).length,0);
+  assert.equal(M.meetingAgreements(state.tasks,task.id,stage.id).length,1);
+  assert.equal(M.work.remove(task,stage.id),true);
+  assert.equal(M.purgeArchive(state,task.id,stage.id),true);
+  assert.equal(follow.meetingOrigin,undefined);
+  assert.equal(M.assignments(follow)[0].text,'Send notes');
+  assert.doesNotThrow(()=>M.decode(M.encode(state)));
+});
+
 const now=Date.now();
 const setup=()=>{
   const state=M.demo(now), meeting=M.task({title:'Weekly review',type:'meeting',project:'Operations'},now);
