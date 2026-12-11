@@ -88,10 +88,30 @@ test('Kanban selects matching cards and scrolls the other columns independently'
   await page.setViewportSize({width:1440,height:950});
   const selection=frame.locator('[data-card-selection]');
   const title=card('active').locator('.task-title');
+  const firstStageCard=frame.locator('.board .ticket').filter({has:frame.locator('[data-work-op=begin]')}).first();
+  await firstStageCard.waitFor();
+  assert.equal(await firstStageCard.locator('[data-work-op=begin]').isVisible(),false);
+  await firstStageCard.locator('.task-title').press('Space');
+  assert.equal(await firstStageCard.locator('[data-work-op=begin]').isVisible(),true);
+  await page.keyboard.press('Escape');
+  await firstStageCard.locator('.task-title').click();
+  assert.equal(await firstStageCard.locator('[data-work-op=begin]').isVisible(),true);
+  await page.keyboard.press('Escape');
+  const assertStageFocus=async active=>{
+    for(const lane of ['active','waiting','inbox']){
+      const buttons=card(lane).locator('.work-disclosure .work-actions button:visible');
+      assert.equal((await buttons.count())>0,lane===active,`Stage controls in ${lane}, selected: ${active||'none'}`);
+    }
+  };
+  assert.ok(await card('active').locator('.work-stage header').first().isVisible());
+  await assertStageFocus();
+  await title.hover();
+  await assertStageFocus();
   await title.click();
   assert.equal(await card('active').getAttribute('data-card-selection'),'active');
   assert.equal(await card('waiting').getAttribute('data-card-selection'),'related');
   assert.equal(await card('inbox').getAttribute('data-card-selection'),'related');
+  await assertStageFocus('active');
   for(const lane of ['waiting','inbox']){
     await card(lane).evaluate(el=>{
       const list=el.closest('.lane-cards'), box=list.getBoundingClientRect(), card=el.getBoundingClientRect();
@@ -100,12 +120,39 @@ test('Kanban selects matching cards and scrolls the other columns independently'
   }
   await card('waiting').locator('.task-title').click();
   assert.equal(await card('waiting').getAttribute('data-card-selection'),'active');
+  await assertStageFocus('waiting');
   await page.keyboard.press('Escape');
   assert.equal(await selection.count(),0);
+  await assertStageFocus();
+  const stageSummary=card('active').locator('.work-disclosure > summary');
+  await stageSummary.press('Enter');
+  await stageSummary.press('Enter');
+  await assertStageFocus('active');
+  await page.keyboard.press('Tab');
+  assert.ok(await card('active').locator('.work-actions button:focus').count());
+  await page.keyboard.press('Escape');
+  assert.equal(await selection.count(),0);
+  assert.ok(await stageSummary.evaluate(el=>document.activeElement===el));
+  await stageSummary.click();
+  assert.equal(await card('active').getAttribute('data-card-selection'),'active');
+  await assertStageFocus();
+  await stageSummary.click();
+  await assertStageFocus('active');
+  await page.keyboard.press('Escape');
+  await stageSummary.press('Enter');
+  await stageSummary.press('Space');
+  await assertStageFocus('active');
+  await page.keyboard.press('Tab');
+  assert.ok(await card('active').locator('.work-actions button:focus').count());
+  await card('active').locator('.work-disclosure [data-work-op=edit]:visible').click();
+  await frame.locator('#work-dialog[open]').waitFor();
+  await page.keyboard.press('Escape');
+  await assertStageFocus();
   await card('active').locator('.ticket-meta').click();
   assert.equal(await card('active').getAttribute('data-card-selection'),'active');
   await frame.locator('.lane[data-stage=active] h2').click();
   assert.equal(await selection.count(),0);
+  await assertStageFocus();
   await title.click();
   await page.locator('#tasks-nav > summary').click();
   await selection.first().waitFor({state:'detached'});
@@ -117,6 +164,7 @@ test('Kanban selects matching cards and scrolls the other columns independently'
   assert.equal(new Set(colors).size,3);
   await view.click();
   await frame.locator('#utility[open]').waitFor();
+  assert.ok(await frame.locator('#utility .work-actions button:visible').count());
   await page.keyboard.press('Escape');
   await title.press('Enter');
   await frame.locator('#utility[open]').waitFor();

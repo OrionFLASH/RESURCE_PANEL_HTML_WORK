@@ -21,6 +21,7 @@ main{padding:26px clamp(16px,2.5vw,37px) 35px;min-width:0;max-width:1680px;width
 }
 [data-view=board] .ticket[data-card-selection]{outline:2px dashed var(--accent);outline-offset:-3px}
 [data-view=board] .ticket[data-card-selection=active]{outline:3px solid var(--accent);outline-offset:-3px;background:color-mix(in srgb,var(--sheet) 88%,var(--accent))}
+[data-view=board] .ticket:not([data-card-selection=active]) .work-actions{display:none}
 [data-view=board] .selection-actions{display:inline-flex;gap:4px;margin-inline-start:5px;vertical-align:middle}
 [data-view=board] .selection-actions button{display:inline-grid;place-items:center;min-width:28px;min-height:28px;padding:3px;border:1px solid currentColor;border-radius:6px;color:#17416e;background:#dbeeff}
 [data-view=board] .selection-actions [data-selection-action=edit]{color:#684209;background:#ffe9ba}

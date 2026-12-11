@@ -27,6 +27,8 @@ test('The first planned stage fills a missing task start in the editor and on a 
       assert.equal(await start.inputValue(),'');
     };
     const addStage=async(root,name,plan)=>{
+      const cardTitle=root.locator('.task-title');
+      if(await cardTitle.count())await cardTitle.click();
       await root.locator('[data-work-op=add], [data-work-op=begin]').click();
       assert.equal(await stagePlan.inputValue(),'','The task date must not prefill the stage plan');
       await stageForm.getByLabel('Название этапа').fill(name);
@@ -106,9 +108,11 @@ test('A single paused stage occupies only Waiting; a separate unstarted stage al
     await form.getByRole('button',{name:'Сохранить и вернуться',exact:true}).click();
     const card=lane=>app.locator(`.lane[data-stage=${lane}] .ticket`).filter({has:app.getByRole('button',{name:title,exact:true})});
     const renderedLanes=()=>app.locator('.lane .ticket').filter({has:app.getByRole('button',{name:title,exact:true})}).evaluateAll(cards=>cards.map(el=>el.closest('.lane').dataset.stage));
+    await card('ready').locator('.task-title').click();
     await card('ready').locator('[data-work-op=start]').waitFor();
     assert.deepEqual(await renderedLanes(),['ready']);
     await card('ready').locator('[data-work-op=start]').click();
+    await card('active').locator('.task-title').click();
     await card('active').locator('[data-work-op=pause]').waitFor();
     assert.deepEqual(await renderedLanes(),['active']);
     await card('active').locator('[data-work-op=pause]').click();
@@ -117,6 +121,7 @@ test('A single paused stage occupies only Waiting; a separate unstarted stage al
     assert.deepEqual(await renderedLanes(),['waiting']);
     assert.equal(await waiting.locator('[data-work-stage]').count(),1);
 
+    await waiting.locator('.task-title').click();
     await addStage(waiting,'Второй этап');
     await card('ready').getByText('Второй этап',{exact:true}).waitFor();
     assert.deepEqual((await renderedLanes()).sort(),['ready','waiting']);
@@ -353,7 +358,9 @@ test('Deleting a stage from Kanban is confirmed; editor deletion is saved with t
     const stage=(root,name)=>root.locator('[data-work-stage]').filter({hasText:name});
     const remove=(root,name)=>stage(root,name).getByRole('button',{name:'Удалить этап',exact:true});
     const first='Удаляемый первый этап', last='Оставшийся этап';
+    await card.locator('.task-title').click();
     await stage(card,first).locator('[data-work-op=start]').click();
+    await card.and(app.locator('.lane[data-stage=active] .ticket')).locator('.task-title').click();
     await stage(card,first).locator('[data-work-op=pause]').waitFor();
     page.once('dialog',dialog=>dialog.dismiss());
     await remove(card,first).click();
@@ -376,6 +383,7 @@ test('Deleting a stage from Kanban is confirmed; editor deletion is saved with t
     await stage(form,last).getByText('Удалён',{exact:true}).waitFor();
     page.once('dialog',dialog=>dialog.accept());
     await form.getByRole('button',{name:'Назад без сохранения',exact:true}).click();
+    await live.locator('.task-title').click();
     await remove(live,last).waitFor();
     await live.locator('.task-title').dblclick();
     page.once('dialog',dialog=>dialog.accept());
@@ -415,8 +423,10 @@ test('Demo buttons reflect stage status and completed context is read-only on th
     const app=page.frameLocator('#tasks-pane');
     const ticket=(lane,id)=>app.locator(`.lane[data-stage=${lane}] [data-task-key="${id}"]`);
     const ready=ticket('ready','stage-demo-0-0');
+    await ready.locator('.task-title').click();
     await ready.locator('[data-work-op=start][data-work-primary]').waitFor();
     const active=ticket('active','archive-0-2');
+    await active.locator('.task-title').click();
     await active.locator('[data-work-op=pause][data-work-primary]').waitFor();
     const palette=()=>app.locator('.board').evaluate(board=>['start','pause','cancel','finish','request'].map(op=>{
       const button=board.querySelector(`.work-panel .work-actions [data-work-op=${op}]`);
@@ -434,10 +444,12 @@ test('Demo buttons reflect stage status and completed context is read-only on th
     assert.ok(dark.every((x,i)=>x.backgroundColor!==light[i].backgroundColor));
     assert.equal(await active.locator('[data-work-op=start]').count(),0);
     for(const card of [ticket('active','archive-0-4'),ticket('ready','demo-2')]){
+      await card.locator('.task-title').click();
       await card.getByRole('button',{name:'Добавить этап',exact:true}).waitFor();
       assert.equal(await card.locator('[data-work-stage]').count(),0);
     }
     const paused=ticket('waiting','stage-demo-3-0');
+    await paused.locator('.task-title').click();
     await paused.getByRole('button',{name:'Продолжить',exact:true}).waitFor();
     await paused.getByRole('button',{name:'Вернуть этап в начало',exact:true}).waitFor();
     const mixed=ticket('ready','stage-demo-7-0');

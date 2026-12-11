@@ -597,8 +597,8 @@
     const selected=ui.boardSelection;
     if(!selected)return;
     const copies=[...$('#surface').querySelectorAll('.board .ticket')].filter(card=>card.dataset.taskKey===selected?.id);
-    if(!copies.length){clearBoardSelection();return;}
-    const active=copies.find(card=>card.closest('.lane').dataset.stage===selected.stage)||copies[0];
+    const active=copies.find(card=>card.closest('.lane').dataset.stage===selected.stage);
+    if(!active){clearBoardSelection();return;}
     for(const card of copies){
       card.dataset.cardSelection=card===active?'active':'related';
       if(reveal&&card!==active){
@@ -688,11 +688,27 @@
   document.addEventListener('pointercancel',endBoardDrag);
   boardSurface.addEventListener('lostpointercapture',endBoardDrag);
   window.addEventListener('blur',endBoardDrag);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){endBoardDrag();clearBoardSelection();}});
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){
+      endBoardDrag();
+      const focused=document.activeElement;
+      const card=focused?.closest('.board .ticket[data-card-selection=active]');
+      if(card&&focused.closest('.work-actions,.selection-actions')){
+        const anchor=focused.closest('.work-disclosure')?.querySelector('summary')||card.querySelector('.task-title');
+        anchor?.focus({preventScroll:true});
+      }
+      clearBoardSelection();return;
+    }
+    if(e.key!==' '||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!e.target.closest('.task-title'))return;
+    const card=boardCardAt(e.target);
+    if(card){e.preventDefault();selectBoardCard(card);}
+  });
   document.addEventListener('click',e=>{
     if(blockBoardClick){e.preventDefault();e.stopImmediatePropagation();return;}
-    if(view!=='board'||e.detail===0)return;
-    const card=boardCardAt(e.target);
+    if(view!=='board')return;
+    const disclosureCard=e.target.closest('.work-disclosure > summary')?.closest('.board .ticket');
+    if(e.detail===0&&!disclosureCard)return;
+    const card=disclosureCard||boardCardAt(e.target);
     if(card){selectBoardCard(card);return;}
     if(!e.target.closest('.board .ticket'))clearBoardSelection();
   },true);
